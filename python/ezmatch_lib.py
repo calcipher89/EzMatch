@@ -453,7 +453,7 @@ def _solve(a, b):
     return [m[i][n] / m[i][i] if abs(m[i][i]) > 1e-12 else 0.0 for i in range(n)]
 
 
-def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, log=None):
+def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, stall=6, log=None):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
 
     Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
@@ -508,7 +508,11 @@ def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=
     J = None
     lam = 0.1
     fresh = False
+    best_at, best_c = renders[0], c   # stop once a few renders bring no real gain
     while renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
+        if renders[0] - best_at >= stall:
+            log("stopping: no real gain in the last %d renders" % stall)
+            break
         if J is None:
             J = jacobian(u, e)
             fresh = True
@@ -533,6 +537,8 @@ def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=
             for i in range(m):
                 J[j][i] += (e1[i] - e[i] - pred[i]) * du[j] / dd
         if c1 < c:
+            if c1 < 0.98 * best_c:
+                best_at, best_c = renders[0], c1
             u, e, c = u1, e1, c1
             lam = max(lam / 3.0, 0.01)
             fresh = False
