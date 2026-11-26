@@ -1,0 +1,498 @@
+version 15.1 v3
+Group {
+ name EzMatch1
+ knobChanged "if nuke.thisKnob().name() in ('edit_regions', 'showPanel'):\n    _n = nuke.thisNode()\n    _r = _n\['edit_regions'].value() == 'Reference'\n    for _k in ('horizon_l', 'horizon_r', 'sun', 'sun_in_frame'):\n        _n\['ref_' + _k].setVisible(_r)\n        _n\['comp_' + _k].setVisible(not _r)\n"
+ tile_color 0x6a8a5aff
+ note_font_size 14
+ addUserKnob {20 ezmatch l EzMatch}
+ addUserKnob {26 intro l "" +STARTLINE T "Plug your result into comp and the reference into ref. Press <b>detect regions</b>, check the horizon and sun handles in the Regions views, then press <b>measure</b>."}
+ addUserKnob {4 view t "What the node shows. Comp passes your comp through untouched; Reference is the reference fitted to the comp's format; Split wipes between them at 'split'; Side by Side puts the comp left and the reference right; Difference shows red where the comp is brighter, blue where darker; the Regions views tint the zones being compared, with the horizon line and the rings round the sun." M {"Comp" "Reference" "Split" "Side by Side" "Difference" "Regions (Reference)" "Regions (Comp)"}}
+ addUserKnob {7 split t "Where the Split view wipes, from left (0) to right (1)." -STARTLINE R 0 1}
+ split 0.5
+ addUserKnob {22 detect l "detect regions" t "Finds the horizon and the sun in the reference and the comp and puts the handles there. On the comp it uses the depth channel when there is one. It says when it is unsure: then drag the handles in a Regions view." T "def _ezmatch_run():\n    g = \{'nuke': nuke, '__name__': 'ezmatch'\}\n    exec(nuke.thisNode()\['ezmatch_code'].value(), g)\n    g\['detect_regions']()\n_ezmatch_run()\n" +STARTLINE}
+ addUserKnob {22 measure_btn l measure t "Measures the same zones on both images and lists the biggest differences below, in words, with the knob to try. Nothing is changed on your nodes." T "def _ezmatch_run():\n    g = \{'nuke': nuke, '__name__': 'ezmatch'\}\n    exec(nuke.thisNode()\['ezmatch_code'].value(), g)\n    g\['measure']()\n_ezmatch_run()\n" -STARTLINE}
+ addUserKnob {1 status l "" -STARTLINE +DISABLED}
+ status "press detect regions"
+ addUserKnob {26 readout_div l Readout}
+ addUserKnob {26 readout l "" +STARTLINE T "press measure"}
+ addUserKnob {3 readout_rows l "rows shown" t "How many of the biggest differences to list."}
+ readout_rows 8
+ addUserKnob {26 regions_div l Regions}
+ addUserKnob {4 edit_regions l "handles for" t "Which image's handles show in the viewer. Look at the matching Regions view while you drag them." M {Reference Comp}}
+ addUserKnob {12 ref_horizon_l l "reference horizon left" t "A point on the reference's horizon (the skyline of the far land), towards the left."}
+ addUserKnob {12 ref_horizon_r l "right" t "A point on the reference's horizon, towards the right." -STARTLINE}
+ addUserKnob {12 ref_sun l "reference sun" t "The centre of the sun in the reference. Out of frame: put it just outside, on its side."}
+ addUserKnob {6 ref_sun_in_frame l "in frame" -STARTLINE}
+ ref_sun_in_frame true
+ addUserKnob {12 comp_horizon_l l "comp horizon left" t "A point on the comp's horizon (the skyline of the far land), towards the left."}
+ addUserKnob {12 comp_horizon_r l "right" t "A point on the comp's horizon, towards the right." -STARTLINE}
+ addUserKnob {12 comp_sun l "comp sun" t "The centre of the sun in the comp. Out of frame: put it just outside, on its side."}
+ addUserKnob {6 comp_sun_in_frame l "in frame" -STARTLINE}
+ comp_sun_in_frame true
+ ref_horizon_l {192 540}
+ ref_horizon_r {1728 540}
+ ref_sun {960 720}
+ comp_horizon_l {192 540}
+ comp_horizon_r {1728 540}
+ comp_sun {960 720}
+ addUserKnob {7 far_band l "far band" t "How far below the horizon the far land zone reaches, as a share of the frame height." R 0 0.2}
+ far_band 0.035
+ addUserKnob {7 mid_band l "mid band" t "How far below the horizon the mid land zone reaches (it starts where the far band ends)." -STARTLINE R 0 0.4}
+ mid_band 0.12
+ addUserKnob {7 near_from l "near from" t "Where the near land zone starts below the horizon; it runs to the bottom of the frame." R 0 1}
+ near_from 0.25
+ addUserKnob {26 ref_div l Reference}
+ addUserKnob {7 ref_crop_top l "crop top" t "Share of the reference's height to drop at the top (a letterbox bar)." R 0 0.3}
+ addUserKnob {7 ref_crop_bottom l "crop bottom" t "Share of the reference's height to drop at the bottom (a caption bar, a watermark strip)." -STARTLINE R 0 0.3}
+ addUserKnob {1 depth_channel l "comp depth" t "The comp's depth channel, used to find its horizon. Sky is depth 0 or beyond 'sky depth'."}
+ depth_channel depth.Z
+ addUserKnob {7 sky_depth l "sky depth" t "Depth at or beyond which a comp pixel counts as sky." -STARTLINE R 0 1e7}
+ sky_depth 1e7
+ addUserKnob {26 version_divider l "" +STARTLINE}
+ addUserKnob {26 version T "EzMatch v0.1.0"}
+ addUserKnob {22 ezmatch_code +INVISIBLE T "# ---- ezmatch_lib.py\n\"\"\"EzMatch measurement library: pure Python (no numpy), so it can live in a Nuke knob.\n\nEverything works on a small proxy image: an object with .w, .h and .px, a flat list of\n(r, g, b) tuples in display-referred 0-1 values (sRGB-encoded), row 0 at the TOP.\nIn Nuke the node Reformats ref and comp to PROXY_W wide (box filter), converts to sRGB, and\nreads every pixel once with node.sample(); offline, ezmatch_offline.py does the same with PIL.\n\nFlow:  sky = find_skyline(img); sun = find_sun(img, sky); reg = regions(img, sky, sun)\n       d = describe(img, reg)                   # ~30 numbers, all framing-proof ratios\n       rows = compare(d_ref, d_comp)            # readout rows, biggest miss first\n\"\"\"\n\nPROXY_W = 240\n\n\n# ----------------------------------------------------------------------------- basics\nclass Image(object):\n    def __init__(self, w, h, px):\n        self.w, self.h, self.px = w, h, px\n\n    def at(self, x, y):\n        x = min(max(int(x), 0), self.w - 1)\n        y = min(max(int(y), 0), self.h - 1)\n        return self.px\[y * self.w + x]\n\n\ndef lum(c):\n    return 0.2126 * c\[0] + 0.7152 * c\[1] + 0.0722 * c\[2]\n\n\ndef mean(v):\n    return sum(v) / float(len(v)) if v else float(\"nan\")\n\n\ndef pct(v, p):\n    if not v:\n        return float(\"nan\")\n    s = sorted(v)\n    k = (len(s) - 1) * p / 100.0\n    i = int(k)\n    j = min(i + 1, len(s) - 1)\n    return s\[i] + (s\[j] - s\[i]) * (k - i)\n\n\ndef median(v):\n    return pct(v, 50)\n\n\ndef smooth(v, r):\n    out = \[]\n    for i in range(len(v)):\n        a, b = max(0, i - r), min(len(v), i + r + 1)\n        out.append(sum(v\[a:b]) / float(b - a))\n    return out\n\n\ndef median_filter(v, r):\n    return \[median(v\[max(0, i - r):i + r + 1]) for i in range(len(v))]\n\n\n# ----------------------------------------------------------------------------- detection\ndef find_skyline(img, hint=None):\n    \"\"\"Row of the sky/land edge in every column (float rows, top = 0), plus a confidence.\n\n    1. A global row first: the row where, summed over all columns, the sky just above is\n       brightest compared with everything below it down to the frame bottom, plus a bonus for\n       a sharp step. Land stays dark to the bottom; the top of a dark cloud bar has bright sky\n       under it, so it scores lower. 'hint' (a row, from the artist's handle) replaces it.\n    2. Then each column looks for its own edge within +-8% of the height of that row, and the\n       columns are median-filtered so a single peak or cloud can't pull the line.\n    \"\"\"\n    w, h = img.w, img.h\n    up = max(2, h // 40)\n    cols = \[smooth(\[lum(img.at(x, y)) for y in range(h)], 1) for x in range(w)]\n    # Suffix sums for \"mean of everything below\".\n    suf = \[]\n    for col in cols:\n        s, acc = \[0.0] * (h + 1), 0.0\n        for y in range(h - 1, -1, -1):\n            acc += col\[y]\n            s\[y] = acc\n        suf.append(s)\n\n    def score(x, y):\n        col = cols\[x]\n        a = mean(col\[y - up:y])\n        b = suf\[x]\[y] / float(h - y)\n        step = mean(col\[max(0, y - 2):y]) - mean(col\[y:y + 2])\n        return (a - b) + 2.0 * max(0.0, step)\n\n    lo_y, hi_y = up, h - 4\n    if hint is None:\n        tot = \[sum(score(x, y) for x in range(0, w, 2)) for y in range(lo_y, hi_y)]\n        y0 = lo_y + tot.index(max(tot))\n    else:\n        y0 = int(hint)\n    band = max(3, int(0.08 * h))\n    rows, strength = \[], \[]\n    for x in range(w):\n        best, by = -1e9, y0\n        for y in range(max(lo_y, y0 - band), min(hi_y, y0 + band)):\n            sc = score(x, y)\n            if sc > best:\n                best, by = sc, y\n        rows.append(float(by))\n        strength.append(best)\n    rows = median_filter(rows, max(2, w // 8))\n    jump = median(strength)\n    spread = pct(rows, 90) - pct(rows, 10)\n    conf = max(0.0, min(1.0, jump / 0.15)) * max(0.0, 1.0 - spread / (0.16 * h))\n    return \{\"rows\": rows, \"row\": median(rows), \"conf\": conf\}\n\n\ndef find_sun(img, sky):\n    \"\"\"Brightest clipped blob above the skyline. Returns position, clipped radius, confidence.\"\"\"\n    w, h = img.w, img.h\n    top = int(pct(sky\[\"rows\"], 10))\n    best, bx, by = -1.0, 0, 0\n    for y in range(top):\n        for x in range(w):\n            l = lum(img.at(x, y))\n            if l > best:\n                best, bx, by = l, x, y\n    skyl = \[lum(img.at(x, y)) for y in range(0, top, 2) for x in range(0, w, 2)]\n    sky_med = median(skyl)\n    if best < 0.97 and best < 1.6 * sky_med:\n        # No clipped sun in frame: guess the side from where the sky just above the line is\n        # brightest. Low confidence, never applied, only reported.\n        band = int(max(1, sky\[\"row\"] - 0.06 * h))\n        prof = smooth(\[lum(img.at(x, band)) for x in range(w)], w // 10)\n        sx = prof.index(max(prof))\n        return \{\"x\": sx / float(w), \"y\": None, \"in_frame\": False, \"clip_r\": 0.0, \"conf\": 0.2\}\n    # Flood-fill the blob within 3% of the peak luminance from the brightest pixel. (Luminance,\n    # not the smallest channel: a clipped orange sky must still count as one blob, and the blob\n    # must not change when exposure drops and the clip goes away.)\n    thr = 0.97 * best\n    seen, stack, area, sx, sy = set(), \[(bx, by)], 0, 0.0, 0.0\n    while stack:\n        x, y = stack.pop()\n        if (x, y) in seen or not (0 <= x < w and 0 <= y < h):\n            continue\n        seen.add((x, y))\n        if lum(img.at(x, y)) < thr:\n            continue\n        area += 1\n        sx += x\n        sy += y\n        stack.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))\n    cx, cy = (sx / area + 0.5) / w, (sy / area + 0.5) / h\n    return \{\"x\": cx, \"y\": cy, \"in_frame\": True,\n            \"clip_r\": (area / 3.14159265) ** 0.5 / w if best > 0.97 else 0.0,\n            # A sun is a small blob: a clipped area bigger than ~15% of the width is more\n            # likely a bright sky or cloud face, so trust it less.\n            \"conf\": (1.0 if best > 0.97 else 0.6) * (1.0 if area < (0.15 * w) ** 2 else 0.5)\}\n\n\n# ----------------------------------------------------------------------------- regions\n# Bands as fractions of the image height relative to the skyline (+ = above, - = below).\n# The artist moves these in EzMatch (handles); defaults suit a horizon near mid-frame.\nDEFAULT_BANDS = \{\n    \"sky_low\": (0.02, 0.10),     # clear sky just above the skyline: the match-space anchor\n    \"sky_mid\": (0.10, 0.22),\n    \"horizon\": (0.0, 0.02),\n    \"far\": (-0.035, 0.0),\n    \"mid\": (-0.12, -0.035),\n    \"near\": (-1.0, -0.25),\n\}\n\n\ndef regions(img, sky, sun, bands=None):\n    \"\"\"Named zones as lists of (x, y) proxy pixels. Each band is split into 'sun' (the third of\n    the width centred on the sun) and 'away' (the rest), so toward/away comparisons hold\n    whatever the framing.\"\"\"\n    b = dict(DEFAULT_BANDS)\n    b.update(bands or \{\})\n    w, h = img.w, img.h\n    sx = sun\[\"x\"] * w\n    out = \{\}\n    for name, (lo, hi) in b.items():\n        pts_sun, pts_away = \[], \[]\n        for x in range(w):\n            line = sky\[\"rows\"]\[x]\n            y0 = int(round(line - hi * h))\n            y1 = int(round(line - lo * h))\n            for y in range(max(0, y0), min(h, y1)):\n                (pts_sun if abs(x - sx) < w / 6.0 else pts_away).append((x, y))\n        out\[name + \"_sun\"], out\[name + \"_away\"] = pts_sun, pts_away\n    return out\n\n\ndef ring(img, sky, sun, r_frac, width=0.012):\n    \"\"\"Mean L on a ring of radius r_frac * width round the sun, above the skyline.\"\"\"\n    if not sun\[\"in_frame\"]:\n        return float(\"nan\")\n    w, h = img.w, img.h\n    cx, cy = sun\[\"x\"] * w, sun\[\"y\"] * h\n    r, dw = r_frac * w, max(1.0, width * w)\n    vals = \[]\n    y0, y1 = int(max(0, cy - r - dw)), int(min(h, cy + r + dw + 1))\n    for y in range(y0, y1):\n        for x in range(int(max(0, cx - r - dw)), int(min(w, cx + r + dw + 1))):\n            d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5\n            if abs(d - r) < dw and y < sky\[\"rows\"]\[x] - 0.01 * h:\n                vals.append(lum(img.at(x, y)))\n    return mean(vals)\n\n\n# ----------------------------------------------------------------------------- describe\ndef _lin(v):\n    return ((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92\n\n\ndef _stats(img, pts, clear_sky=False):\n    cs = \[img.at(x, y) for x, y in pts]\n    if clear_sky and len(cs) > 8:\n        # Backlit cloud is darker than the clear sky round it: keep the brighter half, so a\n        # cloud bar crossing a sky zone doesn't count as \"sky too dark\".\n        cut = median(\[lum(c) for c in cs])\n        cs = \[c for c in cs if lum(c) >= cut]\n    # All pixels count: means in linear light scale with exposure, so the ratios hold still.\n    # (Dropping clipped or near-black pixels made the set change with exposure.)\n    ok = cs\n    ls = \[lum(c) for c in cs]\n    # Colour ratios in linear light, so an exposure change doesn't read as a colour change.\n    r = mean(\[_lin(c\[0]) for c in ok])\n    g = mean(\[_lin(c\[1]) for c in ok])\n    b = mean(\[_lin(c\[2]) for c in ok])\n    l5, l95 = pct(ls, 5), pct(ls, 95)\n    return \{\"L\": median(ls), \"contrast\": (l95 - l5) / max(l95 + l5, 1e-6),\n            \"RB\": r / max(b, 1e-6), \"GM\": g / max(0.5 * (r + b), 1e-6), \"n\": len(cs)\}\n\n\ndef detail_map(img, r=2):\n    \"\"\"|L - local mean L| per proxy pixel: fine texture (crisp ridges, cloud grain).\"\"\"\n    w, h = img.w, img.h\n    l = \[lum(c) for c in img.px]\n    rows = \[smooth(l\[y * w:(y + 1) * w], r) for y in range(h)]\n    out = \[0.0] * (w * h)\n    for x in range(w):\n        col = smooth(\[rows\[y]\[x] for y in range(h)], r)\n        for y in range(h):\n            out\[y * w + x] = abs(l\[y * w + x] - col\[y])\n    return out\n\n\ndef describe(img, reg, sky, sun):\n    \"\"\"The look descriptor. Every value is a ratio, so exposure, grade gain and framing\n    change it little. Keys are stable names used by the readout.\"\"\"\n    st = \{k: _stats(img, v, k.startswith(\"sky\")) for k, v in reg.items() if v\}\n    anchor = st.get(\"sky_low_away\", \{\}).get(\"L\", float(\"nan\"))\n    det = detail_map(img)\n    d = \{\}\n\n    def put(k, v):\n        d\[k] = v\n\n    put(\"sun x\", sun\[\"x\"])\n    put(\"sun height\", (sky\[\"row\"] / img.h - sun\[\"y\"]) if sun\[\"in_frame\"] else float(\"nan\"))\n    put(\"sun clip radius %W\", 100 * sun\[\"clip_r\"])\n    r09 = ring(img, sky, sun, 0.09)\n    put(\"glow L(.25W)/L(.09W)\", ring(img, sky, sun, 0.25) / r09 if r09 == r09 else float(\"nan\"))\n    put(\"glow L(.44W)/L(.09W)\", ring(img, sky, sun, 0.44) / r09 if r09 == r09 else float(\"nan\"))\n    for k in (\"sky_low\", \"sky_mid\", \"horizon\", \"far\", \"mid\", \"near\"):\n        for side in (\"sun\", \"away\"):\n            s = st.get(k + \"_\" + side)\n            if not s:\n                continue\n            tag = \"%s %s\" % (k.replace(\"_\", \" \"), \"toward sun\" if side == \"sun\" else \"away\")\n            if k != \"sky_low\" or side != \"away\":\n                put(tag + \" L/sky\", s\[\"L\"] / anchor)\n            put(tag + \" R/B\", s\[\"RB\"])\n            if k in (\"far\", \"mid\", \"near\"):\n                put(tag + \" contrast\", s\[\"contrast\"])\n                put(tag + \" detail\", mean(\[det\[y * img.w + x] for x, y in reg\[k + \"_\" + side]]) / anchor)\n            if k in (\"sky_low\", \"sky_mid\"):\n                put(tag + \" G/M\", s\[\"GM\"])\n    return d\n\n\ndef fit_line(rows):\n    \"\"\"Straight line through a detected skyline: (row at x=0, row at the last column).\n    Theil-Sen (the median of the slopes between pairs of columns, then the median offset), so\n    a stray block of wrong columns (a peak, a bright cloud) neither tilts nor shifts it.\"\"\"\n    n = len(rows)\n    xs = list(range(0, n, max(1, n // 48)))\n    slopes = \[(rows\[b] - rows\[a]) / float(b - a) for i, a in enumerate(xs) for b in xs\[i + 1:]]\n    k = median(slopes) if slopes else 0.0\n    c = median(\[rows\[x] - k * x for x in range(n)])\n    return c, c + k * (n - 1)\n\n\ndef skyline_from_line(img, row_left, row_right, conf=1.0):\n    \"\"\"A skyline given as a straight line (the artist's handles), in proxy rows from the top.\"\"\"\n    n = img.w\n    rows = \[row_left + (row_right - row_left) * x / float(max(1, n - 1)) for x in range(n)]\n    return \{\"rows\": rows, \"row\": median(rows), \"conf\": conf\}\n\n\ndef sun_at(x_frac, y_frac, in_frame=True, clip_r=0.0):\n    \"\"\"A sun given by the artist's handle, as fractions of width and height from the top left.\"\"\"\n    return \{\"x\": x_frac, \"y\": y_frac if in_frame else None, \"in_frame\": in_frame,\n            \"clip_r\": clip_r, \"conf\": 1.0\}\n\n\ndef detect(img):\n    \"\"\"First guess for the handles: (skyline line, sun). Each carries a confidence.\"\"\"\n    sky = find_skyline(img)\n    left, right = fit_line(sky\[\"rows\"])\n    return \{\"line\": (left, right), \"skyline_conf\": sky\[\"conf\"], \"sun\": find_sun(img, sky)\}\n\n\ndef analyse(img, bands=None, sky=None, sun=None):\n    \"\"\"Describe an image. sky / sun come from the handles when given, else from detection.\n    With a sun handle, the clipped core is still measured round that point.\"\"\"\n    sky = sky or find_skyline(img)\n    found = find_sun(img, sky)\n    if sun is None:\n        sun = found\n    elif sun\[\"in_frame\"]:\n        sun = dict(sun, clip_r=found\[\"clip_r\"] if found\[\"in_frame\"] and\n                   abs(found\[\"x\"] - sun\[\"x\"]) < 0.05 and abs((found\[\"y\"] or 0) - sun\[\"y\"]) < 0.05 else 0.0)\n    reg = regions(img, sky, sun, bands)\n    return \{\"skyline\": sky, \"sun\": sun, \"desc\": describe(img, reg, sky, sun)\}\n\n\n# ----------------------------------------------------------------------------- compare\n# Tolerances: how far a value may sit from the reference and still \"match\", as a ratio\n# (values are ratios) or, for keys in ABS_TOL, an absolute difference.\nREL_TOL = 0.10\nREL_TOL_BY_FAMILY = \{\"contrast\": 0.15, \"detail\": 0.20\}\nABS_TOL = \{\"sun clip radius %W\": 1.0\}\n# Framing, not look: reported so the artist knows, never counted as a miss.\nINFO_ONLY = (\"sun x\", \"sun height\")\n\n# Artist words and the slider to move, per measurement family.  Each entry:\n# (substring of key, what \"too high\" means, what \"too low\" means, fix if high, fix if low)\nADVICE = \[\n    (\"detail\", \"too crisp/sharp\", \"too soft\",\n     \"raise haze or texture softness\", \"lower haze, raise texture detail\"),\n    (\"contrast\", \"too crisp\", \"too flat\",\n     \"raise haze (EzDepthHaze) or lower 'haze fades by'\", \"lower haze (EzDepthHaze)\"),\n    (\" L/sky\", \"too bright\", \"too dark\", \"lower exposure / haze (EzDepthHaze)\",\n     \"raise exposure (EzDepthHaze) or haze\"),\n    (\"R/B\", \"too warm\", \"too cool\", \"lower warmth\", \"raise warmth\"),\n    (\"G/M\", \"too green\", \"too magenta\", \"lower sky depth / raise ozone (EzAtmosScatter)\",\n     \"raise sky depth (EzAtmosScatter)\"),\n    (\"glow\", \"glow too wide\", \"glow too tight\", \"lower glow size\", \"raise glow size\"),\n    (\"clip radius\", \"sun core too big\", \"sun core too small\", \"lower sun strength / glow\",\n     \"raise sun strength / glow\"),\n    (\"sun\", \"sun too far right/low\", \"sun too far left/high\", \"move sun\", \"move sun\"),\n]\n\n\ndef compare(ref, comp, top=8):\n    rows = \[]\n    for k, rv in ref.items():\n        cv = comp.get(k)\n        if cv is None or rv != rv or cv != cv:\n            rows.append(\{\"key\": k, \"ref\": rv, \"yours\": cv, \"miss\": 0.0, \"verdict\": \"not compared\"\})\n            continue\n        if k in INFO_ONLY:\n            rows.append(\{\"key\": k, \"ref\": rv, \"yours\": cv, \"miss\": 0.0, \"verdict\": \"info\", \"fix\": \"\"\})\n            continue\n        if k in ABS_TOL:\n            miss = (cv - rv) / ABS_TOL\[k]\n        else:\n            tol = REL_TOL\n            for fam, t in REL_TOL_BY_FAMILY.items():\n                if fam in k:\n                    tol = t\n            miss = (cv / rv - 1.0) / tol if abs(rv) > 1e-6 else 0.0\n        verdict, fix = \"ok\", \"\"\n        if abs(miss) > 1.0:\n            for sub, hi, lo, fhi, flo in ADVICE:\n                if sub in k:\n                    verdict, fix = (hi, fhi) if miss > 0 else (lo, flo)\n                    break\n        rows.append(\{\"key\": k, \"ref\": rv, \"yours\": cv, \"miss\": miss, \"verdict\": verdict, \"fix\": fix\})\n    rows.sort(key=lambda r: -abs(r\[\"miss\"]))\n    return rows\n\n\ndef format_rows(rows, top=8):\n    out = \[]\n    for r in rows\[:top]:\n        if r\[\"verdict\"] in (\"ok\", \"not compared\", \"info\"):\n            continue\n        out.append(\"%-34s %6.3f vs %6.3f  %s: %s\" % (r\[\"key\"], r\[\"yours\"], r\[\"ref\"], r\[\"verdict\"], r\[\"fix\"]))\n    return \"\\n\".join(out) or \"all measured zones within tolerance\"\n\n\n# ---- ezmatch_nuke.py\n\"\"\"EzMatch's buttons, run inside Nuke. build_group.py stores this file and ezmatch_lib.py on the\nnode (hidden 'ezmatch_code' knob), so the node needs no Python on the plugin path.\n\nThe node's own graph makes two small display-referred proxies, ProxyRef (the reference fitted\nto the comp's format) and ProxyComp, each PROXY_W wide. These functions read them with\nnode.sample(), turn the handles into skylines and suns, and write the readout.\n\nCoordinates: handles (XY knobs) are in the comp format's pixels, Nuke style (y up). The library\nworks top-down on the proxy, so everything goes through to_proxy() / from_proxy().\n\"\"\"\nimport json\nimport time\n\n\n# ezmatch_lib's functions are in this namespace too: the node execs both files into one dict.\n\nREF, COMP = \"ref\", \"comp\"\n\n\ndef _group():\n    n = nuke.thisNode()\n    return n\n\n\ndef read_proxy(n, which):\n    \"\"\"Every pixel of ProxyRef / ProxyComp as an Image (top row first).\"\"\"\n    node = n.node(\"ProxyRef\" if which == REF else \"ProxyComp\")\n    fmt = node.format()\n    w, h = fmt.width(), fmt.height()\n    px = \[]\n    smp = node.sample\n    for row in range(h):\n        y = h - row - 0.5\n        for x in range(w):\n            xx = x + 0.5\n            px.append((smp(\"red\", xx, y), smp(\"green\", xx, y), smp(\"blue\", xx, y)))\n    return Image(w, h, px)\n\n\ndef _full_size(n):\n    c = n.node(\"comp\")\n    return float(c.width()), float(c.height())\n\n\ndef to_proxy(n, img, X, Y):\n    W, H = _full_size(n)\n    return X / W * img.w, (1.0 - Y / H) * img.h\n\n\ndef from_proxy(n, img, x, row):\n    W, H = _full_size(n)\n    return x / float(img.w) * W, (1.0 - row / float(img.h)) * H\n\n\ndef handles(n, which, img):\n    \"\"\"(skyline, sun) for the library, from this side's handles.\"\"\"\n    p = which + \"_\"\n    W, H = _full_size(n)\n    lx, ly = n\[p + \"horizon_l\"].getValue(0), n\[p + \"horizon_l\"].getValue(1)\n    rx, ry = n\[p + \"horizon_r\"].getValue(0), n\[p + \"horizon_r\"].getValue(1)\n    # Extend the line through the two handles to the frame edges.\n    k = (ry - ly) / (rx - lx) if abs(rx - lx) > 1e-6 else 0.0\n    y_at_0, y_at_w = ly + k * (0 - lx), ly + k * (W - lx)\n    _, row_l = to_proxy(n, img, 0, y_at_0)\n    _, row_r = to_proxy(n, img, W, y_at_w)\n    sky = skyline_from_line(img, row_l, row_r)\n    sx, sy = n\[p + \"sun\"].getValue(0), n\[p + \"sun\"].getValue(1)\n    in_frame = bool(n\[p + \"sun_in_frame\"].value())\n    sun = sun_at(sx / W, 1.0 - sy / H, in_frame)\n    return sky, sun\n\n\ndef bands(n):\n    far, mid, near = n\[\"far_band\"].value(), n\[\"mid_band\"].value(), n\[\"near_from\"].value()\n    return \{\"far\": (-far, 0.0), \"mid\": (-mid, -far), \"near\": (-1.0, -near)\}\n\n\ndef comp_skyline_from_depth(n, img):\n    \"\"\"Skyline rows on the comp from its depth: the first land pixel from the top in each proxy\n    column (depth above 0 and below 'sky depth'). None when the comp has no depth.\"\"\"\n    c = n.node(\"comp\")\n    chan = n\[\"depth_channel\"].value()\n    if chan not in c.channels():\n        return None\n    W, H = _full_size(n)\n    sky_depth = n\[\"sky_depth\"].value()\n    rows = \[]\n    steps = img.h\n    for x in range(img.w):\n        X = (x + 0.5) / img.w * W\n        found = img.h - 1.0\n        for i in range(steps):\n            row = (i + 0.5) / steps * img.h\n            d = c.sample(chan, X, (1.0 - row / img.h) * H)\n            if 0.0 < d < sky_depth:\n                found = row\n                break\n        rows.append(found)\n    return rows\n\n\ndef detect_regions():\n    \"\"\"Puts the horizon and sun handles on both sides at a first guess, and says how sure it is.\"\"\"\n    n = _group()\n    t0 = time.time()\n    notes = \[]\n    with n:\n        for which in (REF, COMP):\n            img = read_proxy(n, which)\n            d = detect(img)\n            left, right = d\[\"line\"]\n            conf = d\[\"skyline_conf\"]\n            how = \"picture\"\n            if which == COMP:\n                rows = comp_skyline_from_depth(n, img)\n                if rows is not None:\n                    left, right = fit_line(rows)\n                    conf, how = 1.0, \"depth\"\n            W, H = _full_size(n)\n            p = which + \"_\"\n            n\[p + \"horizon_l\"].setValue(list(from_proxy(n, img, 0.1 * img.w, left + 0.1 * (right - left))))\n            n\[p + \"horizon_r\"].setValue(list(from_proxy(n, img, 0.9 * img.w, left + 0.9 * (right - left))))\n            s = d\[\"sun\"]\n            n\[p + \"sun_in_frame\"].setValue(bool(s\[\"in_frame\"]))\n            if s\[\"in_frame\"]:\n                n\[p + \"sun\"].setValue(\[s\[\"x\"] * W, (1.0 - s\[\"y\"]) * H])\n            else:\n                n\[p + \"sun\"].setValue(\[s\[\"x\"] * W, H * 1.02])\n            label = \"Reference\" if which == REF else \"Comp\"\n            line = \"%s: horizon from the %s (%s)\" % (label, how, \"sure\" if conf >= 0.6 else \"UNSURE, check it\")\n            if s\[\"in_frame\"]:\n                line += \"; sun found (%s)\" % (\"sure\" if s\[\"conf\"] >= 0.8 else \"UNSURE, check it\")\n            else:\n                line += \"; no sun in frame (side guessed: %s)\" % (\"left\" if s\[\"x\"] < 0.5 else \"right\")\n            notes.append(line)\n    msg = \"\\n\".join(notes) + \"\\n\\nCheck the handles in the Regions views (drag them if needed), then press measure.\"\n    n\[\"status\"].setValue(\"detected in %.1f s\" % (time.time() - t0))\n    nuke.message(\"EzMatch: detect regions\\n\\n\" + msg)\n\n\ndef _html(rows, top):\n    shown = \[r for r in rows if r\[\"verdict\"] not in (\"ok\", \"not compared\", \"info\")]\[:top]\n    if not shown:\n        return \"<b>Every measured zone is within tolerance.</b>\"\n    out = \[\"<table cellspacing=4>\",\n           \"<tr><td><b>zone</b></td><td><b>yours</b></td><td><b>ref</b></td><td><b>looks</b></td>\"\n           \"<td><b>try</b></td></tr>\"]\n    for r in shown:\n        out.append(\"<tr><td>%s</td><td>%.3g</td><td>%.3g</td><td><b>%s</b></td><td>%s</td></tr>\"\n                   % (r\[\"key\"], r\[\"yours\"], r\[\"ref\"], r\[\"verdict\"], r\[\"fix\"]))\n    out.append(\"</table>\")\n    return \"\".join(out)\n\n\ndef measure():\n    \"\"\"Measures the reference and the comp in matching zones and lists the biggest differences.\"\"\"\n    n = _group()\n    t0 = time.time()\n    with n:\n        res = \{\}\n        for which in (REF, COMP):\n            img = read_proxy(n, which)\n            sky, sun = handles(n, which, img)\n            res\[which] = analyse(img, bands(n), sky=sky, sun=sun)\n        t_read = time.time() - t0\n        rows = compare(res\[REF]\[\"desc\"], res\[COMP]\[\"desc\"])\n    n\[\"readout\"].setValue(_html(rows, int(n\[\"readout_rows\"].value())))\n    n\[\"last_measure\"].setValue(json.dumps(\{\"ref\": res\[REF]\[\"desc\"], \"comp\": res\[COMP]\[\"desc\"]\}, default=str))\n    misses = len(\[r for r in rows if r\[\"verdict\"] not in (\"ok\", \"not compared\", \"info\")])\n    n\[\"status\"].setValue(\"%d zones off, measured in %.1f s\" % (misses, time.time() - t0))\n    print(\"EzMatch measure: read both proxies + analysed in %.2f s; %d misses\" % (t_read, misses))\n    print(format_rows(rows, 20))\n\n\ndef knob_changed():\n    n, k = nuke.thisNode(), nuke.thisKnob()\n    if k.name() not in (\"edit_regions\", \"showPanel\"):\n        return\n    ref = n\[\"edit_regions\"].value() == \"Reference\"\n    for name in (\"horizon_l\", \"horizon_r\", \"sun\", \"sun_in_frame\"):\n        n\[\"ref_\" + name].setVisible(ref)\n        n\[\"comp_\" + name].setVisible(not ref)\n"}
+ addUserKnob {1 last_measure +INVISIBLE}
+}
+ BackdropNode {
+  inputs 0
+  name Backdrop_Inputs
+  tile_color 0x4a5a6aff
+  label "Inputs"
+  note_font_size 32
+  xpos -40
+  ypos -60
+  bdwidth 340
+  bdheight 238
+  z_order 2
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Measured_sRGB_proxies_read_by_measure
+  tile_color 0x3a5a4aff
+  label "Measured (sRGB proxies read by 'measure')"
+  note_font_size 32
+  xpos 140
+  ypos 237
+  bdwidth 340
+  bdheight 259
+  z_order 1
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Views
+  tile_color 0x5a4a6aff
+  label "Views"
+  note_font_size 32
+  xpos -40
+  ypos 555
+  bdwidth 1420
+  bdheight 379
+  z_order 0
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Output
+  tile_color 0x6a4a4aff
+  label "Output"
+  note_font_size 32
+  xpos -40
+  ypos 984
+  bdwidth 160
+  bdheight 118
+  z_order 3
+ }
+ Input {
+  inputs 0
+  name comp
+  xpos 0
+  ypos 0
+ }
+set N1a700000 [stack 0]
+ Input {
+  inputs 0
+  number 1
+  name ref
+  xpos 180
+  ypos 0
+ }
+set N1a700001 [stack 0]
+push $N1a700001
+ Crop {
+  box {0 {"input.height*parent.ref_crop_bottom"} {input.width} {"input.height*(1-parent.ref_crop_top)"}}
+  reformat true
+  crop false
+  name RefCrop
+  xpos 180
+  ypos 60
+ }
+set N1a700002 [stack 0]
+push $N1a700002
+ Reformat {
+  type "to box"
+  box_width {{comp.width}}
+  box_height {{comp.height}}
+  box_fixed true
+  resize fill
+  black_outside true
+  name RefFit
+  xpos 180
+  ypos 120
+ }
+set N1a700003 [stack 0]
+push $N1a700000
+ Dot {
+  name LayoutDot6
+  xpos 86
+  ypos 3
+ }
+set N1a700004 [stack 0]
+push $N1a700004
+ Dot {
+  name LayoutDot7
+  xpos 86
+  ypos 297
+ }
+set N1a700005 [stack 0]
+push $N1a700005
+ Dot {
+  name LayoutDot9
+  xpos 86
+  ypos 615
+ }
+set N1a700006 [stack 0]
+push $N1a700006
+ Dot {
+  name LayoutDot10
+  xpos 394
+  ypos 615
+ }
+set N1a700007 [stack 0]
+push $N1a700003
+ Dot {
+  name LayoutDot14
+  xpos 266
+  ypos 123
+ }
+set N1a700008 [stack 0]
+push $N1a700008
+ Dot {
+  name LayoutDot15
+  xpos 266
+  ypos 327
+ }
+set N1a700009 [stack 0]
+push $N1a700009
+ Dot {
+  name LayoutDot17
+  xpos 266
+  ypos 645
+ }
+set N1a70000a [stack 0]
+push $N1a70000a
+ Dot {
+  name LayoutDot19
+  xpos 412
+  ypos 645
+ }
+set N1a70000b [stack 0]
+push $N1a70000b
+push $N1a700007
+ MergeExpression {
+  inputs 2
+  expr0 "abs(x+0.5-parent.split*width)<1 ? 1 : x+0.5 < parent.split*width ? Br : Ar"
+  expr1 "abs(x+0.5-parent.split*width)<1 ? 1 : x+0.5 < parent.split*width ? Bg : Ag"
+  expr2 "abs(x+0.5-parent.split*width)<1 ? 1 : x+0.5 < parent.split*width ? Bb : Ab"
+  channel3 none
+  name SplitView
+  xpos 360
+  ypos 696
+ }
+set N1a70000c [stack 0]
+push $N1a700007
+ Dot {
+  name LayoutDot11
+  xpos 574
+  ypos 615
+ }
+set N1a70000d [stack 0]
+push $N1a70000d
+ Transform {
+  scale 0.5
+  center {0 {height/2}}
+  filter Cubic
+  name CompHalf
+  xpos 540
+  ypos 696
+ }
+set N1a70000e [stack 0]
+push $N1a70000b
+ Dot {
+  name LayoutDot20
+  xpos 754
+  ypos 645
+ }
+set N1a70000f [stack 0]
+push $N1a70000f
+ Transform {
+  scale 0.5
+  center {{width} {height/2}}
+  filter Cubic
+  name RefHalf
+  xpos 720
+  ypos 696
+ }
+set N1a700010 [stack 0]
+push $N1a700010
+push $N1a70000e
+ MergeExpression {
+  inputs 2
+  expr0 "x+0.5 < width/2 ? Br : Ar"
+  expr1 "x+0.5 < width/2 ? Bg : Ag"
+  expr2 "x+0.5 < width/2 ? Bb : Ab"
+  channel3 none
+  name SideBySide
+  xpos 540
+  ypos 756
+ }
+set N1a700011 [stack 0]
+push $N1a70000d
+ Dot {
+  name LayoutDot12
+  xpos 934
+  ypos 615
+ }
+set N1a700012 [stack 0]
+push $N1a70000f
+ Dot {
+  name LayoutDot21
+  xpos 952
+  ypos 645
+ }
+set N1a700013 [stack 0]
+push $N1a700013
+push $N1a700012
+ MergeExpression {
+  inputs 2
+  expr0 "clamp(log(max((0.2126*Br+0.7152*Bg+0.0722*Bb),1e-4)/max((0.2126*Ar+0.7152*Ag+0.0722*Ab),1e-4))/log(2)/2, 0, 1)"
+  expr1 "0.25*sqrt(max((0.2126*Ar+0.7152*Ag+0.0722*Ab),0))"
+  expr2 "clamp(log(max((0.2126*Ar+0.7152*Ag+0.0722*Ab),1e-4)/max((0.2126*Br+0.7152*Bg+0.0722*Bb),1e-4))/log(2)/2, 0, 1)"
+  channel3 none
+  name DiffView
+  xpos 900
+  ypos 696
+ }
+set N1a700014 [stack 0]
+push $N1a700013
+ Dot {
+  name LayoutDot22
+  xpos 1114
+  ypos 645
+ }
+set N1a700015 [stack 0]
+push $N1a700015
+ Expression {
+  temp_name0 hf
+  temp_name1 z
+  temp_name2 t
+  temp_name3 d
+  temp_expr0 "(y+0.5-(parent.ref_horizon_l.y + (parent.ref_horizon_r.y-parent.ref_horizon_l.y)*(x+0.5-parent.ref_horizon_l.x)/(abs(parent.ref_horizon_r.x-parent.ref_horizon_l.x)<1 ? 1 : parent.ref_horizon_r.x-parent.ref_horizon_l.x)))/height"
+  temp_expr1 "hf>=0.1 && hf<0.22 ? 2 : hf>=0.02 && hf<0.1 ? 1 : hf>=0 && hf<0.02 ? 3 : hf<0 && hf>=-parent.far_band ? 4 : hf<-parent.far_band && hf>=-parent.mid_band ? 5 : hf<-parent.near_from ? 6 : 0"
+  temp_expr2 "(abs(x+0.5-parent.ref_sun.x)<width/6) ? 1 : 0.45"
+  temp_expr3 "sqrt(pow2(x+0.5-parent.ref_sun.x)+pow2(y+0.5-parent.ref_sun.y))/width"
+  expr0 "abs(hf*height)<1.5 ? 1 : parent.ref_sun_in_frame && (abs(d-0.09)*width<1 || abs(d-0.25)*width<1 || abs(d-0.44)*width<1) ? 1 : z==0 ? r : r*0.65 + 0.35*t*(z==1 ? 0.31 : z==2 ? 0.16 : z==3 ? 1 : z==4 ? 1 : z==5 ? 1 : z==6 ? 0 : 0)"
+  expr1 "abs(hf*height)<1.5 ? 0 : parent.ref_sun_in_frame && (abs(d-0.09)*width<1 || abs(d-0.25)*width<1 || abs(d-0.44)*width<1) ? 1 : z==0 ? g : g*0.65 + 0.35*t*(z==1 ? 0.78 : z==2 ? 0.47 : z==3 ? 1 : z==4 ? 0.55 : z==5 ? 0 : z==6 ? 1 : 0)"
+  expr2 "abs(hf*height)<1.5 ? 0 : parent.ref_sun_in_frame && (abs(d-0.09)*width<1 || abs(d-0.25)*width<1 || abs(d-0.44)*width<1) ? 1 : z==0 ? b : b*0.65 + 0.35*t*(z==1 ? 1 : z==2 ? 1 : z==3 ? 0 : z==4 ? 0 : z==5 ? 0.63 : z==6 ? 0.47 : 0)"
+  channel3 none
+  name RegionsRef
+  xpos 1080
+  ypos 696
+ }
+set N1a700016 [stack 0]
+push $N1a700012
+ Dot {
+  name LayoutDot13
+  xpos 1294
+  ypos 615
+ }
+set N1a700017 [stack 0]
+push $N1a700017
+ Expression {
+  temp_name0 hf
+  temp_name1 z
+  temp_name2 t
+  temp_name3 d
+  temp_expr0 "(y+0.5-(parent.comp_horizon_l.y + (parent.comp_horizon_r.y-parent.comp_horizon_l.y)*(x+0.5-parent.comp_horizon_l.x)/(abs(parent.comp_horizon_r.x-parent.comp_horizon_l.x)<1 ? 1 : parent.comp_horizon_r.x-parent.comp_horizon_l.x)))/height"
+  temp_expr1 "hf>=0.1 && hf<0.22 ? 2 : hf>=0.02 && hf<0.1 ? 1 : hf>=0 && hf<0.02 ? 3 : hf<0 && hf>=-parent.far_band ? 4 : hf<-parent.far_band && hf>=-parent.mid_band ? 5 : hf<-parent.near_from ? 6 : 0"
+  temp_expr2 "(abs(x+0.5-parent.comp_sun.x)<width/6) ? 1 : 0.45"
+  temp_expr3 "sqrt(pow2(x+0.5-parent.comp_sun.x)+pow2(y+0.5-parent.comp_sun.y))/width"
+  expr0 "abs(hf*height)<1.5 ? 1 : parent.comp_sun_in_frame && (abs(d-0.09)*width<1 || abs(d-0.25)*width<1 || abs(d-0.44)*width<1) ? 1 : z==0 ? r : r*0.65 + 0.35*t*(z==1 ? 0.31 : z==2 ? 0.16 : z==3 ? 1 : z==4 ? 1 : z==5 ? 1 : z==6 ? 0 : 0)"
+  expr1 "abs(hf*height)<1.5 ? 0 : parent.comp_sun_in_frame && (abs(d-0.09)*width<1 || abs(d-0.25)*width<1 || abs(d-0.44)*width<1) ? 1 : z==0 ? g : g*0.65 + 0.35*t*(z==1 ? 0.78 : z==2 ? 0.47 : z==3 ? 1 : z==4 ? 0.55 : z==5 ? 0 : z==6 ? 1 : 0)"
+  expr2 "abs(hf*height)<1.5 ? 0 : parent.comp_sun_in_frame && (abs(d-0.09)*width<1 || abs(d-0.25)*width<1 || abs(d-0.44)*width<1) ? 1 : z==0 ? b : b*0.65 + 0.35*t*(z==1 ? 1 : z==2 ? 1 : z==3 ? 0 : z==4 ? 0 : z==5 ? 0.63 : z==6 ? 0.47 : 0)"
+  channel3 none
+  name RegionsComp
+  xpos 1260
+  ypos 696
+ }
+set N1a700018 [stack 0]
+push $N1a700000
+ NoOp {
+  name CompView
+  xpos 0
+  ypos 696
+ }
+set N1a700019 [stack 0]
+push $N1a70000a
+ Dot {
+  name LayoutDot18
+  xpos 214
+  ypos 645
+ }
+set N1a70001a [stack 0]
+push $N1a70001a
+ NoOp {
+  name RefView
+  xpos 180
+  ypos 696
+ }
+set N1a70001b [stack 0]
+push $N1a70001b
+ Dot {
+  name LayoutDot1
+  xpos 214
+  ypos 807
+ }
+set N1a70001c [stack 0]
+push $N1a70000c
+ Dot {
+  name LayoutDot2
+  xpos 394
+  ypos 819
+ }
+set N1a70001d [stack 0]
+push $N1a700011
+ Dot {
+  name LayoutDot3
+  xpos 46
+  ypos 759
+ }
+set N1a70001e [stack 0]
+push $N1a70001e
+push $N1a70001d
+push $N1a70001c
+push $N1a700019
+ Switch {
+  inputs 4
+  which {{"min(parent.view, 3)"}}
+  name ViewsA
+  xpos 0
+  ypos 816
+  label "comp / ref / split / side"
+ }
+set N1a70001f [stack 0]
+push $N1a700018
+ Dot {
+  name LayoutDot4
+  xpos 1294
+  ypos 759
+ }
+set N1a700020 [stack 0]
+push $N1a700020
+push $N1a700016
+push $N1a700014
+ Switch {
+  inputs 3
+  which {{"max(parent.view - 4, 0)"}}
+  name ViewsB
+  xpos 900
+  ypos 756
+  label "diff / regions"
+ }
+set N1a700021 [stack 0]
+push $N1a700021
+ Dot {
+  name LayoutDot5
+  xpos 934
+  ypos 879
+ }
+set N1a700022 [stack 0]
+push $N1a700022
+push $N1a70001f
+ Switch {
+  inputs 2
+  which {{"parent.view >= 4"}}
+  name ViewOutput
+  xpos 0
+  ypos 876
+  label "view"
+ }
+set N1a700023 [stack 0]
+push $N1a700009
+ Dot {
+  name LayoutDot16
+  xpos 394
+  ypos 327
+ }
+set N1a700024 [stack 0]
+push $N1a700024
+ Expression {
+  channel3 none
+  expr0 "clamp(r<=0.0031308 ? 12.92*r : 1.055*pow(max(r,0),1/2.4)-0.055, 0, 1)"
+  expr1 "clamp(g<=0.0031308 ? 12.92*g : 1.055*pow(max(g,0),1/2.4)-0.055, 0, 1)"
+  expr2 "clamp(b<=0.0031308 ? 12.92*b : 1.055*pow(max(b,0),1/2.4)-0.055, 0, 1)"
+  name SrgbRef
+  xpos 360
+  ypos 378
+ }
+set N1a700025 [stack 0]
+push $N1a700025
+ Reformat {
+  type "to box"
+  box_width 240
+  box_height {{"max(rint(240*SrgbRef.height/max(SrgbRef.width,1)),1)"}}
+  box_fixed true
+  resize distort
+  filter Cubic
+  name ProxyRef
+  xpos 360
+  ypos 438
+ }
+set N1a700026 [stack 0]
+push $N1a700005
+ Dot {
+  name LayoutDot8
+  xpos 214
+  ypos 297
+ }
+set N1a700027 [stack 0]
+push $N1a700027
+ Expression {
+  channel3 none
+  expr0 "clamp(r<=0.0031308 ? 12.92*r : 1.055*pow(max(r,0),1/2.4)-0.055, 0, 1)"
+  expr1 "clamp(g<=0.0031308 ? 12.92*g : 1.055*pow(max(g,0),1/2.4)-0.055, 0, 1)"
+  expr2 "clamp(b<=0.0031308 ? 12.92*b : 1.055*pow(max(b,0),1/2.4)-0.055, 0, 1)"
+  name SrgbComp
+  xpos 180
+  ypos 378
+ }
+set N1a700028 [stack 0]
+push $N1a700028
+ Reformat {
+  type "to box"
+  box_width 240
+  box_height {{"max(rint(240*SrgbComp.height/max(SrgbComp.width,1)),1)"}}
+  box_fixed true
+  resize distort
+  filter Cubic
+  name ProxyComp
+  xpos 180
+  ypos 438
+ }
+set N1a700029 [stack 0]
+push $N1a700023
+ Output {
+  name Output1
+  xpos 0
+  ypos 1044
+ }
+set N1a70002a [stack 0]
+end_group

@@ -1,0 +1,84 @@
+# EzMatch
+
+A small Nuke node that compares your comp with a reference image, zone by zone, and tells you
+in words what is off and which knob to try. It is the measuring half of the ezTools'
+"match the reference" workflow (EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts).
+
+## Status
+
+v0.1.0: measure and compare only. EzMatch changes nothing on your other nodes yet. Later
+versions add match buttons that move the ezTools' Easy sliders.
+
+## Install
+
+Nothing to install. Import `groups/EzMatch_group.nk` into a script (File > Import Script), or
+put `gizmos/` on the plugin path and create EzMatch. It is plain Python and Nuke nodes, no
+BlinkScript, and all its code lives on the node.
+
+## Using it
+
+1. Plug your result into **comp** (the B pipe, passed through untouched) and the reference image
+   into **ref**. The reference is fitted to the comp's format (scaled to fill). Use **crop top**
+   and **crop bottom** to drop letterbox bars or a caption strip first.
+2. Press **detect regions**. It finds the horizon (the skyline of the far land) and the sun in
+   both images and puts handles there. On the comp it uses the depth channel when there is one
+   (**comp depth**, sky = 0 or beyond **sky depth**). It says when it is unsure.
+3. Check the handles: pick **view: Regions (Reference)** or **Regions (Comp)**, set **handles for**
+   to match, and drag the two horizon points and the sun in the viewer. Untick **in frame** when
+   the sun is outside the picture (put its handle just outside, on its side).
+4. Press **measure**. The readout lists the biggest differences, for example
+   *far toward sun contrast 0.32 vs 0.21: too crisp: raise haze (EzDepthHaze)*.
+
+### Views
+
+| view | shows |
+|---|---|
+| Comp | your comp, untouched |
+| Reference | the reference fitted to the comp's format |
+| Split | comp left of **split**, reference right, with a white line |
+| Side by Side | comp left half, reference right half |
+| Difference | red where the comp is brighter than the reference, blue where darker, full strength at 2 stops |
+| Regions | the zones being compared, tinted, with the horizon line and rings round the sun at 0.09, 0.25 and 0.44 of the width |
+
+### What it measures
+
+Both images are read as small display-referred (sRGB) copies, 240 pixels wide. Zones are placed
+relative to the horizon and the sun, not by pixel position, so a reference with different
+framing can still be compared:
+
+- **sky low / sky mid**: clear sky 2-10% and 10-22% of the frame height above the horizon
+  (the brighter half of the pixels, so a dark cloud bar doesn't read as dark sky);
+- **horizon**: the 2% band just above it;
+- **far / mid / near**: land below the horizon, set by **far band**, **mid band** and **near from**;
+- each zone split into **toward sun** (the third of the width centred on the sun) and **away**.
+
+Per zone: brightness relative to the clear sky away from the sun (L/sky), contrast, warmth (R/B)
+and green/magenta (G/M) in linear light, and fine detail. For the sun: the size of its clipped
+core and how fast the glow falls off. Everything is a ratio, so exposure and grade gain change
+it little. A difference counts when it is over 10% (15% for contrast, 20% for detail).
+
+### Limits (v0.1)
+
+- The horizon is a straight line between two handles.
+- Detection is a first guess: it fails when far land is as bright as the sky (heavy haze) or a
+  bright cloud face clips. Check the Regions views.
+- Clouds are not measured yet; cloud bars in the sky zones are partly ignored (brighter half).
+
+## Files
+
+- `python/ezmatch_lib.py`: the measurements, pure Python (no numpy), stored on the node.
+- `python/ezmatch_nuke.py`: the buttons, stored on the node.
+- `python/build_group.py`: writes the Group and gizmo (plain Python, no Nuke needed).
+- `python/ezmatch_offline.py`, `python/ezmatch_overlay.py`: the same measurements on image
+  files, and a Regions overlay, for testing outside Nuke.
+- `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution
+  and framing changes, and flags synthetic haze, warmth, colour and softness edits.
+- `tests/test_nuke_glue.py`: runs the node's stored code against a stand-in for Nuke.
+
+Test images must be synthetic or your own renders; do not commit references or plates.
+
+## Rebuilding
+
+    python3 python/build_group.py
+
+Bump `VERSION` in `python/build_group.py` and the Status line above for each release.
