@@ -1,0 +1,26 @@
+# CLAUDE.md
+
+EzMatch is a Nuke Group/gizmo that compares a comp with a reference image zone by zone and
+reports what differs in artist words. It is the measuring node of the ezTools reference-match
+workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See README.md.
+
+## Commands
+
+    python3 python/build_group.py                     # writes groups/EzMatch_group.nk + gizmos/EzMatch.gizmo
+    python3 tests/validate_stage0.py ref.png [render.png ...]
+    python3 tests/test_nuke_glue.py ref.png comp.png [--crop-ref y0,y1]
+    python3 python/ezmatch_offline.py ref.png comp.png
+
+No CI. Test in NukeX 15.1 by importing the built group.
+
+## Constraints
+
+- Self-contained: no init.py/menu.py needed at the studio; all code lives in the node's hidden
+  `ezmatch_code` knob (ezmatch_lib.py + ezmatch_nuke.py). The repo's init.py/menu.py are only
+  for a home plugin path.
+- Pure Python in the node: numpy is not assumed in studio Nuke. Pixel reads go through
+  node.sample() on the 240-wide proxies (ProxyRef, ProxyComp).
+- No BlinkScript. Never hand-edit the generated .nk/.gizmo; rebuild with build_group.py.
+- Only numbers are read from images; knobs change only on a button press.
+- Test images must be synthetic or our own renders; never commit references or studio plates.
+- One change per PR, against main. Bump VERSION and the README status line per release.
