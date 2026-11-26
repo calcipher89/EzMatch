@@ -37,7 +37,7 @@ BlinkScript, and all its code lives on the node.
 | Reference | the reference fitted to the comp's format |
 | Split | comp left of **split**, reference right, with a white line |
 | Side by Side | comp left half, reference right half |
-| Difference | red where the comp is brighter than the reference, blue where darker |
+| Difference | red where the comp is brighter than the reference, blue where darker, full strength at 2 stops |
 | Regions | the zones being compared, tinted, with the horizon line and rings round the sun at 0.09, 0.25 and 0.44 of the width |
 
 ### What it measures

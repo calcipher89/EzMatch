@@ -205,10 +205,13 @@ def nodes():
         ("SideBySide", "MergeExpression", ["CompHalf", "RefHalf"],
          ["inputs 2"] + ["expr%d %s" % (i, q("x+0.5 < width/2 ? B%s : A%s" % (c, c))) for i, c in enumerate("rgb")]
          + ["channel3 none"]),
+        # Brightness difference in stops: red where the comp is brighter, blue where darker, full
+        # strength at 2 stops; the reference dimmed in green underneath for orientation.
         ("DiffView", "MergeExpression", ["comp", "RefFit"],
-         ["inputs 2", "expr0 %s" % q("max(%s - %s, 0)*4" % (lum % ("B", "B", "B"), lum % ("A", "A", "A"))),
-          "expr1 %s" % q("0.3*%s" % (lum % ("A", "A", "A"))),
-          "expr2 %s" % q("max(%s - %s, 0)*4" % (lum % ("A", "A", "A"), lum % ("B", "B", "B"))),
+         ["inputs 2",
+          "expr0 %s" % q("clamp(log(max(%s,1e-4)/max(%s,1e-4))/log(2)/2, 0, 1)" % (lum % ("B", "B", "B"), lum % ("A", "A", "A"))),
+          "expr1 %s" % q("0.25*sqrt(max(%s,0))" % (lum % ("A", "A", "A"))),
+          "expr2 %s" % q("clamp(log(max(%s,1e-4)/max(%s,1e-4))/log(2)/2, 0, 1)" % (lum % ("A", "A", "A"), lum % ("B", "B", "B"))),
           "channel3 none"]),
         ("RegionsRef", "Expression", ["RefFit"], regions_expression("ref") + ["channel3 none"]),
         ("RegionsComp", "Expression", ["comp"], regions_expression("comp") + ["channel3 none"]),

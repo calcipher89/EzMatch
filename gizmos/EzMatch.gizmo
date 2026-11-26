@@ -273,9 +273,9 @@ push $N1a700013
 push $N1a700012
  MergeExpression {
   inputs 2
-  expr0 "max((0.2126*Br+0.7152*Bg+0.0722*Bb) - (0.2126*Ar+0.7152*Ag+0.0722*Ab), 0)*4"
-  expr1 "0.3*(0.2126*Ar+0.7152*Ag+0.0722*Ab)"
-  expr2 "max((0.2126*Ar+0.7152*Ag+0.0722*Ab) - (0.2126*Br+0.7152*Bg+0.0722*Bb), 0)*4"
+  expr0 "clamp(log(max((0.2126*Br+0.7152*Bg+0.0722*Bb),1e-4)/max((0.2126*Ar+0.7152*Ag+0.0722*Ab),1e-4))/log(2)/2, 0, 1)"
+  expr1 "0.25*sqrt(max((0.2126*Ar+0.7152*Ag+0.0722*Ab),0))"
+  expr2 "clamp(log(max((0.2126*Ar+0.7152*Ag+0.0722*Ab),1e-4)/max((0.2126*Br+0.7152*Bg+0.0722*Bb),1e-4))/log(2)/2, 0, 1)"
   channel3 none
   name DiffView
   xpos 900
