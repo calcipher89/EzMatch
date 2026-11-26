@@ -55,8 +55,12 @@ def knob_lines():
         add('%s %g' % (name, default))
     add('addUserKnob {20 advanced l Advanced n 1}')
     add('addUserKnob {7 threshold t %s R 0 4}'
-        % q("Only light brighter than this (linear) glows. 1 is white: the sun and what clips round it."))
+        % q("Light brighter than this (linear) glows in full. 1 is white: the sun and what clips round it."))
     add('threshold 1')
+    add('addUserKnob {7 softness t %s R 0 0.99}'
+        % q("How gently light below the threshold joins the glow: 0 is a hard cut at the threshold, 0.5 "
+            "starts at half of it. Soft keeps the glow from showing a hard-edged disc."))
+    add('softness 0.5')
     add('addUserKnob {18 tint t %s}' % q("Colour of the glow. A lens's glare usually takes the sun's colour, so 1 is right "
                                          "most of the time."))
     add('tint 1')
@@ -79,9 +83,14 @@ def nodes():
     return [
         ("src", "Input", [], ["inputs 0"]),
         # What glows: each pixel's light above the threshold, in its own colour.
+        # A soft knee (smoothstep from threshold*(1-softness) to the threshold), so lowering the
+        # threshold grows a soft glow instead of a hard-edged disc.
         ("Bright", "Expression", ["src"],
-         ["temp_name0 L", "temp_expr0 %s" % q(LUM), "channel3 none"] +
-         ["expr%d %s" % (i, q("%s*max(1 - parent.threshold/max(L, 1e-6), 0)" % c)) for i, c in enumerate("rgb")]),
+         ["temp_name0 L", "temp_expr0 %s" % q(LUM),
+          "temp_name1 lo", "temp_expr1 %s" % q("parent.threshold*(1 - clamp(parent.softness, 0, 0.99))"),
+          "temp_name2 u", "temp_expr2 %s" % q("clamp((L - lo)/max(parent.threshold - lo, 1e-6), 0, 1)"),
+          "channel3 none"] +
+         ["expr%d %s" % (i, q("%s*u*u*(3 - 2*u)" % c)) for i, c in enumerate("rgb")]),
         ("CoreBlur", "Blur", ["Bright"],
          ["channels rgb", 'size {{"max(parent.core_size*input.width/100, 0)"}}', "disable {{parent.core==0}}"]),
         ("BloomBlur", "Blur", ["Bright"],
@@ -92,13 +101,15 @@ def nodes():
         ("AddBloom", "MergeExpression", ["AddCore", "BloomBlur"],
          ["inputs 2", "channel3 none"] +
          ["expr%d %s" % (i, q(glow % (c, "bloom", c, c))) for i, c in enumerate("rgb")]),
-        # Colour-keeping shoulder on the brightest channel: values up to the knee stay as they
-        # are, above it they ease into the white point.
+        # Colour-keeping shoulder on the brightest channel: values up to the knee k stay as they
+        # are; above it a parabola eases them into the white point, reaching it (slope 0) at
+        # k + 2*(white point - k), so the brightest values still clip to white.
         ("Shoulder", "Expression", ["AddBloom"],
          ["temp_name0 m", "temp_expr0 %s" % q("max(r, max(g, b))"),
           "temp_name1 k", "temp_expr1 %s" % q("parent.white_point*(1 - parent.shoulder)"),
           "temp_name2 f",
-          "temp_expr2 %s" % q("m <= k ? m : k + (parent.white_point - k)*(1 - exp(-(m - k)/max(parent.white_point - k, 1e-6)))"),
+          "temp_expr2 %s" % q("m <= k ? m : m >= 2*parent.white_point - k ? parent.white_point : "
+                              "m - (m - k)*(m - k)/max(4*(parent.white_point - k), 1e-6)"),
           "channel3 none"] +
          ["expr%d %s" % (i, q(shoulder % (c, c))) for i, c in enumerate("rgb")]),
         ("GlowOnly", "MergeExpression", ["Shoulder", "src"],

@@ -254,12 +254,16 @@ def describe(img, reg, sky, sun):
     def put(k, v):
         d[k] = v
 
+    # The one absolute number: how bright the clear sky reads on screen (display-referred),
+    # which is what exposure moves.
+    put("sky brightness", anchor)
     put("sun x", sun["x"])
     put("sun height", (sky["row"] / img.h - sun["y"]) if sun["in_frame"] else float("nan"))
     put("sun clip radius %W", 100 * sun["clip_r"])
     r09 = ring(img, sky, sun, 0.09)
-    put("glow L(.25W)/L(.09W)", ring(img, sky, sun, 0.25) / r09 if r09 == r09 else float("nan"))
-    put("glow L(.44W)/L(.09W)", ring(img, sky, sun, 0.44) / r09 if r09 == r09 else float("nan"))
+    ok = r09 == r09 and r09 > 1e-6     # no ring (sun out of frame) or a black one: no ratio
+    put("glow L(.25W)/L(.09W)", ring(img, sky, sun, 0.25) / r09 if ok else float("nan"))
+    put("glow L(.44W)/L(.09W)", ring(img, sky, sun, 0.44) / r09 if ok else float("nan"))
     for k in ("sky_low", "sky_mid", "horizon", "far", "mid", "near"):
         for side in ("sun", "away"):
             s = st.get(k + "_" + side)
@@ -296,6 +300,36 @@ def skyline_from_line(img, row_left, row_right, conf=1.0):
     return {"rows": rows, "row": median(rows), "conf": conf}
 
 
+def clip_radius_at(img, sky, sun, search=0.02):
+    """Radius (fraction of width) of the clipped core round a sun handle: the blob within 3% of
+    the brightest pixel near the handle, filled from there. Measured as an area, so a big blob
+    whose middle drifts off the handle (a bright, blown sky) still counts in full. 0 when
+    nothing there is clipped."""
+    w, h = img.w, img.h
+    cx, cy = int(sun["x"] * w), int(sun["y"] * h)
+    r = max(1, int(search * w))
+    best, bx, by = -1.0, cx, cy
+    for y in range(max(0, cy - r), min(h, cy + r + 1)):
+        for x in range(max(0, cx - r), min(w, cx + r + 1)):
+            l = lum(img.at(x, y))
+            if l > best:
+                best, bx, by = l, x, y
+    if best <= 0.97:
+        return 0.0
+    thr = 0.97 * best
+    seen, stack, area = set(), [(bx, by)], 0
+    while stack:
+        x, y = stack.pop()
+        if (x, y) in seen or not (0 <= x < w and 0 <= y < h):
+            continue
+        seen.add((x, y))
+        if lum(img.at(x, y)) < thr:
+            continue
+        area += 1
+        stack.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+    return (area / 3.14159265) ** 0.5 / w
+
+
 def sun_at(x_frac, y_frac, in_frame=True, clip_r=0.0):
     """A sun given by the artist's handle, as fractions of width and height from the top left."""
     return {"x": x_frac, "y": y_frac if in_frame else None, "in_frame": in_frame,
@@ -317,8 +351,7 @@ def analyse(img, bands=None, sky=None, sun=None):
     if sun is None:
         sun = found
     elif sun["in_frame"]:
-        sun = dict(sun, clip_r=found["clip_r"] if found["in_frame"] and
-                   abs(found["x"] - sun["x"]) < 0.05 and abs((found["y"] or 0) - sun["y"]) < 0.05 else 0.0)
+        sun = dict(sun, clip_r=clip_radius_at(img, sky, sun))
     reg = regions(img, sky, sun, bands)
     return {"skyline": sky, "sun": sun, "desc": describe(img, reg, sky, sun)}
 
@@ -335,6 +368,8 @@ INFO_ONLY = ("sun x", "sun height")
 # Artist words and the slider to move, per measurement family.  Each entry:
 # (substring of key, what "too high" means, what "too low" means, fix if high, fix if low)
 ADVICE = [
+    ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter): match sky",
+     "raise exposure (EzAtmosScatter): match sky"),
     ("detail", "too crisp/sharp", "too soft",
      "raise haze or texture softness", "lower haze, raise texture detail"),
     ("contrast", "too crisp", "too flat",
@@ -344,9 +379,10 @@ ADVICE = [
     ("R/B", "too warm", "too cool", "lower warmth", "raise warmth"),
     ("G/M", "too green", "too magenta", "lower sky depth / raise ozone (EzAtmosScatter)",
      "raise sky depth (EzAtmosScatter)"),
-    ("glow", "glow too wide", "glow too tight", "lower glow size", "raise glow size"),
-    ("clip radius", "sun core too big", "sun core too small", "lower sun strength / glow",
-     "raise sun strength / glow"),
+    ("glow", "glow too wide", "glow too tight", "lower glow size / bloom: match sun glow",
+     "raise glow size / bloom (EzSunGlow): match sun glow"),
+    ("clip radius", "sun core too big", "sun core too small", "lower sun core (EzSunGlow) or exposure",
+     "raise sun core (EzSunGlow): match sun glow"),
     ("sun", "sun too far right/low", "sun too far left/high", "move sun", "move sun"),
 ]
 
@@ -415,8 +451,30 @@ HAZE_RESIDUALS = (
     ["glow L/sky far", "glow L/sky mid", "glow R/B far", "glow R/B mid"])
 
 
+# Match sky: EzAtmosScatter's Easy sliders on the clear-sky zones and the glow rings.
+SKY_SLIDERS = [("easy_exposure", "lin", -3.0, 3.0, 0.3, 1.0), ("easy_sky", "log", 0.1, 3.0, 0.25, 0.7),
+               ("easy_haze", "log", 0.1, 4.0, 0.25, 0.7), ("easy_warmth", "lin", -1.0, 1.0, 0.2, 0.4),
+               ("easy_glow", "log", 0.2, 4.0, 0.25, 0.5), ("easy_halo", "lin", 0.0, 1.0, 0.2, 0.4)]
+SKY_RESIDUALS = (
+    ["sky brightness"] +
+    ["sky low toward sun L/sky", "sky mid toward sun L/sky", "sky mid away L/sky",
+     "horizon toward sun L/sky", "horizon away L/sky"] +
+    ["%s %s R/B" % (z, s) for z in ("sky low", "sky mid", "horizon") for s in ("toward sun", "away")] +
+    ["%s %s G/M" % (z, s) for z in ("sky low", "sky mid") for s in ("toward sun", "away")] +
+    ["glow L(.25W)/L(.09W)", "glow L(.44W)/L(.09W)"])
+
+# Match sun glow: EzSunGlow's core and bloom on the clipped core, the rings and the sky round the sun.
+GLOW_SLIDERS = [("core", "lin", 0.0, 2.0, 0.2, 0.5), ("core_size", "log", 0.1, 5.0, 0.25, 0.5),
+                ("bloom", "lin", 0.0, 2.0, 0.1, 0.3), ("bloom_size", "log", 1.0, 40.0, 0.25, 0.5)]
+GLOW_RESIDUALS = ["sun clip radius %W", "glow L(.25W)/L(.09W)", "glow L(.44W)/L(.09W)",
+                  "sky low toward sun L/sky", "sky mid toward sun L/sky", "sky brightness"]
+
+
 def _value(d, k):
-    if k.startswith("glow "):
+    if k in d:
+        return d[k]
+    if k.startswith("glow ") and len(k.split()) == 3:
+        # "glow L/sky far": how much brighter the zone is toward the sun than away.
         _, what, z = k.split()
         a, b = "%s toward sun %s" % (z, what), "%s away %s" % (z, what)
         if a in d and b in d and d[b] > 1e-6:

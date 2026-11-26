@@ -18,8 +18,10 @@ Group {
  addUserKnob {7 shoulder l "shoulder" t "Rolls the brightest values smoothly into white instead of clipping them, keeping their colour. 0 leaves the values as they are." R 0 1}
  shoulder 0
  addUserKnob {20 advanced l Advanced n 1}
- addUserKnob {7 threshold t "Only light brighter than this (linear) glows. 1 is white: the sun and what clips round it." R 0 4}
+ addUserKnob {7 threshold t "Light brighter than this (linear) glows in full. 1 is white: the sun and what clips round it." R 0 4}
  threshold 1
+ addUserKnob {7 softness t "How gently light below the threshold joins the glow: 0 is a hard cut at the threshold, 0.5 starts at half of it. Soft keeps the glow from showing a hard-edged disc." R 0 0.99}
+ softness 0.5
  addUserKnob {18 tint t "Colour of the glow. A lens's glare usually takes the sun's colour, so 1 is right most of the time."}
  tint 1
  addUserKnob {7 white_point l "white point" t "Where the shoulder ends: the value it rolls the highlights into." R 0.5 4}
@@ -108,10 +110,14 @@ push $N1a700003
  Expression {
   temp_name0 L
   temp_expr0 "(0.2126*r+0.7152*g+0.0722*b)"
+  temp_name1 lo
+  temp_expr1 "parent.threshold*(1 - clamp(parent.softness, 0, 0.99))"
+  temp_name2 u
+  temp_expr2 "clamp((L - lo)/max(parent.threshold - lo, 1e-6), 0, 1)"
   channel3 none
-  expr0 "r*max(1 - parent.threshold/max(L, 1e-6), 0)"
-  expr1 "g*max(1 - parent.threshold/max(L, 1e-6), 0)"
-  expr2 "b*max(1 - parent.threshold/max(L, 1e-6), 0)"
+  expr0 "r*u*u*(3 - 2*u)"
+  expr1 "g*u*u*(3 - 2*u)"
+  expr2 "b*u*u*(3 - 2*u)"
   name Bright
   xpos 180
   ypos 228
@@ -177,7 +183,7 @@ push $N1a700009
   temp_name1 k
   temp_expr1 "parent.white_point*(1 - parent.shoulder)"
   temp_name2 f
-  temp_expr2 "m <= k ? m : k + (parent.white_point - k)*(1 - exp(-(m - k)/max(parent.white_point - k, 1e-6)))"
+  temp_expr2 "m <= k ? m : m >= 2*parent.white_point - k ? parent.white_point : m - (m - k)*(m - k)/max(4*(parent.white_point - k), 1e-6)"
   channel3 none
   expr0 "parent.shoulder <= 0 ? r : r*f/max(m, 1e-9)"
   expr1 "parent.shoulder <= 0 ? g : g*f/max(m, 1e-9)"
