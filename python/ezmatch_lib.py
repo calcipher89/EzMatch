@@ -10,6 +10,8 @@ Flow:  sky = find_skyline(img); sun = find_sun(img, sky); reg = regions(img, sky
        rows = compare(d_ref, d_comp)            # readout rows, biggest miss first
 """
 
+import math as _math
+
 PROXY_W = 240
 
 
@@ -281,7 +283,124 @@ def describe(img, reg, sky, sun):
                 put(tag + " detail", mean([det[y * img.w + x] for x, y in reg[k + "_" + side]]) / anchor)
             if k in ("sky_low", "sky_mid"):
                 put(tag + " G/M", s["GM"])
+    d.update(cloud_stats(img, sky, sun))
     return d
+
+
+# ----------------------------------------------------------------------------- clouds
+# Clouds in the sky, from the picture alone, the same way on the reference and the comp.
+# A smooth clear-sky model (a low-order fit in x and y plus two glow terms round the sun) is
+# fitted to the sky, refitted on the pixels that agree with it, and every pixel is scored by how
+# far its brightness and colour sit from the model. Far enough is cloud. Ratios to the model at
+# each pixel, so exposure and the sky's own gradient don't read as cloud.
+CLOUD_DL = 0.12      # brightness step (log, linear light) that counts as one unit of "cloudiness"
+CLOUD_DC = 0.08      # colour step (blue-red chroma) that counts as one unit
+CLOUD_SUN_R = 0.06   # sky within this many widths of the sun is left out (glare, not cloud)
+
+
+def _features(u, v, d):
+    f = [1.0, u, v, u * u, u * v, v * v]
+    if d is not None:
+        f += [_math.exp(-d / 0.04), _math.exp(-d / 0.15)]
+    return f
+
+
+def _fit(rows, ys):
+    k = len(rows[0])
+    a = [[sum(r[i] * r[j] for r in rows) for j in range(k)] for i in range(k)]
+    b = [sum(r[i] * y for r, y in zip(rows, ys)) for i in range(k)]
+    for i in range(k):
+        a[i][i] += 1e-6 * len(rows)
+    return _solve(a, b)
+
+
+def cloud_stats(img, sky, sun):
+    """Cloud cover of the sky, how dark and lit the clouds are against the clear sky round them,
+    their colour, how much of them is thin, and how streaky they are."""
+    w, h = img.w, img.h
+    insun = sun["in_frame"] and sun.get("y") is not None
+    pts = []
+    for x in range(w):
+        top = sky["rows"][x] - 0.01 * h
+        for y in range(0, int(max(0, top))):
+            d = None
+            if insun:
+                d = ((x + 0.5) / w - sun["x"]) ** 2 + ((y + 0.5 - sun["y"] * h) / w) ** 2
+                d = d ** 0.5
+                if d < CLOUD_SUN_R:
+                    continue
+            c = img.at(x, y)
+            r, g, b = _lin(c[0]), _lin(c[1]), _lin(c[2])
+            L = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            pts.append((x, y, _features((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5, d),
+                        _math.log(L + 1e-4), (b - r) / (b + r + 1e-4), r / max(b, 1e-6)))
+    out = {"cloud cover": float("nan"), "cloud dark L/sky": float("nan"), "cloud lit L/sky": float("nan"),
+           "cloud dark R/B": float("nan"), "cloud lit R/B": float("nan"), "cloud thin share": float("nan"),
+           "cloud streaks": float("nan")}
+    if len(pts) < 50:
+        return out
+    step = max(1, len(pts) // 3000)
+    sub = pts[::step]
+
+    def devs(cl, cc, ps):
+        out_ = []
+        for p_ in ps:
+            ml = sum(a * b for a, b in zip(cl, p_[2]))
+            mc = sum(a * b for a, b in zip(cc, p_[2]))
+            dl, dc = p_[3] - ml, p_[4] - mc
+            out_.append((dl, dc, max(abs(dl) / CLOUD_DL, abs(dc) / CLOUD_DC)))
+        return out_
+
+    keep = sub
+    for it in range(4):
+        cl = _fit([p_[2] for p_ in keep], [p_[3] for p_ in keep])
+        cc = _fit([p_[2] for p_ in keep], [p_[4] for p_ in keep])
+        dv = devs(cl, cc, sub)
+        if it == 0:
+            cut = pct([d_[2] for d_ in dv], 50)
+        else:
+            cut = 1.0
+        keep = [p_ for p_, d_ in zip(sub, dv) if d_[2] < max(cut, 1e-9)]
+        if len(keep) < 0.25 * len(sub):
+            # Mostly cloud: fit the clearest quarter instead.
+            cut = pct([d_[2] for d_ in dv], 25)
+            keep = [p_ for p_, d_ in zip(sub, dv) if d_[2] <= cut]
+    dv = devs(cl, cc, pts)
+    n_sky = len(pts)
+    cloud = [i for i, d_ in enumerate(dv) if d_[2] > 1.0]
+    out["cloud cover"] = len(cloud) / float(n_sky)
+    if len(cloud) < max(30, 0.01 * n_sky):
+        return out
+    q = sorted((_math.exp(dv[i][0]), i) for i in cloud)
+    out["cloud dark L/sky"] = pct([a for a, _ in q], 20)
+    out["cloud lit L/sky"] = pct([a for a, _ in q], 80)
+    third = max(1, len(q) // 3)
+    out["cloud dark R/B"] = mean([pts[i][5] for _, i in q[:third]])
+    out["cloud lit R/B"] = mean([pts[i][5] for _, i in q[-third:]])
+    # Thin: the share of the cloud (and its faint edges) that sits well short of the dense
+    # clouds' difference from the sky. Measured against the dense clouds, so darker or brighter
+    # clouds don't read as thicker.
+    dense = pct([dv[i][2] for i in cloud], 90)
+    lo = max(0.25 * dense, 0.6)
+    some = [d_[2] for d_ in dv if d_[2] > lo]
+    out["cloud thin share"] = (len([v for v in some if v < 0.75 * dense]) / float(len(some))) if some else float("nan")
+    # Streaks: how much the cloud's edges line up (structure tensor coherence of the cloudiness).
+    grid = {}
+    for p_, d_ in zip(pts, dv):
+        grid[(p_[0], p_[1])] = d_[2]
+    jxx = jyy = jxy = 0.0
+    for (x, y), v in grid.items():
+        if v < 0.5:
+            continue
+        a, b = grid.get((x + 1, y)), grid.get((x - 1, y))
+        c, e = grid.get((x, y + 1)), grid.get((x, y - 1))
+        if None in (a, b, c, e):
+            continue
+        gx, gy = 0.5 * (a - b), 0.5 * (c - e)
+        jxx, jyy, jxy = jxx + gx * gx, jyy + gy * gy, jxy + gx * gy
+    if jxx + jyy > 1e-9:
+        out["cloud streaks"] = ((jxx - jyy) ** 2 + 4 * jxy * jxy) ** 0.5 / (jxx + jyy)
+    return out
 
 
 def fit_line(rows):
@@ -364,13 +483,25 @@ def analyse(img, bands=None, sky=None, sun=None):
 # (values are ratios) or, for keys in ABS_TOL, an absolute difference.
 REL_TOL = 0.10
 REL_TOL_BY_FAMILY = {"contrast": 0.15, "detail": 0.20}
-ABS_TOL = {"sun clip radius %W": 1.0}
+ABS_TOL = {"sun clip radius %W": 1.0, "cloud cover": 0.05, "cloud thin share": 0.08, "cloud streaks": 0.1}
 # Framing, not look: reported so the artist knows, never counted as a miss.
 INFO_ONLY = ("sun x", "sun height")
 
 # Artist words and the slider to move, per measurement family.  Each entry:
 # (substring of key, what "too high" means, what "too low" means, fix if high, fix if low)
 ADVICE = [
+    ("cloud cover", "too much cloud", "too little cloud", "lower cover (EzCloudGen Easy): match clouds",
+     "raise cover (EzCloudGen Easy): match clouds"),
+    ("cloud dark L", "cloud undersides too light", "cloud undersides too dark",
+     "raise underside (EzCloudGen Easy): match clouds", "lower underside (EzCloudGen Easy): match clouds"),
+    ("cloud lit L", "sunlit cloud too bright", "sunlit cloud too dull",
+     "lower lit (EzCloudGen Easy): match clouds", "raise lit (EzCloudGen Easy): match clouds"),
+    ("cloud thin", "clouds too soft/thin", "cloud edges too hard",
+     "lower softness (EzCloudGen Easy): match clouds", "raise softness (EzCloudGen Easy): match clouds"),
+    ("cloud streaks", "clouds too streaky", "clouds not streaky enough",
+     "lower wisps (EzCloudGen Easy)", "raise wisps (EzCloudGen Easy)"),
+    ("cloud", "cloud too warm", "cloud too cool", "lower warmth (EzAtmosScatter): the sun colours the clouds",
+     "raise warmth (EzAtmosScatter): the sun colours the clouds"),
     ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter): match sky",
      "raise exposure (EzAtmosScatter): match sky"),
     ("detail", "too crisp/sharp", "too soft",
@@ -473,6 +604,15 @@ GLOW_RESIDUALS = ["sun clip radius %W", "glow L(.25W)/L(.09W)", "glow L(.44W)/L(
                   "sky low toward sun L/sky", "sky mid toward sun L/sky", "sky brightness"]
 
 
+# Match clouds: EzCloudGen's Easy sliders (on its 'easy layer') on the sky's cloud statistics.
+# Size and wisps are left to the artist: the statistics barely see size, and streaks are weak.
+CLOUD_SLIDERS = [("easy_cover", "lin", -1.0, 1.0, 0.1, 0.3), ("easy_softness", "lin", -1.0, 1.0, 0.25, 0.5),
+                 ("easy_underside", "lin", -1.0, 1.0, 0.25, 0.5), ("easy_lit", "lin", -2.0, 2.0, 0.3, 0.8)]
+CLOUD_RESIDUALS = ["cloud cover", "cloud dark L/sky", "cloud lit L/sky", "cloud thin share"]
+# Shares near 0 would make log ratios explode: compare them with this much added to both.
+RES_OFFSET = {"cloud cover": 0.05, "cloud thin share": 0.05, "cloud streaks": 0.05}
+
+
 def _value(d, k):
     if k in d:
         return d[k]
@@ -491,10 +631,11 @@ def residuals(ref, comp, keys):
     for k in keys:
         r, c = _value(ref, k), _value(comp, k)
         floor = 0.02 if "contrast" in k else 1e-6
-        if r is None or c is None or r != r or c != c or r <= floor or c <= 1e-6:
+        off = RES_OFFSET.get(k, 0.0)
+        if r is None or c is None or r != r or c != c or r + off <= floor or c + off <= 1e-6:
             out.append(None)
         else:
-            out.append(_math.log(c / r))
+            out.append(_math.log((c + off) / (r + off)))
     return out
 
 

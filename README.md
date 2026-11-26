@@ -6,10 +6,10 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
-v0.3.0: measure and compare, and three match buttons: **match sky** (EzAtmosScatter 1.2's Easy
-sliders), **match haze** (EzDepthHaze's) and **match sun glow** (EzSunGlow's). New in this repo:
-**EzSunGlow 0.1**, the camera's glare round a bright sun (core glow, bloom, shoulder). A later
-version adds EzCloudGen (clouds).
+v0.4.0: measure and compare, and four match buttons: **match sky** (EzAtmosScatter 1.2's Easy
+sliders), **match haze** (EzDepthHaze's), **match clouds** (EzCloudGen 0.51's) and **match sun
+glow** (EzSunGlow's). Also in this repo: **EzSunGlow 0.1**, the camera's glare round a bright sun
+(core glow, bloom, shoulder).
 
 ## Install
 
@@ -63,7 +63,7 @@ first (nothing about the look changes).
 
 ### Match sky and match sun glow
 
-Press them in this order: **match sky**, **match haze**, **match sun glow**. Each works like
+Press them in this order: **match sky**, **match haze**, **match clouds**, **match sun glow**. Each works like
 match haze (sliders solved together, at most 30 renders, put back if it can't improve the miss
 by 10%, **undo match** undoes the last one).
 
@@ -83,6 +83,32 @@ reference).
 **match sun glow** drives the EzSunGlow (put it last on the comp), or the one named in **sun
 glow node**. It moves sun core, core size, bloom and bloom size to match the blown-out core of
 the sun (its radius), the glow rings and the sky beside the sun.
+
+### Match clouds
+
+**match clouds** drives the EzCloudGen (0.51 or later) above the comp, or the one named in
+**clouds node**, on the layer picked in its **easy layer** menu. It moves cover, softness,
+underside and lit together to match the clouds in the sky:
+
+| slider | mainly matches |
+|---|---|
+| cover | cloud cover: how much of the sky the clouds hide |
+| softness | thin share: how much of the cloud is thin or a soft edge |
+| underside | how dark the shaded clouds are against the clear sky round them |
+| lit | how bright the sunlit clouds are against it |
+
+Size and wisps stay yours (the statistics barely see size; **cloud streaks** is reported, not
+matched). Cloud colour follows the sun, so the readout points warm or cool clouds at
+EzAtmosScatter's warmth. While it tries, EzCloudGen renders at draft quality and Quarter
+resolution, and both are put back after. If the first try takes over 10 s (Blink on the CPU),
+it asks before going on.
+
+The clouds are found from the picture alone, the same way in both images: a smooth clear-sky
+model (brightness and blue-red colour, a low-order fit across the sky plus the glow round the
+sun) is fitted to the sky and refitted on the pixels that agree with it; a pixel far enough
+from it in brightness or colour is cloud. Dark and lit cloud are the 20th and 80th percentiles
+of cloud brightness over the model there. It reads best when the sky is under about half cloud;
+an overcast sky has no clear sky to fit.
 
 ### EzSunGlow
 
@@ -126,7 +152,8 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - The horizon is a straight line between two handles.
 - Detection is a first guess: it fails when far land is as bright as the sky (heavy haze) or a
   bright cloud face clips. Check the Regions views.
-- Clouds are not measured yet; cloud bars in the sky zones are partly ignored (brighter half).
+- Clouds are measured only above the horizon (not fog below it). The sky zones still use the
+  brighter half of their pixels, so cloud bars are partly ignored there.
 
 ## Files
 
@@ -142,8 +169,10 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `tests/test_match_roundtrip.py`: hazes a synthetic landscape with four known slider sets and
   checks the solver finds its way back from the defaults, and that a reference the sliders
   can't reach leaves them sensible.
-- `tests/test_match_glue.py`: match haze and undo match through the node's code, with stand-ins
-  for Nuke and EzDepthHaze.
+- `tests/test_match_glue.py`: match haze, match clouds and undo match through the node's code,
+  with stand-ins for Nuke, EzDepthHaze and EzCloudGen.
+- `tests/test_match_clouds.py`: the cloud statistics (a clear sky reads clear, cover follows the
+  slider, exposure leaves them still) and match clouds round trips on synthetic clouds.
 - `tests/test_match_sun_sky.py`: round trips for match sky (a synthetic sky that answers
   EzAtmosScatter's sliders) and match sun glow (a Python copy of EzSunGlow's graph).
 

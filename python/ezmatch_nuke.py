@@ -235,7 +235,12 @@ TOOLS = {
     "glow": {"tool": "EzSunGlow", "names": "sunglow_node", "marker": ("bloom_size", "core_size"),
              "sliders": lambda: GLOW_SLIDERS, "keys": lambda: GLOW_RESIDUALS, "zones": "sun and glow",
              "words": {"core": "sun core", "core_size": "core size", "bloom": "bloom", "bloom_size": "bloom size"}},
+    "clouds": {"tool": "EzCloudGen", "names": "clouds_node", "marker": ("easy_cover", "easy_layer"),
+               "sliders": lambda: CLOUD_SLIDERS, "keys": lambda: CLOUD_RESIDUALS, "zones": "clouds",
+               "words": {"easy_cover": "cover", "easy_softness": "softness", "easy_underside": "underside",
+                         "easy_lit": "lit"}},
 }
+TITLES = {"haze": "haze", "sky": "sky", "glow": "sun glow", "clouds": "clouds"}
 
 
 def _is(kind):
@@ -283,12 +288,16 @@ _haze_api = _api
 class _Quiet(object):
     """While EzMatch sets sliders, the tools' own knobChanged leaves them alone."""
 
+    FLAGS = ("_ezhaze_busy", "_ezatmos_busy", "_ezcloudgen_busy")
+
     def __enter__(self):
-        self.was = (getattr(nuke, "_ezhaze_busy", False), getattr(nuke, "_ezatmos_busy", False))
-        nuke._ezhaze_busy = nuke._ezatmos_busy = True
+        self.was = [getattr(nuke, f, False) for f in self.FLAGS]
+        for f in self.FLAGS:
+            setattr(nuke, f, True)
 
     def __exit__(self, *a):
-        nuke._ezhaze_busy, nuke._ezatmos_busy = self.was
+        for f, v in zip(self.FLAGS, self.was):
+            setattr(nuke, f, v)
 
 
 def _set(nodes, apis, values):
@@ -305,7 +314,7 @@ def _match(kind):
     """Moves one tool's Easy sliders together until its zones match the reference. Each try
     re-renders the comp (up to 30 tries); Esc cancels. 'undo match' puts them back."""
     t = TOOLS[kind]
-    title = "EzMatch: match " + {"haze": "haze", "sky": "sky", "glow": "sun glow"}[kind]
+    title = "EzMatch: match " + TITLES[kind]
     n = _group()
     try:
         nodes = find_tool(n, kind)
@@ -320,6 +329,8 @@ def _match(kind):
             # Easy hasn't been used on this node: today's knobs become its starting point.
             api["rebase"](h)
     lead = nodes[0]
+    # EzCloudGen: draft quality at Quarter resolution while it tries, put back after.
+    hooks = [(h, api) for h, api in zip(nodes, apis) if api is not None and "match_begin" in api]
     snapshot = dict((k, lead[k].value()) for k in names)
     n["match_undo"].setValue(json.dumps({"nodes": [h.fullName() for h in nodes], "sliders": snapshot}))
     t0 = time.time()
@@ -343,12 +354,21 @@ def _match(kind):
             if values:
                 _set(nodes, apis, values)
             count[0] += 1
+            t_try = time.time()
             cimg = read_proxy(n, COMP)
+            if count[0] == 1 and nuke.GUI:
+                took = time.time() - t_try
+                if took > 10 and not nuke.ask(
+                        "Each try takes about %.0f s (is Blink running on the CPU?), so this match could take "
+                        "%d minutes. Go on?" % (took, int(took * 25 / 60) + 1)):
+                    raise Cancelled()
             csky, csun = handles(n, COMP, cimg)
             return analyse(cimg, bands(n), sky=csky, sun=csun)["desc"]
 
         undo = nuke.Undo()
         undo.begin(title)
+        for h, api in hooks:
+            api["match_begin"](h)
         try:
             rows, _, sm = solve_joint(ref, sliders, t["keys"](), lambda k: lead[k].value(),
                                       set_and_measure, log=lambda s_: print("EzMatch " + s_))
@@ -356,6 +376,8 @@ def _match(kind):
             rows = None
             _set(nodes, apis, snapshot)
         finally:
+            for h, api in hooks:
+                api["match_end"](h)
             undo.end()
             if task is not None:
                 del task
@@ -375,7 +397,7 @@ def _match(kind):
         if after > 0.05:
             verdict += ("\nStill off: " + ", ".join("%s %+.0f%%" % (k, 100 * (math.exp(v) - 1)) for k, v in worst) +
                         ".\nThe rest is probably outside these sliders.")
-    who = lead.name() + (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else "")
+    who = lead.name() + (" (%s)" % lead["easy_layer"].value() if kind == "clouds" else "") + (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else "")
     msg = ("%s: %d renders in %.0f s\n\n" % (who, count[0], time.time() - t0) + "\n".join(lines) +
            "\n\n" + verdict + "\n\n'undo match' puts the sliders back.")
     measure()
@@ -393,6 +415,10 @@ def match_sky():
 
 def match_glow():
     _match("glow")
+
+
+def match_clouds():
+    _match("clouds")
 
 
 def undo_match():

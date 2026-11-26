@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")
@@ -99,7 +99,7 @@ def knob_lines():
              "and mid land zones match the reference: their contrast, brightness against the sky, warmth, and "
              "how much brighter they are toward the sun. Each try re-renders the comp (up to 30 tries); Esc "
              "cancels. Run detect regions (and check the handles) first. Order: match sky, match haze, "
-             "then match sun glow."),
+             "match clouds, then match sun glow."),
            q(button("match_haze"))))
     add('addUserKnob {22 undo_match_btn l "undo match" t %s T %s -STARTLINE}'
         % (q("Puts back the sliders the last match moved (Ctrl-Z works too)."), q(button("undo_match"))))
@@ -119,6 +119,16 @@ def knob_lines():
              "EzSunGlow last on the comp, and press this last."), q(button("match_glow"))))
     add('addUserKnob {1 sunglow_node l "sun glow node" t %s -STARTLINE}'
         % q("The EzSunGlow to drive. Empty: the nearest one above the comp input."))
+    add('addUserKnob {22 match_clouds_btn l "match clouds" t %s T %s +STARTLINE}'
+        % (q("Moves the EzCloudGen's Easy sliders (cover, softness, underside, lit) on its 'easy layer' together "
+             "until the clouds in the sky match the reference: how much sky they cover, how dark their "
+             "undersides and how bright their sunlit sides are against the clear sky round them, and how much "
+             "of them is thin. It renders at draft quality and Quarter resolution while it tries, and puts "
+             "them back after. Size and wisps stay yours. Press it after match sky."),
+           q(button("match_clouds"))))
+    add('addUserKnob {1 clouds_node l "clouds node" t %s -STARTLINE}'
+        % q("The EzCloudGen to drive. Empty: the nearest one above the comp input. Pick the layer to move "
+            "with its 'easy layer' menu."))
     add('addUserKnob {1 match_undo +INVISIBLE}')
     add('addUserKnob {26 regions_div l Regions}')
     add('addUserKnob {4 edit_regions l "handles for" t %s M {Reference Comp}}'
