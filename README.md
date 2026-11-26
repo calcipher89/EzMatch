@@ -103,12 +103,21 @@ EzAtmosScatter's warmth. While it tries, EzCloudGen renders at draft quality and
 resolution, and both are put back after. If the first try takes over 10 s (Blink on the CPU),
 it asks before going on.
 
-The clouds are found from the picture alone, the same way in both images: a smooth clear-sky
-model (brightness and blue-red colour, a low-order fit across the sky plus the glow round the
-sun) is fitted to the sky and refitted on the pixels that agree with it; a pixel far enough
-from it in brightness or colour is cloud. Dark and lit cloud are the 20th and 80th percentiles
-of cloud brightness over the model there. It reads best when the sky is under about half cloud;
-an overcast sky has no clear sky to fit.
+The clouds are found from the picture alone, the same way in both images. Cloud is grey or
+white and clear sky is coloured, so the clear sky's colour is taken as the most coloured pixels
+in each block of the sky, fitted with a smooth surface (low order across the sky, plus the glow
+round the sun) and refitted on the blocks that reach it. Each pixel's loss of colour against
+that surface is its opacity: **cloud cover** is the mean opacity of the sky (the horizon haze
+counts too), **thin share** the share of the cloud between 0.15 and 0.6 opacity, and dark and
+lit cloud the 20th and 80th percentiles of the dense cloud's brightness over the clear sky's
+there. It needs a coloured sky (blue by day, or orange): a white or grey overcast sky has no
+colour to tell cloud by, and then the cloud numbers read "not compared".
+
+Cover moves every other cloud number (more cloud shades itself darker), so match clouds first
+solves cover alone for a few renders, then all four together. Underside and lit look much alike
+from a camera facing the sun, so the solve pulls firmly toward where you started at first,
+lightly at the end: it shares the change between them rather than running one to its end. The
+look matches even when the slider values differ from the ones the reference was made with.
 
 ### EzSunGlow
 
@@ -171,6 +180,8 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
   can't reach leaves them sensible.
 - `tests/test_match_glue.py`: match haze, match clouds and undo match through the node's code,
   with stand-ins for Nuke, EzDepthHaze and EzCloudGen.
+- `tests/kernel_match_clouds.py`: match clouds round trips on real EzCloudGen renders (its kernel
+  compiled on the CPU), no Nuke. `tests/nuke_match_clouds.py`: the same in NukeX.
 - `tests/test_match_clouds.py`: the cloud statistics (a clear sky reads clear, cover follows the
   slider, exposure leaves them still) and match clouds round trips on synthetic clouds.
 - `tests/test_match_sun_sky.py`: round trips for match sky (a synthetic sky that answers

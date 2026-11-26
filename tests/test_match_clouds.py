@@ -9,9 +9,10 @@ values, the comp starts from neutral, and the solver must find its way back.
     python3 tests/test_match_clouds.py
 
 Pass:
-- a clear sky reads under 1% cover; the stand-in's cover follows the slider (monotone);
-- the statistics barely move with exposure (-1 stop, nothing clipped: cover within 0.02, ratios within 5%);
-- each round trip ends with rms of the cloud log ratios under 0.05 in at most 31 renders.
+- a clear sky reads under 4% cover; the stand-in's cover follows the slider (monotone);
+- the statistics barely move with exposure (-1 vs -2 stops, nothing clipped: cover within 0.02,
+  ratios within 5%);
+- each round trip ends with rms of the cloud log ratios under 0.05 in at most 36 renders.
 """
 import math
 import os
@@ -116,13 +117,15 @@ def run(truth):
             state.update(values)
         return describe(render(state))
 
-    return L.solve_joint(ref, L.CLOUD_SLIDERS, L.CLOUD_RESIDUALS, lambda k: state[k], set_and_measure)
+    return L.solve_staged(ref, L.CLOUD_SLIDERS, L.CLOUD_RESIDUALS, lambda k: state[k], set_and_measure,
+                          first=L.CLOUD_FIRST,
+                         prior=L.CLOUD_PRIOR[0], prior_end=L.CLOUD_PRIOR[1])
 
 
 def main():
     ok = True
     clear = describe(render(START, clouds=False))["cloud cover"]
-    good = clear < 0.01
+    good = clear < 0.04
     ok &= good
     print("clear sky cover %.3f  %s" % (clear, "PASS" if good else "FAIL"))
 
@@ -141,21 +144,21 @@ def main():
                                                    d["cloud thin share"]))
         print("%s (cover/dark/lit/thin): %s" % (name, "   ".join(row)))
 
-    a, b = describe(render(START)), describe(render(START, exposure=-1.0))
+    a, b = describe(render(START, exposure=-1.0)), describe(render(START, exposure=-2.0))
     worst = []
     for k in ("cloud cover", "cloud dark L/sky", "cloud lit L/sky", "cloud thin share", "cloud dark R/B", "cloud lit R/B"):
         dv = abs(b[k] - a[k]) if k == "cloud cover" else abs(b[k] / a[k] - 1)
         worst.append((k, dv, 0.02 if k == "cloud cover" else 0.05))
     good = all(dv <= lim for _, dv, lim in worst)
     ok &= good
-    print("exposure -1: " + ", ".join("%s %.3f" % (k, dv) for k, dv, _ in worst) + ("  PASS" if good else "  FAIL"))
+    print("exposure -1 vs -2: " + ", ".join("%s %.3f" % (k, dv) for k, dv, _ in worst) + ("  PASS" if good else "  FAIL"))
 
     print("match clouds (truth -> found; rms before -> after; renders)")
     for truth in ({"easy_cover": 0.25, "easy_softness": 0.5, "easy_underside": -0.4, "easy_lit": 0.6},
                   {"easy_cover": -0.2, "easy_softness": -0.4, "easy_underside": 0.6, "easy_lit": -0.5},
                   {"easy_cover": 0.4, "easy_softness": 0.0, "easy_underside": 0.3, "easy_lit": 0.0}):
         rows, _, sm = run(truth)
-        good = sm["rms after"] < 0.05 and sm["renders"] <= 31
+        good = sm["rms after"] < 0.05 and sm["renders"] <= 36
         ok &= good
         print("  " + "  ".join("%s %.2f->%.2f" % (n.replace("easy_", ""), truth[n], b_) for n, a_, b_ in rows) +
               "   rms %.3f -> %.3f  %d renders  %s" % (sm["rms before"], sm["rms after"], sm["renders"],

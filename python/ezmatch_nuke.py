@@ -237,6 +237,9 @@ TOOLS = {
              "words": {"core": "sun core", "core_size": "core size", "bloom": "bloom", "bloom_size": "bloom size"}},
     "clouds": {"tool": "EzCloudGen", "names": "clouds_node", "marker": ("easy_cover", "easy_layer"),
                "sliders": lambda: CLOUD_SLIDERS, "keys": lambda: CLOUD_RESIDUALS, "zones": "clouds",
+               # Underside and lit look alike from a backlit camera: a firmer pull toward the
+               # start shares the move between them instead of running one to its end.
+               "prior": CLOUD_PRIOR, "first": CLOUD_FIRST,
                "words": {"easy_cover": "cover", "easy_softness": "softness", "easy_underside": "underside",
                          "easy_lit": "lit"}},
 }
@@ -370,8 +373,10 @@ def _match(kind):
         for h, api in hooks:
             api["match_begin"](h)
         try:
-            rows, _, sm = solve_joint(ref, sliders, t["keys"](), lambda k: lead[k].value(),
-                                      set_and_measure, log=lambda s_: print("EzMatch " + s_))
+            rows, _, sm = solve_staged(ref, sliders, t["keys"](), lambda k: lead[k].value(),
+                                      set_and_measure, first=t.get("first", ()), prior=t.get("prior", (0.004, None))[0],
+                                      prior_end=t.get("prior", (0.004, None))[1],
+                                      log=lambda s_: print("EzMatch " + s_))
         except Cancelled:
             rows = None
             _set(nodes, apis, snapshot)

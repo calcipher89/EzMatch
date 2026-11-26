@@ -93,10 +93,11 @@ def main():
         m[side + "sun"].setValue([W * 1.1, H * 0.8])
     m["clouds_node"].setValue(g.name())
 
-    ns = {"__name__": "ezmatch"}
+    ns = {"nuke": nuke, "__name__": "ezmatch"}
     exec(m["ezmatch_code"].value(), ns)
     msgs = []
-    nuke.thisNode = lambda: m
+    # Not nuke.thisNode: EzCloudGen's [python] knob expressions call it too.
+    ns["_group"] = lambda: m
     nuke.message = msgs.append
     nuke.ask = lambda s: True
 
