@@ -361,6 +361,10 @@ def compare(ref, comp, top=8):
         if k in INFO_ONLY:
             rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "info", "fix": ""})
             continue
+        if "contrast" in k and max(rv, cv) < 0.02:
+            # Both all but flat: their ratio is noise.
+            rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "ok", "fix": ""})
+            continue
         if k in ABS_TOL:
             miss = (cv - rv) / ABS_TOL[k]
         else:
@@ -387,3 +391,168 @@ def format_rows(rows, top=8):
             continue
         out.append("%-34s %6.3f vs %6.3f  %s: %s" % (r["key"], r["yours"], r["ref"], r["verdict"], r["fix"]))
     return "\n".join(out) or "all measured zones within tolerance"
+
+
+# ----------------------------------------------------------------------------- match (solve)
+import math as _math
+
+# ----------------------------------------------------------------------------- joint solve
+# The sliders interact (more haze also brightens and warms the land, exposure warms it too), so
+# one at a time lets the first slider do the others' work. This solves all of them together:
+# damped Gauss-Newton on every zone's log ratio, a gentle pull back toward where the artist
+# started, capped steps, and a step is kept only if it really lowers the error.
+HAZE_SLIDERS = [
+    # (slider, space, low, high, probe step, max step per iteration)
+    ("easy_haze", "log", 0.1, 8.0, 0.25, 0.7),
+    ("easy_exposure", "lin", -3.0, 3.0, 0.3, 1.0),
+    ("easy_warmth", "lin", -1.0, 1.0, 0.2, 0.4),
+    ("easy_glow", "log", 0.2, 5.0, 0.25, 0.5),
+]
+HAZE_RESIDUALS = (
+    ["%s %s contrast" % (z, s) for z in ("far", "mid") for s in ("toward sun", "away")] +
+    ["%s %s L/sky" % (z, s) for z in ("far", "mid") for s in ("toward sun", "away")] +
+    ["%s %s R/B" % (z, s) for z in ("far", "mid") for s in ("toward sun", "away")] +
+    ["glow L/sky far", "glow L/sky mid", "glow R/B far", "glow R/B mid"])
+
+
+def _value(d, k):
+    if k.startswith("glow "):
+        _, what, z = k.split()
+        a, b = "%s toward sun %s" % (z, what), "%s away %s" % (z, what)
+        if a in d and b in d and d[b] > 1e-6:
+            return d[a] / d[b]
+        return None
+    return d.get(k)
+
+
+def residuals(ref, comp, keys):
+    out = []
+    for k in keys:
+        r, c = _value(ref, k), _value(comp, k)
+        floor = 0.02 if "contrast" in k else 1e-6
+        if r is None or c is None or r != r or c != c or r <= floor or c <= 1e-6:
+            out.append(None)
+        else:
+            out.append(_math.log(c / r))
+    return out
+
+
+def _solve(a, b):
+    """Solve a x = b (small, dense) by Gaussian elimination with pivoting."""
+    n = len(b)
+    m = [list(a[i]) + [b[i]] for i in range(n)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(m[r][c]))
+        m[c], m[p] = m[p], m[c]
+        if abs(m[c][c]) < 1e-12:
+            continue
+        for r in range(n):
+            if r != c:
+                f = m[r][c] / m[c][c]
+                m[r] = [x - f * y for x, y in zip(m[r], m[c])]
+    return [m[i][n] / m[i][i] if abs(m[i][i]) > 1e-12 else 0.0 for i in range(n)]
+
+
+def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, stall=6, log=None):
+    """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
+
+    Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
+    differences (one render per slider), then kept up to date with Broyden's rank-one update
+    from each new render, and measured again only when a step fails. 'prior' gently pulls the
+    sliders back toward where the artist started, so a look the sliders can't reach doesn't run
+    them to their ends. Returns (rows, comp, summary)."""
+    log = log or (lambda s: None)
+    names = [s_[0] for s_ in sliders]
+    spec = dict((s_[0], s_) for s_ in sliders)
+    k = len(names)
+
+    def to_u(n, v):
+        return _math.log(max(v, 1e-6)) if spec[n][1] == "log" else v
+
+    def to_x(n, u):
+        return _math.exp(u) if spec[n][1] == "log" else u
+
+    start = [to_u(n, get(n)) for n in names]
+    lo = [to_u(n, spec[n][2]) for n in names]
+    hi = [to_u(n, spec[n][3]) for n in names]
+    renders = [1]
+    comp0 = set_and_measure(None)
+    r0 = residuals(ref, comp0, keys)
+    use = [i for i, v in enumerate(r0) if v is not None]
+
+    def vec(r):
+        return [(r[i] if r[i] is not None else 0.0) for i in use]
+
+    def run(u):
+        renders[0] += 1
+        return vec(residuals(ref, set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u))), keys))
+
+    m = len(use)
+
+    def cost(e, u):
+        return sum(x * x for x in e) / max(m, 1) + prior * sum((a - b) ** 2 for a, b in zip(u, start))
+
+    def jacobian(u, e):
+        J = []
+        for j, n in enumerate(names):
+            d = spec[n][4] if u[j] + spec[n][4] <= hi[j] else -spec[n][4]
+            uj = list(u)
+            uj[j] += d
+            ej = run(uj)
+            J.append([(a - b) / d for a, b in zip(ej, e)])
+        return J   # J[slider][residual]
+
+    u, e = list(start), vec(r0)
+    first = list(e)
+    c = cost(e, u)
+    J = None
+    lam = 0.1
+    fresh = False
+    best_at, best_c = renders[0], c   # stop once a few renders bring no real gain
+    while renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
+        if renders[0] - best_at >= stall:
+            log("stopping: no real gain in the last %d renders" % stall)
+            break
+        if J is None:
+            J = jacobian(u, e)
+            fresh = True
+        jtj = [[sum(J[a][i] * J[b][i] for i in range(m)) / m for b in range(k)] for a in range(k)]
+        jte = [sum(J[a][i] * e[i] for i in range(m)) / m for a in range(k)]
+        A = [[jtj[a][b] + (lam * jtj[a][a] + prior if a == b else 0.0) for b in range(k)] for a in range(k)]
+        g = [-(jte[a] + prior * (u[a] - start[a])) for a in range(k)]
+        step = _solve(A, g)
+        step = [max(-spec[n][5], min(spec[n][5], s_)) for n, s_ in zip(names, step)]
+        u1 = [max(l_, min(h_, a + b)) for a, b, l_, h_ in zip(u, step, lo, hi)]
+        du = [a - b for a, b in zip(u1, u)]
+        if max(abs(x) for x in du) < 1e-4:
+            break
+        e1 = run(u1)
+        c1 = cost(e1, u1)
+        log("render %d: rms %.3f -> %.3f (%s)" % (renders[0], cost(e, u) ** 0.5, c1 ** 0.5, ", ".join(
+            "%s %.2f" % (n[5:], to_x(n, v)) for n, v in zip(names, u1))))
+        # Broyden: correct the Jacobian along the step just taken.
+        dd = sum(x * x for x in du)
+        pred = [sum(J[j][i] * du[j] for j in range(k)) for i in range(m)]
+        for j in range(k):
+            for i in range(m):
+                J[j][i] += (e1[i] - e[i] - pred[i]) * du[j] / dd
+        if c1 < c:
+            if c1 < 0.98 * best_c:
+                best_at, best_c = renders[0], c1
+            u, e, c = u1, e1, c1
+            lam = max(lam / 3.0, 0.01)
+            fresh = False
+        else:
+            lam *= 4.0
+            if fresh and lam > 10:
+                break
+            if not fresh:
+                J = None   # measure it again where we are
+    final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
+    renders[0] += 1
+    final = vec(residuals(ref, final_comp, keys))
+    rows = [(n, to_x(n, a), to_x(n, b)) for n, a, b in zip(names, start, u)]
+    summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
+               "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
+               "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final}
+    return rows, final_comp, summary

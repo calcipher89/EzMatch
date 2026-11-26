@@ -10,6 +10,8 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 tests/validate_stage0.py ref.png [render.png ...]
     python3 tests/test_nuke_glue.py ref.png comp.png [--crop-ref y0,y1]
     python3 python/ezmatch_offline.py ref.png comp.png
+    python3 tests/test_match_roundtrip.py              # solver round trip, synthetic
+    python3 tests/test_match_glue.py                   # match haze / undo through the stored code
 
 No CI. Test in NukeX 15.1 by importing the built group.
 
@@ -21,6 +23,10 @@ No CI. Test in NukeX 15.1 by importing the built group.
 - Pure Python in the node: numpy is not assumed in studio Nuke. Pixel reads go through
   node.sample() on the 240-wide proxies (ProxyRef, ProxyComp).
 - No BlinkScript. Never hand-edit the generated .nk/.gizmo; rebuild with build_group.py.
-- Only numbers are read from images; knobs change only on a button press.
+- Only numbers are read from images; knobs change only on a button press. Match buttons move
+  only another tool's Easy sliders, through that tool's own stored code (EzDepthHaze:
+  base64 `tool_code`, `apply_easy`, `rebase`), never its advanced knobs directly.
+- node_layout.py treats a node without an `inputs N` line as single-input: give every
+  multi-input node in build_group.py its `inputs N`.
 - Test images must be synthetic or our own renders; never commit references or studio plates.
 - One change per PR, against main. Bump VERSION and the README status line per release.
