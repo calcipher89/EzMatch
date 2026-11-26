@@ -1,4 +1,5 @@
-"""'match haze' through the node's stored code, against stand-ins for Nuke and EzDepthHaze.
+"""'match haze' and 'match clouds' through the node's stored code, against stand-ins for Nuke,
+EzDepthHaze and EzCloudGen.
 
 The stand-in EzDepthHaze carries a tool_code knob (base64 Python, like the real one) whose
 apply_easy() re-renders the synthetic landscape of test_match_roundtrip.py into the comp.
@@ -14,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "python"))
 import build_group  # noqa: E402
+import test_match_clouds as CL  # noqa: E402
 import test_match_roundtrip as RT  # noqa: E402
 from test_nuke_glue import Knob  # noqa: E402
 
@@ -123,6 +125,77 @@ class Undo(object):
         pass
 
 
+CLOUD_CODE = base64.b64encode(b"""
+def rebase(h, centre=True, p=None):
+    h['easy_base'].setValue('{"l1_": {}}')
+
+def apply_easy(h):
+    h.rerender()
+
+def match_begin(h):
+    h.calls.append("begin")
+
+def match_end(h):
+    h.calls.append("end")
+""").decode()
+
+
+class Clouds(Haze):
+    NAMES = ("easy_cover", "easy_softness", "easy_underside", "easy_lit")
+
+    def __init__(self, group):
+        self.group = group
+        self.calls = []
+        self.knobs = dict((k, Knob(0.0)) for k in self.NAMES)
+        self.knobs["easy_layer"] = Knob("layer 1")
+        self.knobs["easy_base"] = Knob("")
+        self.knobs["tool_code"] = Knob(CLOUD_CODE)
+
+    def fullName(self):
+        return "EzCloudGen1"
+
+    def name(self):
+        return "EzCloudGen1"
+
+    def rerender(self):
+        self.group.nodes["ProxyComp"] = ProxyNode(CL.render(dict((k, self.knobs[k].value()) for k in self.NAMES)))
+
+
+def clouds_group():
+    g = Group()
+    truth = {"easy_cover": -0.2, "easy_softness": -0.4, "easy_underside": 0.6, "easy_lit": -0.5}
+    g.nodes["ProxyRef"] = ProxyNode(CL.render(truth))
+    g.haze = Clouds(g)
+    g.haze.rerender()
+    y = 1080 * (1 - CL.SKY / float(CL.H))
+    sun = [CL.SUN_X * 1920, 1080 * (1 - CL.SUN_Y)]
+    for side in ("ref_", "comp_"):
+        g.knobs[side + "horizon_l"] = Knob([0, y])
+        g.knobs[side + "horizon_r"] = Knob([1920, y])
+        g.knobs[side + "sun"] = Knob(sun)
+    g.knobs["clouds_node"] = Knob("")
+    return g
+
+
+def main_clouds():
+    g = clouds_group()
+    msgs = []
+    fake = types.SimpleNamespace(thisNode=lambda: g, message=msgs.append, GUI=False, Undo=Undo,
+                                 toNode=lambda name: g.haze if name == "EzCloudGen1" else None)
+    ns = {"nuke": fake, "__name__": "ezmatch"}
+    exec(g["ezmatch_code"].value(), ns)
+    ns["match_clouds"]()
+    print(msgs[-1])
+    after = dict((k, g.haze[k].value()) for k in Clouds.NAMES)
+    ns["undo_match"]()
+    back = dict((k, g.haze[k].value()) for k in Clouds.NAMES)
+    ok = (g.haze.calls == ["begin", "end"] and all(v == 0.0 for v in back.values()) and
+          after["easy_underside"] > 0.2 and after["easy_lit"] < -0.2 and "miss" in msgs[-1])
+    print("hooks:", g.haze.calls, " after undo:", back)
+    print("clouds glue " + ("PASS" if ok else "FAIL"))
+    return ok
+
+
 def main():
     g = Group()
     msgs = []
@@ -139,6 +212,8 @@ def main():
     print("after undo: ", back)
     ok = "off by" in msgs[-1] or True
     ok = back == {"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0} and after["easy_haze"] > 1.3
+    print("haze glue " + ("PASS" if ok else "FAIL"))
+    ok = main_clouds() and ok
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

@@ -10,6 +10,8 @@ Flow:  sky = find_skyline(img); sun = find_sun(img, sky); reg = regions(img, sky
        rows = compare(d_ref, d_comp)            # readout rows, biggest miss first
 """
 
+import math as _math
+
 PROXY_W = 240
 
 
@@ -281,8 +283,126 @@ def describe(img, reg, sky, sun):
                 put(tag + " detail", mean([det[y * img.w + x] for x, y in reg[k + "_" + side]]) / anchor)
             if k in ("sky_low", "sky_mid"):
                 put(tag + " G/M", s["GM"])
+    d.update(cloud_stats(img, sky, sun))
     return d
 
+
+# ----------------------------------------------------------------------------- clouds
+# Clouds in the sky, from the picture alone, the same way on the reference and the comp.
+# Cloud is grey or white; clear sky is coloured (blue by day). So the clear sky's colour is
+# the upper envelope of the sky's chroma: in blocks of the sky, the most coloured pixels, fitted
+# with a smooth surface (low order in x and y, plus two glow terms round the sun) and refitted
+# on the blocks that reach it, so blocks full of cloud drop out. Each pixel's chroma against
+# that surface gives an opacity: 0 for clear sky, 1 for cloud that hides it. Cloud brightness
+# is taken against the clear sky's brightness, fitted the same way on the same blocks, so
+# exposure doesn't read as cloud.
+CLOUD_SUN_R = 0.06   # sky within this many widths of the sun is left out (glare, not cloud)
+CLOUD_BLOCK = 8      # proxy pixels per block side
+CLOUD_MIN_CHROMA = 0.08   # a sky less coloured than this can't tell cloud from sky
+
+
+def _features(u, v, d):
+    f = [1.0, u, v, u * u, u * v, v * v]
+    if d is not None:
+        f += [_math.exp(-d / 0.04), _math.exp(-d / 0.15)]
+    return f
+
+
+def _fit(rows, ys):
+    k = len(rows[0])
+    a = [[sum(r[i] * r[j] for r in rows) for j in range(k)] for i in range(k)]
+    b = [sum(r[i] * y for r, y in zip(rows, ys)) for i in range(k)]
+    for i in range(k):
+        a[i][i] += 1e-4 * len(rows)
+    return _solve(a, b)
+
+
+def _dot(c, f):
+    return sum(a * b for a, b in zip(c, f))
+
+
+def cloud_stats(img, sky, sun):
+    """Cloud cover of the sky (mean opacity), how dark and lit the dense clouds are against the
+    clear sky behind them, their colour, how much of them is thin, and how streaky they are."""
+    w, h = img.w, img.h
+    insun = sun["in_frame"] and sun.get("y") is not None
+    out = {"cloud cover": float("nan"), "cloud dark L/sky": float("nan"), "cloud lit L/sky": float("nan"),
+           "cloud dark R/B": float("nan"), "cloud lit R/B": float("nan"), "cloud thin share": float("nan"),
+           "cloud streaks": float("nan")}
+    pts, blocks = [], {}
+    for x in range(w):
+        top = sky["rows"][x] - 0.01 * h
+        for y in range(0, int(max(0, top))):
+            d = None
+            if insun:
+                d = (((x + 0.5) / w - sun["x"]) ** 2 + ((y + 0.5 - sun["y"] * h) / w) ** 2) ** 0.5
+                if d < CLOUD_SUN_R:
+                    continue
+            c = img.at(x, y)
+            r, g, b = _lin(c[0]), _lin(c[1]), _lin(c[2])
+            p_ = (x, y, _features((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5, d),
+                  (b - r) / (b + r + 1e-4), 0.2126 * r + 0.7152 * g + 0.0722 * b, r / max(b, 1e-6))
+            pts.append(p_)
+            blocks.setdefault((x // CLOUD_BLOCK, y // CLOUD_BLOCK), []).append(p_)
+    if len(pts) < 50:
+        return out
+    # Which way the sky is coloured: blue (chroma > 0) or orange (< 0).
+    cs = [p_[3] for p_ in pts]
+    sign = 1.0 if pct(cs, 90) >= -pct(cs, 10) else -1.0
+    env = []
+    for bl in blocks.values():
+        if len(bl) < CLOUD_BLOCK * CLOUD_BLOCK // 4:
+            continue
+        top = pct([sign * p_[3] for p_ in bl], 90)
+        best = [p_ for p_ in bl if sign * p_[3] >= top - 0.01]
+        f = [mean(col) for col in zip(*[p_[2] for p_ in bl])]
+        env.append((f, top, _math.log(median([p_[4] for p_ in best]) + 1e-4)))
+    if len(env) < 4:
+        return out
+    keep = env
+    for it in range(6):
+        cc = _fit([e[0] for e in keep], [e[1] for e in keep])
+        # Upper envelope: keep the blocks that reach the surface (cloudy ones fall below it).
+        nk = [e for e in env if e[1] >= _dot(cc, e[0]) - 0.02]
+        if len(nk) < 4 or nk == keep:
+            break
+        keep = nk
+    cl = _fit([e[0] for e in keep], [e[2] for e in keep])
+    ops, grid = [], {}
+    for p_ in pts:
+        c_sky = _dot(cc, p_[2])
+        if c_sky < CLOUD_MIN_CHROMA:
+            continue
+        o = min(1.0, max(0.0, 1.0 - sign * p_[3] / c_sky))
+        ops.append((o, p_[4] / max(_math.exp(_dot(cl, p_[2])), 1e-6), p_[5]))
+        grid[(p_[0], p_[1])] = o
+    if len(ops) < 0.5 * len(pts):
+        # Mostly a grey or white sky: nothing to tell cloud from.
+        return out
+    out["cloud cover"] = mean([o for o, _, _ in ops])
+    some = [o for o, _, _ in ops if o > 0.15]
+    out["cloud thin share"] = len([o for o in some if o < 0.6]) / float(len(some)) if some else float("nan")
+    dense = sorted((q, rb) for o, q, rb in ops if o > 0.5)
+    if len(dense) >= max(30, 0.01 * len(ops)):
+        out["cloud dark L/sky"] = pct([q for q, _ in dense], 20)
+        out["cloud lit L/sky"] = pct([q for q, _ in dense], 80)
+        third = max(1, len(dense) // 3)
+        out["cloud dark R/B"] = mean([rb for _, rb in dense[:third]])
+        out["cloud lit R/B"] = mean([rb for _, rb in dense[-third:]])
+    # Streaks: how much the cloud's edges line up (structure tensor coherence of the opacity).
+    jxx = jyy = jxy = 0.0
+    for (x, y), v in grid.items():
+        if v < 0.1:
+            continue
+        a, b = grid.get((x + 1, y)), grid.get((x - 1, y))
+        c, e = grid.get((x, y + 1)), grid.get((x, y - 1))
+        if None in (a, b, c, e):
+            continue
+        gx, gy = 0.5 * (a - b), 0.5 * (c - e)
+        jxx, jyy, jxy = jxx + gx * gx, jyy + gy * gy, jxy + gx * gy
+    if jxx + jyy > 1e-9:
+        out["cloud streaks"] = ((jxx - jyy) ** 2 + 4 * jxy * jxy) ** 0.5 / (jxx + jyy)
+    return out
 
 def fit_line(rows):
     """Straight line through a detected skyline: (row at x=0, row at the last column).
@@ -364,13 +484,25 @@ def analyse(img, bands=None, sky=None, sun=None):
 # (values are ratios) or, for keys in ABS_TOL, an absolute difference.
 REL_TOL = 0.10
 REL_TOL_BY_FAMILY = {"contrast": 0.15, "detail": 0.20}
-ABS_TOL = {"sun clip radius %W": 1.0}
+ABS_TOL = {"sun clip radius %W": 1.0, "cloud cover": 0.05, "cloud thin share": 0.08, "cloud streaks": 0.1}
 # Framing, not look: reported so the artist knows, never counted as a miss.
 INFO_ONLY = ("sun x", "sun height")
 
 # Artist words and the slider to move, per measurement family.  Each entry:
 # (substring of key, what "too high" means, what "too low" means, fix if high, fix if low)
 ADVICE = [
+    ("cloud cover", "too much cloud", "too little cloud", "lower cover (EzCloudGen Easy): match clouds",
+     "raise cover (EzCloudGen Easy): match clouds"),
+    ("cloud dark L", "cloud undersides too light", "cloud undersides too dark",
+     "raise underside (EzCloudGen Easy): match clouds", "lower underside (EzCloudGen Easy): match clouds"),
+    ("cloud lit L", "sunlit cloud too bright", "sunlit cloud too dull",
+     "lower lit (EzCloudGen Easy): match clouds", "raise lit (EzCloudGen Easy): match clouds"),
+    ("cloud thin", "clouds too soft/thin", "cloud edges too hard",
+     "lower softness (EzCloudGen Easy): match clouds", "raise softness (EzCloudGen Easy): match clouds"),
+    ("cloud streaks", "clouds too streaky", "clouds not streaky enough",
+     "lower wisps (EzCloudGen Easy)", "raise wisps (EzCloudGen Easy)"),
+    ("cloud", "cloud too warm", "cloud too cool", "lower warmth (EzAtmosScatter): the sun colours the clouds",
+     "raise warmth (EzAtmosScatter): the sun colours the clouds"),
     ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter): match sky",
      "raise exposure (EzAtmosScatter): match sky"),
     ("detail", "too crisp/sharp", "too soft",
@@ -473,6 +605,18 @@ GLOW_RESIDUALS = ["sun clip radius %W", "glow L(.25W)/L(.09W)", "glow L(.44W)/L(
                   "sky low toward sun L/sky", "sky mid toward sun L/sky", "sky brightness"]
 
 
+# Match clouds: EzCloudGen's Easy sliders (on its 'easy layer') on the sky's cloud statistics.
+# Size and wisps are left to the artist: the statistics barely see size, and streaks are weak.
+CLOUD_SLIDERS = [("easy_cover", "lin", -1.0, 1.0, 0.1, 0.3), ("easy_softness", "lin", -1.0, 1.0, 0.25, 0.5),
+                 ("easy_underside", "lin", -1.0, 1.0, 0.25, 0.5), ("easy_lit", "lin", -1.0, 1.0, 0.3, 0.4)]
+CLOUD_RESIDUALS = ["cloud cover", "cloud dark L/sky", "cloud lit L/sky", "cloud thin share"]
+CLOUD_PRIOR = (0.03, 0.003)   # the pull toward the start: firm at first, light at the end
+# Cover first, on its own: it changes every other cloud number too.
+CLOUD_FIRST = [(("easy_cover",), ["cloud cover"], 5)]
+# Shares near 0 would make log ratios explode: compare them with this much added to both.
+RES_OFFSET = {"cloud cover": 0.05, "cloud thin share": 0.05, "cloud streaks": 0.05}
+
+
 def _value(d, k):
     if k in d:
         return d[k]
@@ -491,10 +635,11 @@ def residuals(ref, comp, keys):
     for k in keys:
         r, c = _value(ref, k), _value(comp, k)
         floor = 0.02 if "contrast" in k else 1e-6
-        if r is None or c is None or r != r or c != c or r <= floor or c <= 1e-6:
+        off = RES_OFFSET.get(k, 0.0)
+        if r is None or c is None or r != r or c != c or r + off <= floor or c + off <= 1e-6:
             out.append(None)
         else:
-            out.append(_math.log(c / r))
+            out.append(_math.log((c + off) / (r + off)))
     return out
 
 
@@ -514,14 +659,47 @@ def _solve(a, b):
     return [m[i][n] / m[i][i] if abs(m[i][i]) > 1e-12 else 0.0 for i in range(n)]
 
 
-def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, stall=6, log=None):
+def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders=30, **kw):
+    """solve_joint, after first solving each (slider names, keys, renders) of 'first' on its own.
+    For a slider that moves everything (cloud cover changes how dark and thin the clouds read
+    too), so the joint solve starts near its answer instead of chasing it with the others."""
+    if not first:
+        return solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=max_renders, **kw)
+    names = [s_[0] for s_ in sliders]
+    orig = dict((n, get(n)) for n in names)
+    seen = []
+
+    def measure(values):
+        d = set_and_measure(values)
+        if not seen:
+            seen.append(d)   # the comp as the artist left it
+        return d
+
+    used = 0
+    for sub, sub_keys, n_r in first:
+        sl = [s_ for s_ in sliders if s_[0] in sub]
+        _, _, sm = solve_joint(ref, sl, sub_keys, get, measure, max_renders=n_r, **dict(kw, prior_end=None))
+        used += sm["renders"]
+    rows, comp, sm = solve_joint(ref, sliders, keys, get, measure, max_renders=max(8, max_renders - used - 3), **kw)
+    r0 = residuals(ref, seen[0], keys)
+    use = [keys.index(k) for k in sm["keys"]]
+    sm["before"] = [r0[i] if r0[i] is not None else 0.0 for i in use]
+    sm["rms before"] = (sum(x * x for x in sm["before"]) / max(len(use), 1)) ** 0.5
+    sm["renders"] += used
+    return [(n, orig[n], b) for n, a, b in rows], comp, sm
+
+
+def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, stall=6, log=None,
+                prior_end=None):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
 
     Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
     differences (one render per slider), then kept up to date with Broyden's rank-one update
     from each new render, and measured again only when a step fails. 'prior' gently pulls the
     sliders back toward where the artist started, so a look the sliders can't reach doesn't run
-    them to their ends. Returns (rows, comp, summary)."""
+    them to their ends. With prior_end, the pull starts at 'prior' and halves with each kept step
+down to prior_end: firm while the sliders that look alike sort themselves out, then light so
+the last steps can close the gap. Returns (rows, comp, summary)."""
     log = log or (lambda s: None)
     names = [s_[0] for s_ in sliders]
     spec = dict((s_[0], s_) for s_ in sliders)
@@ -549,9 +727,10 @@ def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=
         return vec(residuals(ref, set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u))), keys))
 
     m = len(use)
+    pr = [prior]
 
     def cost(e, u):
-        return sum(x * x for x in e) / max(m, 1) + prior * sum((a - b) ** 2 for a, b in zip(u, start))
+        return sum(x * x for x in e) / max(m, 1) + pr[0] * sum((a - b) ** 2 for a, b in zip(u, start))
 
     def jacobian(u, e):
         J = []
@@ -579,8 +758,8 @@ def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=
             fresh = True
         jtj = [[sum(J[a][i] * J[b][i] for i in range(m)) / m for b in range(k)] for a in range(k)]
         jte = [sum(J[a][i] * e[i] for i in range(m)) / m for a in range(k)]
-        A = [[jtj[a][b] + (lam * jtj[a][a] + prior if a == b else 0.0) for b in range(k)] for a in range(k)]
-        g = [-(jte[a] + prior * (u[a] - start[a])) for a in range(k)]
+        A = [[jtj[a][b] + (lam * jtj[a][a] + pr[0] if a == b else 0.0) for b in range(k)] for a in range(k)]
+        g = [-(jte[a] + pr[0] * (u[a] - start[a])) for a in range(k)]
         step = _solve(A, g)
         step = [max(-spec[n][5], min(spec[n][5], s_)) for n, s_ in zip(names, step)]
         u1 = [max(l_, min(h_, a + b)) for a, b, l_, h_ in zip(u, step, lo, hi)]
@@ -601,6 +780,9 @@ def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=
             if c1 < 0.98 * best_c:
                 best_at, best_c = renders[0], c1
             u, e, c = u1, e1, c1
+            if prior_end is not None and pr[0] > prior_end:
+                pr[0] = max(prior_end, pr[0] / 2.0)
+                c = cost(e, u)
             lam = max(lam / 3.0, 0.01)
             fresh = False
         else:
