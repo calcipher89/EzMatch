@@ -34,26 +34,30 @@ BlinkScript, and all its code lives on the node.
 ### Match haze
 
 **match haze** finds the EzDepthHaze above the comp input (or the one named in **haze node**)
-and moves four of its Easy sliders, one at a time, re-rendering the comp after each try:
+and moves four of its Easy sliders, re-rendering the comp after each try:
 
-| slider | matched on (far and mid land, toward and away from the sun) |
+| slider | mainly matches (far and mid land, toward and away from the sun) |
 |---|---|
 | haze | contrast |
 | exposure | brightness against the clear sky |
 | warmth | warmth (R/B) |
-| glow | how much brighter the land is toward the sun than away from it |
+| glow | how much brighter and warmer the land is toward the sun than away from it |
 
-Each slider is found by a short secant search (at most 4 tries), and the four are gone over
-twice, since haze also moves brightness and glow. It stops a slider when its zones are within
-2%. It takes a few seconds a slider; Esc cancels. Afterwards a message lists each slider's
-before and after value and how far its zones were and are off, and the readout shows what is
-left. **undo match** puts the sliders back (Ctrl-Z works too). Only the Easy sliders move, so
-the Advanced tab shows exactly what changed, and the artist sees which slider did what.
+The four are solved together, not one after another: more haze also brightens and warms the
+land, and exposure warms it too, so a slider solved alone would do the others' work. It measures
+how each slider moves every zone (one render each), then steps all four at once (damped
+Gauss-Newton, the slopes kept up to date from each new render), with each step capped and a
+gentle pull back toward where you started. A step is kept only if it lowers the error. It stops
+when every zone is within 2% or after 30 renders (typically 15-25 s); Esc cancels.
+
+Afterwards a message lists each slider's before and after value and the typical miss in the
+haze zones before and after, and the readout shows what is left. If the sliders can't improve
+the miss by at least 10%, it puts them back and says the difference is probably the terrain, the
+sky or another node. **undo match** puts the sliders back (Ctrl-Z works too). Only the Easy
+sliders move, so the Advanced tab shows exactly what changed.
 
 If Easy was never used on that EzDepthHaze, its current knobs become Easy's starting point
-first (nothing about the look changes). A slider that can't close the gap says so ("hit the
-slider's limit", "no effect on its measurement"): that part of the look is probably the
-terrain, the sky or another node, not the haze.
+first (nothing about the look changes).
 
 ### Views
 
@@ -100,8 +104,9 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution
   and framing changes, and flags synthetic haze, warmth, colour and softness edits.
 - `tests/test_nuke_glue.py`: runs the node's stored code against a stand-in for Nuke.
-- `tests/test_match_roundtrip.py`: hazes a synthetic landscape with known slider values, then
-  checks the solver finds its way back from the defaults.
+- `tests/test_match_roundtrip.py`: hazes a synthetic landscape with four known slider sets and
+  checks the solver finds its way back from the defaults, and that a reference the sliders
+  can't reach leaves them sensible.
 - `tests/test_match_glue.py`: match haze and undo match through the node's code, with stand-ins
   for Nuke and EzDepthHaze.
 

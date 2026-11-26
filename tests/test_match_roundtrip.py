@@ -4,8 +4,10 @@ defaults, and the solver must find its way back.
 
     python3 tests/test_match_roundtrip.py
 
-Pass: every slider's measurement within 3% (objective |log ratio| < 0.03) and sliders close to
-the values the reference was made with, in at most 24 renders.
+Pass: the zones' log ratios come back to an rms under 0.05 (5%) in at most 31 renders, for several
+known slider sets; and a reference the haze sliders can't reach leaves the sliders sensible and
+the error no worse. 'sliders close' (informational) says whether the solver also found the
+slider values the reference was made with.
 """
 import math
 import os
@@ -57,29 +59,52 @@ def describe(img):
     return L.analyse(img, sky=sky, sun=sun)["desc"]
 
 
-def main():
-    truth = {"easy_haze": 1.8, "easy_exposure": 0.4, "easy_warmth": 0.3, "easy_glow": 1.5}
-    ref = describe(render(truth))
-    state = {"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0}
-    renders = [0]
+def run_case(truth, start=None, ref_img=None, quiet=True):
+    ref = describe(ref_img or render(truth))
+    state = dict(start or {"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0})
 
-    def set_and_measure(name, value):
-        if name is not None:
-            state[name] = value
-        renders[0] += 1
+    def set_and_measure(values):
+        if values:
+            state.update(values)
         return describe(render(state))
 
-    rows, comp = L.solve_stage(ref, L.HAZE_STAGE, lambda k: state[k], set_and_measure, tol=0.02, passes=3, log=print)
+    return L.solve_joint(ref, L.HAZE_SLIDERS, L.HAZE_RESIDUALS, lambda k: state[k], set_and_measure,
+                         log=None if quiet else print)
+
+
+def main():
     ok = True
-    print("\nslider          before   after   truth   objective before -> after   note")
-    for name, x0, x1, f0, f1, note in rows:
-        good = f1 is not None and abs(f1) < 0.03
+    cases = [{"easy_haze": 1.8, "easy_exposure": 0.4, "easy_warmth": 0.3, "easy_glow": 1.5},
+             {"easy_haze": 0.5, "easy_exposure": -0.6, "easy_warmth": -0.4, "easy_glow": 0.7},
+             {"easy_haze": 3.0, "easy_exposure": 0.8, "easy_warmth": 0.6, "easy_glow": 2.2},
+             {"easy_haze": 1.5, "easy_exposure": 0.3, "easy_warmth": 0.3, "easy_glow": 1.3}]
+    print("round trips (truth -> found; rms of zone log ratios before -> after; renders)")
+    for truth in cases:
+        rows, comp, sm = run_case(truth)
+        close = all(abs((math.log(b) - math.log(truth[n])) if n in ("easy_haze", "easy_glow") else b - truth[n])
+                    < (0.15 if n in ("easy_haze", "easy_glow") else 0.12) for n, a, b in rows)
+        good = sm["rms after"] < 0.05 and sm["renders"] <= 31
         ok &= good
-        print("%-14s %7.3f %7.3f %7.3f   %7.3f -> %7.3f   %s%s" % (
-            name, x0, x1, truth[name], f0, f1, note, "" if good else "  FAIL"))
-    print("renders: %d" % renders[0])
-    print("readout after:\n" + L.format_rows(L.compare(ref, comp), 8))
-    ok &= renders[0] <= 24
+        print("  " + "  ".join("%s %.2f->%.2f" % (n[5:], truth[n], b) for n, a, b in rows) +
+              "   rms %.3f -> %.3f  %d renders  sliders %s  %s" % (
+                  sm["rms before"], sm["rms after"], sm["renders"], "close" if close else "OFF",
+                  "PASS" if good else "FAIL"))
+
+    # A reference the haze sliders can't reach (different land and sky): the sliders must stay
+    # sensible and the error must not get worse.
+    global render
+    plain = render
+
+    def other(s):
+        img = plain(s)
+        px = [(c[0] * 0.8, c[1] * 0.95, min(1.0, c[2] * 1.2)) for c in img.px]
+        return L.Image(img.w, img.h, px)
+    rows, comp, sm = run_case(None, ref_img=other({"easy_haze": 1.2, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0}))
+    sane = all(abs(math.log(b)) < 1.0 if n in ("easy_haze", "easy_glow") else abs(b) <= 1.0 for n, a, b in rows)
+    good = sane and sm["rms after"] <= sm["rms before"]
+    ok &= good
+    print("unreachable reference: " + "  ".join("%s %.2f" % (n[5:], b) for n, a, b in rows) +
+          "   rms %.3f -> %.3f  %s" % (sm["rms before"], sm["rms after"], "PASS" if good else "FAIL"))
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

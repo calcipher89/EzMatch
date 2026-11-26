@@ -396,107 +396,157 @@ def format_rows(rows, top=8):
 # ----------------------------------------------------------------------------- match (solve)
 import math as _math
 
-# What each EzDepthHaze Easy slider is matched on: the mean log ratio comp/ref of these
-# measurements, which rises as the slider rises (sign +1) or falls (-1).
-# 'space' says how the slider is searched: 'log' for multipliers, 'lin' for offsets.
-HAZE_STAGE = [
-    # (slider, measurement keys, sign, space, low, high, first step)
-    ("easy_haze", ["far toward sun contrast", "far away contrast", "mid toward sun contrast",
-                   "mid away contrast"], -1, "log", 0.1, 8.0, 0.4),
-    ("easy_exposure", ["far toward sun L/sky", "far away L/sky", "mid toward sun L/sky", "mid away L/sky"],
-     +1, "lin", -4.0, 4.0, 0.5),
-    ("easy_warmth", ["far toward sun R/B", "far away R/B", "mid toward sun R/B", "mid away R/B"],
-     +1, "lin", -1.0, 1.0, 0.25),
-    ("easy_glow", ["glow far", "glow mid"], +1, "log", 0.2, 5.0, 0.3),
+# ----------------------------------------------------------------------------- joint solve
+# The sliders interact (more haze also brightens and warms the land, exposure warms it too), so
+# one at a time lets the first slider do the others' work. This solves all of them together:
+# damped Gauss-Newton on every zone's log ratio, a gentle pull back toward where the artist
+# started, capped steps, and a step is kept only if it really lowers the error.
+HAZE_SLIDERS = [
+    # (slider, space, low, high, probe step, max step per iteration)
+    ("easy_haze", "log", 0.1, 8.0, 0.25, 0.7),
+    ("easy_exposure", "lin", -3.0, 3.0, 0.3, 1.0),
+    ("easy_warmth", "lin", -1.0, 1.0, 0.2, 0.4),
+    ("easy_glow", "log", 0.2, 5.0, 0.25, 0.5),
 ]
+HAZE_RESIDUALS = (
+    ["%s %s contrast" % (z, s) for z in ("far", "mid") for s in ("toward sun", "away")] +
+    ["%s %s L/sky" % (z, s) for z in ("far", "mid") for s in ("toward sun", "away")] +
+    ["%s %s R/B" % (z, s) for z in ("far", "mid") for s in ("toward sun", "away")] +
+    ["glow L/sky far", "glow L/sky mid", "glow R/B far", "glow R/B mid"])
 
 
-def _objective(ref, comp, keys):
-    """Mean log(comp / ref) over keys both sides have. 'glow far' / 'glow mid' are derived:
-    how much brighter the land toward the sun is than away from it."""
-    vals = []
+def _value(d, k):
+    if k.startswith("glow "):
+        _, what, z = k.split()
+        a, b = "%s toward sun %s" % (z, what), "%s away %s" % (z, what)
+        if a in d and b in d and d[b] > 1e-6:
+            return d[a] / d[b]
+        return None
+    return d.get(k)
+
+
+def residuals(ref, comp, keys):
+    out = []
     for k in keys:
-        if k.startswith("glow "):
-            z = k.split()[1]
-            a, b = "%s toward sun L/sky" % z, "%s away L/sky" % z
-            if all(x in ref and x in comp for x in (a, b)):
-                r, c = ref[a] / max(ref[b], 1e-6), comp[a] / max(comp[b], 1e-6)
-            else:
-                continue
-        else:
-            r, c = ref.get(k), comp.get(k)
-            if r is None or c is None:
-                continue
-        # Ratios of near-zero values are noise (a far zone with almost no contrast left).
+        r, c = _value(ref, k), _value(comp, k)
         floor = 0.02 if "contrast" in k else 1e-6
-        if r == r and c == c and r > floor and c > 1e-6:
-            vals.append(_math.log(c / r))
-    return mean(vals) if vals else None
+        if r is None or c is None or r != r or c != c or r <= floor or c <= 1e-6:
+            out.append(None)
+        else:
+            out.append(_math.log(c / r))
+    return out
 
 
-def solve_stage(ref, stage, get, set_and_measure, tol=0.03, probes=4, passes=2, log=None):
-    """Match sliders one at a time, each by a secant search on its objective.
+def _solve(a, b):
+    """Solve a x = b (small, dense) by Gaussian elimination with pivoting."""
+    n = len(b)
+    m = [list(a[i]) + [b[i]] for i in range(n)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(m[r][c]))
+        m[c], m[p] = m[p], m[c]
+        if abs(m[c][c]) < 1e-12:
+            continue
+        for r in range(n):
+            if r != c:
+                f = m[r][c] / m[c][c]
+                m[r] = [x - f * y for x, y in zip(m[r], m[c])]
+    return [m[i][n] / m[i][i] if abs(m[i][i]) > 1e-12 else 0.0 for i in range(n)]
 
-    get(slider) -> current value; set_and_measure(slider, value) -> comp descriptor after the
-    change. Returns [(slider, before, after, objective before, objective after, note)].
-    Monotone objectives assumed (each slider checked to move its measurement the right way);
-    a slider that hits its limit is left there and reported.
-    """
+
+def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, log=None):
+    """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
+
+    Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
+    differences (one render per slider), then kept up to date with Broyden's rank-one update
+    from each new render, and measured again only when a step fails. 'prior' gently pulls the
+    sliders back toward where the artist started, so a look the sliders can't reach doesn't run
+    them to their ends. Returns (rows, comp, summary)."""
     log = log or (lambda s: None)
-    comp = set_and_measure(None, None)
-    results = {}
-    for p in range(passes):
-        for name, keys, sign, space, lo, hi, step in stage:
-            x0 = get(name)
-            f0 = _objective(ref, comp, keys)
-            if name not in results:
-                results[name] = [name, x0, x0, f0, f0, ""]
-            if f0 is None:
-                results[name][5] = "not measured (zone missing)"
-                continue
-            if abs(f0) < tol:
-                continue
-            to_u = (lambda v: _math.log(max(v, 1e-6))) if space == "log" else (lambda v: v)
-            to_x = (lambda u: _math.exp(u)) if space == "log" else (lambda u: u)
-            u_lo, u_hi = to_u(lo), to_u(hi)
-            u0 = to_u(x0)
-            # First probe: a fixed step against the error.
-            u1 = min(max(u0 - sign * step * (1 if f0 > 0 else -1) * min(3.0, abs(f0) / 0.1 + 0.5), u_lo), u_hi)
-            best = (abs(f0), u0, comp, f0)
-            for i in range(probes):
-                if abs(u1 - u0) < 1e-6:
-                    break
-                comp1 = set_and_measure(name, to_x(u1))
-                f1 = _objective(ref, comp1, keys)
-                log("  %s %.3f -> objective %.3f" % (name, to_x(u1), f1 if f1 is not None else float("nan")))
-                if f1 is None:
-                    break
-                if abs(f1) < best[0]:
-                    best = (abs(f1), u1, comp1, f1)
-                if abs(f1) < tol:
-                    break
-                slope = (f1 - f0) / (u1 - u0)
-                if slope * sign <= 0 or abs(slope) < 1e-4:
-                    # Moved the wrong way or not at all: this slider can't fix it here.
-                    results[name][5] = "no effect on its measurement"
-                    break
-                u0, f0 = u1, f1
-                u1 = min(max(u1 - f1 / slope, u_lo), u_hi)
-            # Keep the best value seen.
-            if abs(best[1] - to_u(get(name))) > 1e-9:
-                comp = set_and_measure(name, to_x(best[1]))
-            else:
-                comp = best[2]
-            results[name][2] = to_x(best[1])
-            results[name][4] = best[3]
-            at_limit = abs(best[1] - u_lo) < 1e-6 or abs(best[1] - u_hi) < 1e-6
-            if at_limit and abs(best[3]) >= tol:
-                results[name][5] = "hit the slider's limit"
-    # The final error of every slider's measurement, on the final comp (a later slider can
-    # move an earlier one's measurement a little).
-    for name, keys, _, _, _, _, _ in stage:
-        if name in results and results[name][3] is not None:
-            results[name][4] = _objective(ref, comp, keys)
-            if results[name][4] is not None and abs(results[name][4]) < tol:
-                results[name][5] = ""
-    return [tuple(results[n]) for n, _, _, _, _, _, _ in stage if n in results], comp
+    names = [s_[0] for s_ in sliders]
+    spec = dict((s_[0], s_) for s_ in sliders)
+    k = len(names)
+
+    def to_u(n, v):
+        return _math.log(max(v, 1e-6)) if spec[n][1] == "log" else v
+
+    def to_x(n, u):
+        return _math.exp(u) if spec[n][1] == "log" else u
+
+    start = [to_u(n, get(n)) for n in names]
+    lo = [to_u(n, spec[n][2]) for n in names]
+    hi = [to_u(n, spec[n][3]) for n in names]
+    renders = [1]
+    comp0 = set_and_measure(None)
+    r0 = residuals(ref, comp0, keys)
+    use = [i for i, v in enumerate(r0) if v is not None]
+
+    def vec(r):
+        return [(r[i] if r[i] is not None else 0.0) for i in use]
+
+    def run(u):
+        renders[0] += 1
+        return vec(residuals(ref, set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u))), keys))
+
+    m = len(use)
+
+    def cost(e, u):
+        return sum(x * x for x in e) / max(m, 1) + prior * sum((a - b) ** 2 for a, b in zip(u, start))
+
+    def jacobian(u, e):
+        J = []
+        for j, n in enumerate(names):
+            d = spec[n][4] if u[j] + spec[n][4] <= hi[j] else -spec[n][4]
+            uj = list(u)
+            uj[j] += d
+            ej = run(uj)
+            J.append([(a - b) / d for a, b in zip(ej, e)])
+        return J   # J[slider][residual]
+
+    u, e = list(start), vec(r0)
+    first = list(e)
+    c = cost(e, u)
+    J = None
+    lam = 0.1
+    fresh = False
+    while renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
+        if J is None:
+            J = jacobian(u, e)
+            fresh = True
+        jtj = [[sum(J[a][i] * J[b][i] for i in range(m)) / m for b in range(k)] for a in range(k)]
+        jte = [sum(J[a][i] * e[i] for i in range(m)) / m for a in range(k)]
+        A = [[jtj[a][b] + (lam * jtj[a][a] + prior if a == b else 0.0) for b in range(k)] for a in range(k)]
+        g = [-(jte[a] + prior * (u[a] - start[a])) for a in range(k)]
+        step = _solve(A, g)
+        step = [max(-spec[n][5], min(spec[n][5], s_)) for n, s_ in zip(names, step)]
+        u1 = [max(l_, min(h_, a + b)) for a, b, l_, h_ in zip(u, step, lo, hi)]
+        du = [a - b for a, b in zip(u1, u)]
+        if max(abs(x) for x in du) < 1e-4:
+            break
+        e1 = run(u1)
+        c1 = cost(e1, u1)
+        log("render %d: rms %.3f -> %.3f (%s)" % (renders[0], cost(e, u) ** 0.5, c1 ** 0.5, ", ".join(
+            "%s %.2f" % (n[5:], to_x(n, v)) for n, v in zip(names, u1))))
+        # Broyden: correct the Jacobian along the step just taken.
+        dd = sum(x * x for x in du)
+        pred = [sum(J[j][i] * du[j] for j in range(k)) for i in range(m)]
+        for j in range(k):
+            for i in range(m):
+                J[j][i] += (e1[i] - e[i] - pred[i]) * du[j] / dd
+        if c1 < c:
+            u, e, c = u1, e1, c1
+            lam = max(lam / 3.0, 0.01)
+            fresh = False
+        else:
+            lam *= 4.0
+            if fresh and lam > 10:
+                break
+            if not fresh:
+                J = None   # measure it again where we are
+    final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
+    renders[0] += 1
+    final = vec(residuals(ref, final_comp, keys))
+    rows = [(n, to_x(n, a), to_x(n, b)) for n, a, b in zip(names, start, u)]
+    summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
+               "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
+               "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final}
+    return rows, final_comp, summary
