@@ -680,7 +680,7 @@ def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders
         sl = [s_ for s_ in sliders if s_[0] in sub]
         _, _, sm = solve_joint(ref, sl, sub_keys, get, measure, max_renders=n_r, **dict(kw, prior_end=None))
         used += sm["renders"]
-    rows, comp, sm = solve_joint(ref, sliders, keys, get, measure, max_renders=max(8, max_renders - used), **kw)
+    rows, comp, sm = solve_joint(ref, sliders, keys, get, measure, max_renders=max(8, max_renders - used - 3), **kw)
     r0 = residuals(ref, seen[0], keys)
     use = [keys.index(k) for k in sm["keys"]]
     sm["before"] = [r0[i] if r0[i] is not None else 0.0 for i in use]
