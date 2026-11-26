@@ -361,6 +361,10 @@ def compare(ref, comp, top=8):
         if k in INFO_ONLY:
             rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "info", "fix": ""})
             continue
+        if "contrast" in k and max(rv, cv) < 0.02:
+            # Both all but flat: their ratio is noise.
+            rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "ok", "fix": ""})
+            continue
         if k in ABS_TOL:
             miss = (cv - rv) / ABS_TOL[k]
         else:
@@ -387,3 +391,112 @@ def format_rows(rows, top=8):
             continue
         out.append("%-34s %6.3f vs %6.3f  %s: %s" % (r["key"], r["yours"], r["ref"], r["verdict"], r["fix"]))
     return "\n".join(out) or "all measured zones within tolerance"
+
+
+# ----------------------------------------------------------------------------- match (solve)
+import math as _math
+
+# What each EzDepthHaze Easy slider is matched on: the mean log ratio comp/ref of these
+# measurements, which rises as the slider rises (sign +1) or falls (-1).
+# 'space' says how the slider is searched: 'log' for multipliers, 'lin' for offsets.
+HAZE_STAGE = [
+    # (slider, measurement keys, sign, space, low, high, first step)
+    ("easy_haze", ["far toward sun contrast", "far away contrast", "mid toward sun contrast",
+                   "mid away contrast"], -1, "log", 0.1, 8.0, 0.4),
+    ("easy_exposure", ["far toward sun L/sky", "far away L/sky", "mid toward sun L/sky", "mid away L/sky"],
+     +1, "lin", -4.0, 4.0, 0.5),
+    ("easy_warmth", ["far toward sun R/B", "far away R/B", "mid toward sun R/B", "mid away R/B"],
+     +1, "lin", -1.0, 1.0, 0.25),
+    ("easy_glow", ["glow far", "glow mid"], +1, "log", 0.2, 5.0, 0.3),
+]
+
+
+def _objective(ref, comp, keys):
+    """Mean log(comp / ref) over keys both sides have. 'glow far' / 'glow mid' are derived:
+    how much brighter the land toward the sun is than away from it."""
+    vals = []
+    for k in keys:
+        if k.startswith("glow "):
+            z = k.split()[1]
+            a, b = "%s toward sun L/sky" % z, "%s away L/sky" % z
+            if all(x in ref and x in comp for x in (a, b)):
+                r, c = ref[a] / max(ref[b], 1e-6), comp[a] / max(comp[b], 1e-6)
+            else:
+                continue
+        else:
+            r, c = ref.get(k), comp.get(k)
+            if r is None or c is None:
+                continue
+        # Ratios of near-zero values are noise (a far zone with almost no contrast left).
+        floor = 0.02 if "contrast" in k else 1e-6
+        if r == r and c == c and r > floor and c > 1e-6:
+            vals.append(_math.log(c / r))
+    return mean(vals) if vals else None
+
+
+def solve_stage(ref, stage, get, set_and_measure, tol=0.03, probes=4, passes=2, log=None):
+    """Match sliders one at a time, each by a secant search on its objective.
+
+    get(slider) -> current value; set_and_measure(slider, value) -> comp descriptor after the
+    change. Returns [(slider, before, after, objective before, objective after, note)].
+    Monotone objectives assumed (each slider checked to move its measurement the right way);
+    a slider that hits its limit is left there and reported.
+    """
+    log = log or (lambda s: None)
+    comp = set_and_measure(None, None)
+    results = {}
+    for p in range(passes):
+        for name, keys, sign, space, lo, hi, step in stage:
+            x0 = get(name)
+            f0 = _objective(ref, comp, keys)
+            if name not in results:
+                results[name] = [name, x0, x0, f0, f0, ""]
+            if f0 is None:
+                results[name][5] = "not measured (zone missing)"
+                continue
+            if abs(f0) < tol:
+                continue
+            to_u = (lambda v: _math.log(max(v, 1e-6))) if space == "log" else (lambda v: v)
+            to_x = (lambda u: _math.exp(u)) if space == "log" else (lambda u: u)
+            u_lo, u_hi = to_u(lo), to_u(hi)
+            u0 = to_u(x0)
+            # First probe: a fixed step against the error.
+            u1 = min(max(u0 - sign * step * (1 if f0 > 0 else -1) * min(3.0, abs(f0) / 0.1 + 0.5), u_lo), u_hi)
+            best = (abs(f0), u0, comp, f0)
+            for i in range(probes):
+                if abs(u1 - u0) < 1e-6:
+                    break
+                comp1 = set_and_measure(name, to_x(u1))
+                f1 = _objective(ref, comp1, keys)
+                log("  %s %.3f -> objective %.3f" % (name, to_x(u1), f1 if f1 is not None else float("nan")))
+                if f1 is None:
+                    break
+                if abs(f1) < best[0]:
+                    best = (abs(f1), u1, comp1, f1)
+                if abs(f1) < tol:
+                    break
+                slope = (f1 - f0) / (u1 - u0)
+                if slope * sign <= 0 or abs(slope) < 1e-4:
+                    # Moved the wrong way or not at all: this slider can't fix it here.
+                    results[name][5] = "no effect on its measurement"
+                    break
+                u0, f0 = u1, f1
+                u1 = min(max(u1 - f1 / slope, u_lo), u_hi)
+            # Keep the best value seen.
+            if abs(best[1] - to_u(get(name))) > 1e-9:
+                comp = set_and_measure(name, to_x(best[1]))
+            else:
+                comp = best[2]
+            results[name][2] = to_x(best[1])
+            results[name][4] = best[3]
+            at_limit = abs(best[1] - u_lo) < 1e-6 or abs(best[1] - u_hi) < 1e-6
+            if at_limit and abs(best[3]) >= tol:
+                results[name][5] = "hit the slider's limit"
+    # The final error of every slider's measurement, on the final comp (a later slider can
+    # move an earlier one's measurement a little).
+    for name, keys, _, _, _, _, _ in stage:
+        if name in results and results[name][3] is not None:
+            results[name][4] = _objective(ref, comp, keys)
+            if results[name][4] is not None and abs(results[name][4]) < tol:
+                results[name][5] = ""
+    return [tuple(results[n]) for n, _, _, _, _, _, _ in stage if n in results], comp

@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")
@@ -93,6 +93,18 @@ def knob_lines():
     add('addUserKnob {3 readout_rows l "rows shown" t %s}' % q("How many of the biggest differences to list."))
     add('readout_rows 8')
 
+    add('addUserKnob {26 match_div l Match}')
+    add('addUserKnob {22 match_haze_btn l "match haze" t %s T %s +STARTLINE}'
+        % (q("Moves the EzDepthHaze's Easy sliders (haze, exposure, warmth, glow) one at a time until the far "
+             "and mid land zones match the reference: their contrast, brightness against the sky, warmth, and "
+             "how much brighter they are toward the sun. Each try re-renders the comp, so it takes a few "
+             "seconds a slider; Esc cancels. Run detect regions (and check the handles) first."),
+           q(button("match_haze"))))
+    add('addUserKnob {22 undo_match_btn l "undo match" t %s T %s -STARTLINE}'
+        % (q("Puts back the sliders the last match moved (Ctrl-Z works too)."), q(button("undo_match"))))
+    add('addUserKnob {1 haze_node l "haze node" t %s -STARTLINE}'
+        % q("The EzDepthHaze to drive. Empty: the nearest one above the comp input."))
+    add('addUserKnob {1 match_undo +INVISIBLE}')
     add('addUserKnob {26 regions_div l Regions}')
     add('addUserKnob {4 edit_regions l "handles for" t %s M {Reference Comp}}'
         % q("Which image's handles show in the viewer. Look at the matching Regions view while you drag them."))

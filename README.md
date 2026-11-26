@@ -6,8 +6,8 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
-v0.1.0: measure and compare only. EzMatch changes nothing on your other nodes yet. Later
-versions add match buttons that move the ezTools' Easy sliders.
+v0.2.0: measure and compare, plus **match haze**, which moves an EzDepthHaze's Easy sliders.
+Later versions add matching for EzAtmosScatter (sky and glow) and EzCloudGen (clouds).
 
 ## Install
 
@@ -28,6 +28,32 @@ BlinkScript, and all its code lives on the node.
    the sun is outside the picture (put its handle just outside, on its side).
 4. Press **measure**. The readout lists the biggest differences, for example
    *far toward sun contrast 0.32 vs 0.21: too crisp: raise haze (EzDepthHaze)*.
+
+5. Press **match haze** to let EzMatch move the EzDepthHaze's Easy sliders for you (below).
+
+### Match haze
+
+**match haze** finds the EzDepthHaze above the comp input (or the one named in **haze node**)
+and moves four of its Easy sliders, one at a time, re-rendering the comp after each try:
+
+| slider | matched on (far and mid land, toward and away from the sun) |
+|---|---|
+| haze | contrast |
+| exposure | brightness against the clear sky |
+| warmth | warmth (R/B) |
+| glow | how much brighter the land is toward the sun than away from it |
+
+Each slider is found by a short secant search (at most 4 tries), and the four are gone over
+twice, since haze also moves brightness and glow. It stops a slider when its zones are within
+2%. It takes a few seconds a slider; Esc cancels. Afterwards a message lists each slider's
+before and after value and how far its zones were and are off, and the readout shows what is
+left. **undo match** puts the sliders back (Ctrl-Z works too). Only the Easy sliders move, so
+the Advanced tab shows exactly what changed, and the artist sees which slider did what.
+
+If Easy was never used on that EzDepthHaze, its current knobs become Easy's starting point
+first (nothing about the look changes). A slider that can't close the gap says so ("hit the
+slider's limit", "no effect on its measurement"): that part of the look is probably the
+terrain, the sky or another node, not the haze.
 
 ### Views
 
@@ -74,6 +100,10 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution
   and framing changes, and flags synthetic haze, warmth, colour and softness edits.
 - `tests/test_nuke_glue.py`: runs the node's stored code against a stand-in for Nuke.
+- `tests/test_match_roundtrip.py`: hazes a synthetic landscape with known slider values, then
+  checks the solver finds its way back from the defaults.
+- `tests/test_match_glue.py`: match haze and undo match through the node's code, with stand-ins
+  for Nuke and EzDepthHaze.
 
 Test images must be synthetic or your own renders; do not commit references or plates.
 
