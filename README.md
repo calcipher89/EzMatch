@@ -74,6 +74,12 @@ and halo to match the clear sky: its on-screen brightness (**sky brightness**, t
 absolute number in the readout), how it brightens and warms toward the sun and the horizon,
 its green/magenta, and the glow rings at 25% and 44% of the width from the sun.
 
+When the reference's sky near the sun is blown white and yellow by the camera rather than
+orange from the air, match sky can't close that (it says so and puts the sliders back): the
+white comes from match sun glow's bloom. On the Rocky sunset test, match sun glow took the miss
+in the sun and glow from 48% to 6% and the sun core from 2.7% to 8.2% of the width (8.5% in the
+reference).
+
 **match sun glow** drives the EzSunGlow (put it last on the comp), or the one named in **sun
 glow node**. It moves sun core, core size, bloom and bloom size to match the blown-out core of
 the sun (its radius), the glow rings and the sky beside the sun.

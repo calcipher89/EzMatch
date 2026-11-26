@@ -248,6 +248,9 @@ def describe(img, reg, sky, sun):
     change it little. Keys are stable names used by the readout."""
     st = {k: _stats(img, v, k.startswith("sky")) for k, v in reg.items() if v}
     anchor = st.get("sky_low_away", {}).get("L", float("nan"))
+    if not anchor > 1e-6:
+        # A black (or missing) clear sky: no ratios can be taken against it.
+        anchor = float("nan")
     det = detail_map(img)
     d = {}
 

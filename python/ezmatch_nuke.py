@@ -30,12 +30,8 @@ def read_proxy(n, which):
     fmt = node.format()
     w, h = fmt.width(), fmt.height()
     px = []
-    # Revalidate first: in terminal Nuke, after an upstream knob or a new Read changed, sample()
-    # otherwise reads the stale tree ("request() not called") and returns black.
-    try:
-        node.forceValidate()
-    except Exception:
-        pass
+    if not getattr(nuke, "GUI", True):
+        _render_once(node)
     smp = node.sample
     for row in range(h):
         y = h - row - 0.5
@@ -43,6 +39,26 @@ def read_proxy(n, which):
             xx = x + 0.5
             px.append((smp("red", xx, y), smp("green", xx, y), smp("blue", xx, y)))
     return Image(w, h, px)
+
+
+def _render_once(node):
+    """Terminal Nuke only: after a knob upstream changes, some nodes (Blur, Multiply) answer
+    sample() from a stale tree ("request() not called") with black. Rendering the proxy once
+    through a throwaway Write refreshes it. The GUI doesn't need this."""
+    import os
+    import tempfile
+    path = os.path.join(tempfile.gettempdir(), "ezmatch_refresh.exr").replace("\\", "/")
+    w = None
+    try:
+        w = nuke.nodes.Write(file=path, file_type="exr", channels="rgb")
+        w.setInput(0, node)
+        f = int(nuke.frame())
+        nuke.execute(w, f, f)
+    except Exception:
+        pass
+    finally:
+        if w is not None:
+            nuke.delete(w)
 
 
 def _full_size(n):
