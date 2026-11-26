@@ -1,0 +1,262 @@
+version 15.1 v3
+Group {
+ name EzSunGlow1
+ tile_color 0xc89a3aff
+ note_font_size 14
+ addUserKnob {20 ezsunglow l EzSunGlow}
+ addUserKnob {26 intro l "" +STARTLINE T "Put this last, on the linear comp. Raise <b>sun core</b> and <b>bloom</b> to grow the glare round the sun; <b>shoulder</b> rolls the brightest values into white. All at 0 changes nothing."}
+ addUserKnob {4 view t "Result: the comp with the glow. Glow only: just the light this node adds." M {"Result" "Glow only"}}
+ addUserKnob {26 easy_div l Easy}
+ addUserKnob {7 core l "sun core" t "Tight glow straight round the sun, as a lens spreads it. Grows the white core." R 0 2}
+ core 0
+ addUserKnob {7 core_size l "core size (% width)" t "How far the core glow reaches, in percent of the image width." R 0.1 5}
+ core_size 1.5
+ addUserKnob {7 bloom l "bloom" t "Wide, soft glare round the sun, over the sky and land." R 0 2}
+ bloom 0
+ addUserKnob {7 bloom_size l "bloom size (% width)" t "How far the bloom reaches, in percent of the image width." R 1 40}
+ bloom_size 8
+ addUserKnob {7 shoulder l "shoulder" t "Rolls the brightest values smoothly into white instead of clipping them, keeping their colour. 0 leaves the values as they are." R 0 1}
+ shoulder 0
+ addUserKnob {20 advanced l Advanced n 1}
+ addUserKnob {7 threshold t "Light brighter than this (linear) glows in full. 1 is white: the sun and what clips round it." R 0 4}
+ threshold 1
+ addUserKnob {7 softness t "How gently light below the threshold joins the glow: 0 is a hard cut at the threshold, 0.5 starts at half of it. Soft keeps the glow from showing a hard-edged disc." R 0 0.99}
+ softness 0.5
+ addUserKnob {18 tint t "Colour of the glow. A lens's glare usually takes the sun's colour, so 1 is right most of the time."}
+ tint 1
+ addUserKnob {7 white_point l "white point" t "Where the shoulder ends: the value it rolls the highlights into." R 0.5 4}
+ white_point 1
+ addUserKnob {20 endGroup n -1}
+ addUserKnob {20 about l About}
+ addUserKnob {26 version l version T "EzSunGlow 0.1.0"}
+}
+ BackdropNode {
+  inputs 0
+  name Backdrop_Input
+  tile_color 0x4a5a6aff
+  label "Input"
+  note_font_size 32
+  xpos -40
+  ypos -60
+  bdwidth 160
+  bdheight 118
+  z_order 2
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Glow_light_above_the_threshold_blurred_and_added_back
+  tile_color 0x5a5a3aff
+  label "Glow (light above the threshold, blurred and added back)"
+  note_font_size 32
+  xpos -40
+  ypos 117
+  bdwidth 520
+  bdheight 349
+  z_order 0
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Shoulder
+  tile_color 0x3a5a4aff
+  label "Shoulder"
+  note_font_size 32
+  xpos -40
+  ypos 516
+  bdwidth 160
+  bdheight 118
+  z_order 3
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Output
+  tile_color 0x6a4a4aff
+  label "Output"
+  note_font_size 32
+  xpos -40
+  ypos 693
+  bdwidth 340
+  bdheight 319
+  z_order 1
+ }
+ Input {
+  inputs 0
+  name src
+  xpos 0
+  ypos 0
+ }
+set N1a700000 [stack 0]
+push $N1a700000
+ Dot {
+  name LayoutDot2
+  xpos 86
+  ypos 3
+ }
+set N1a700001 [stack 0]
+push $N1a700001
+ Dot {
+  name LayoutDot3
+  xpos 86
+  ypos 177
+ }
+set N1a700002 [stack 0]
+push $N1a700002
+ Dot {
+  name LayoutDot4
+  xpos 214
+  ypos 177
+ }
+set N1a700003 [stack 0]
+push $N1a700003
+ Expression {
+  temp_name0 L
+  temp_expr0 "(0.2126*r+0.7152*g+0.0722*b)"
+  temp_name1 lo
+  temp_expr1 "parent.threshold*(1 - clamp(parent.softness, 0, 0.99))"
+  temp_name2 u
+  temp_expr2 "clamp((L - lo)/max(parent.threshold - lo, 1e-6), 0, 1)"
+  channel3 none
+  expr0 "r*u*u*(3 - 2*u)"
+  expr1 "g*u*u*(3 - 2*u)"
+  expr2 "b*u*u*(3 - 2*u)"
+  name Bright
+  xpos 180
+  ypos 228
+ }
+set N1a700004 [stack 0]
+push $N1a700004
+ Blur {
+  channels rgb
+  size {{"max(parent.core_size*input.width/100, 0)"}}
+  disable {{parent.core==0}}
+  name CoreBlur
+  xpos 180
+  ypos 288
+ }
+set N1a700005 [stack 0]
+push $N1a700004
+ Blur {
+  channels rgb
+  size {{"max(parent.bloom_size*input.width/100, 0)"}}
+  disable {{parent.bloom==0}}
+  name BloomBlur
+  xpos 360
+  ypos 288
+ }
+set N1a700006 [stack 0]
+push $N1a700005
+push $N1a700000
+ MergeExpression {
+  inputs 2
+  channel3 none
+  expr0 "Br + parent.core*parent.tint.r*Ar"
+  expr1 "Bg + parent.core*parent.tint.g*Ag"
+  expr2 "Bb + parent.core*parent.tint.b*Ab"
+  name AddCore
+  xpos 0
+  ypos 348
+ }
+set N1a700007 [stack 0]
+push $N1a700006
+ Dot {
+  name LayoutDot1
+  xpos 394
+  ypos 411
+ }
+set N1a700008 [stack 0]
+push $N1a700008
+push $N1a700007
+ MergeExpression {
+  inputs 2
+  channel3 none
+  expr0 "Br + parent.bloom*parent.tint.r*Ar"
+  expr1 "Bg + parent.bloom*parent.tint.g*Ag"
+  expr2 "Bb + parent.bloom*parent.tint.b*Ab"
+  name AddBloom
+  xpos 0
+  ypos 408
+ }
+set N1a700009 [stack 0]
+push $N1a700009
+ Expression {
+  temp_name0 m
+  temp_expr0 "max(r, max(g, b))"
+  temp_name1 k
+  temp_expr1 "parent.white_point*(1 - parent.shoulder)"
+  temp_name2 f
+  temp_expr2 "m <= k ? m : m >= 2*parent.white_point - k ? parent.white_point : m - (m - k)*(m - k)/max(4*(parent.white_point - k), 1e-6)"
+  channel3 none
+  expr0 "parent.shoulder <= 0 ? r : r*f/max(m, 1e-9)"
+  expr1 "parent.shoulder <= 0 ? g : g*f/max(m, 1e-9)"
+  expr2 "parent.shoulder <= 0 ? b : b*f/max(m, 1e-9)"
+  name Shoulder
+  xpos 0
+  ypos 576
+ }
+set N1a70000a [stack 0]
+push $N1a70000a
+ Dot {
+  name LayoutDot7
+  xpos 110
+  ypos 579
+ }
+set N1a70000b [stack 0]
+push $N1a70000b
+ Dot {
+  name LayoutDot8
+  xpos 110
+  ypos 783
+ }
+set N1a70000c [stack 0]
+push $N1a70000c
+ Dot {
+  name LayoutDot9
+  xpos 232
+  ypos 783
+ }
+set N1a70000d [stack 0]
+push $N1a700002
+ Dot {
+  name LayoutDot5
+  xpos 86
+  ypos 753
+ }
+set N1a70000e [stack 0]
+push $N1a70000e
+ Dot {
+  name LayoutDot6
+  xpos 214
+  ypos 753
+ }
+set N1a70000f [stack 0]
+push $N1a70000f
+push $N1a70000d
+ MergeExpression {
+  inputs 2
+  channel3 none
+  expr0 "Br - Ar"
+  expr1 "Bg - Ag"
+  expr2 "Bb - Ab"
+  name GlowOnly
+  xpos 180
+  ypos 834
+ }
+set N1a700010 [stack 0]
+push $N1a700010
+push $N1a70000a
+ Switch {
+  inputs 2
+  which {{parent.view}}
+  name ViewOutput
+  xpos 0
+  ypos 894
+  label "view"
+ }
+set N1a700011 [stack 0]
+push $N1a700011
+ Output {
+  name Output1
+  xpos 0
+  ypos 954
+ }
+set N1a700012 [stack 0]
+end_group

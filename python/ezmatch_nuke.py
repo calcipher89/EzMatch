@@ -30,6 +30,8 @@ def read_proxy(n, which):
     fmt = node.format()
     w, h = fmt.width(), fmt.height()
     px = []
+    if not getattr(nuke, "GUI", True):
+        _render_once(node)
     smp = node.sample
     for row in range(h):
         y = h - row - 0.5
@@ -37,6 +39,26 @@ def read_proxy(n, which):
             xx = x + 0.5
             px.append((smp("red", xx, y), smp("green", xx, y), smp("blue", xx, y)))
     return Image(w, h, px)
+
+
+def _render_once(node):
+    """Terminal Nuke only: after a knob upstream changes, some nodes (Blur, Multiply) answer
+    sample() from a stale tree ("request() not called") with black. Rendering the proxy once
+    through a throwaway Write refreshes it. The GUI doesn't need this."""
+    import os
+    import tempfile
+    path = os.path.join(tempfile.gettempdir(), "ezmatch_refresh.exr").replace("\\", "/")
+    w = None
+    try:
+        w = nuke.nodes.Write(file=path, file_type="exr", channels="rgb")
+        w.setInput(0, node)
+        f = int(nuke.frame())
+        nuke.execute(w, f, f)
+    except Exception:
+        pass
+    finally:
+        if w is not None:
+            nuke.delete(w)
 
 
 def _full_size(n):
@@ -199,62 +221,113 @@ def _upstream(start, test):
     return None
 
 
-def find_haze(n):
-    """The EzDepthHaze to drive: the one named in 'haze node', else the nearest above comp."""
-    name = n["haze_node"].value().strip()
-    if name:
-        h = nuke.toNode(name)
-        if h is None or not h.knob("easy_haze"):
-            raise ValueError("'haze node' is set to %r, which isn't an EzDepthHaze in this script." % name)
-        return h
-    h = _upstream(n.input(0), lambda x: x.knob("easy_haze") is not None and x.knob("tool_code") is not None)
+# What each match button drives: the tool's name, how to find it, its sliders and the zones.
+# 'names' is the knob on EzMatch that can name the node(s); several names (comma or space)
+# drive several nodes with the same values, the first one leading.
+TOOLS = {
+    "haze": {"tool": "EzDepthHaze", "names": "haze_node", "marker": ("easy_haze", "easy_fog"),
+             "sliders": lambda: HAZE_SLIDERS, "keys": lambda: HAZE_RESIDUALS, "zones": "haze zones",
+             "words": {"easy_haze": "haze", "easy_exposure": "exposure", "easy_warmth": "warmth", "easy_glow": "glow"}},
+    "sky": {"tool": "EzAtmosScatter", "names": "atmos_node", "marker": ("easy_halo", "aureole"),
+            "sliders": lambda: SKY_SLIDERS, "keys": lambda: SKY_RESIDUALS, "zones": "sky zones",
+            "words": {"easy_exposure": "exposure", "easy_sky": "sky", "easy_haze": "haze", "easy_warmth": "warmth",
+                      "easy_glow": "glow size", "easy_halo": "halo"}},
+    "glow": {"tool": "EzSunGlow", "names": "sunglow_node", "marker": ("bloom_size", "core_size"),
+             "sliders": lambda: GLOW_SLIDERS, "keys": lambda: GLOW_RESIDUALS, "zones": "sun and glow",
+             "words": {"core": "sun core", "core_size": "core size", "bloom": "bloom", "bloom_size": "bloom size"}},
+}
+
+
+def _is(kind):
+    marks = TOOLS[kind]["marker"]
+    return lambda x: all(x.knob(k) is not None for k in marks)
+
+
+def find_tool(n, kind):
+    """The node(s) a match drives: those named on EzMatch, else the nearest above comp."""
+    t = TOOLS[kind]
+    names = [v for v in n[t["names"]].value().replace(",", " ").split() if v] if n.knob(t["names"]) else []
+    if names:
+        out = []
+        for name in names:
+            h = nuke.toNode(name)
+            if h is None or not _is(kind)(h):
+                raise ValueError("'%s' names %r, which isn't an %s in this script." % (t["names"].replace("_", " "), name, t["tool"]))
+            out.append(h)
+        return out
+    h = _upstream(n.input(0), _is(kind))
     if h is None:
-        raise ValueError("No EzDepthHaze found above the comp input. Plug the comp through one, "
-                         "or type its name in 'haze node'.")
-    return h
+        raise ValueError("No %s found above the comp input. Plug the comp through one, or type its name in '%s'."
+                         % (t["tool"], t["names"].replace("_", " ")))
+    return [h]
 
 
-def _haze_api(h):
+def find_haze(n):
+    return find_tool(n, "haze")[0]
+
+
+def _api(h):
+    """The tool's own stored code (EzDepthHaze, EzAtmosScatter), or None (EzSunGlow: its Easy
+    knobs are the look itself)."""
+    if h.knob("tool_code") is None:
+        return None
     import base64
     d = {}
     exec(base64.b64decode(h["tool_code"].value()).decode(), d)
     return d
 
 
-def match_haze():
-    """Moves the EzDepthHaze's haze, exposure, warmth and glow sliders together until the far
-    and mid land zones match the reference: their contrast, brightness against the sky, warmth,
-    and how much brighter and warmer they are toward the sun. Each try re-renders the comp
-    (up to 30 tries, typically 15-25 s); Esc cancels."""
+_haze_api = _api
+
+
+class _Quiet(object):
+    """While EzMatch sets sliders, the tools' own knobChanged leaves them alone."""
+
+    def __enter__(self):
+        self.was = (getattr(nuke, "_ezhaze_busy", False), getattr(nuke, "_ezatmos_busy", False))
+        nuke._ezhaze_busy = nuke._ezatmos_busy = True
+
+    def __exit__(self, *a):
+        nuke._ezhaze_busy, nuke._ezatmos_busy = self.was
+
+
+def _set(nodes, apis, values):
+    with _Quiet():
+        for h in nodes:
+            for k, v in values.items():
+                h[k].setValue(v)
+    for h, api in zip(nodes, apis):
+        if api is not None:
+            api["apply_easy"](h)
+
+
+def _match(kind):
+    """Moves one tool's Easy sliders together until its zones match the reference. Each try
+    re-renders the comp (up to 30 tries); Esc cancels. 'undo match' puts them back."""
+    t = TOOLS[kind]
+    title = "EzMatch: match " + {"haze": "haze", "sky": "sky", "glow": "sun glow"}[kind]
     n = _group()
     try:
-        h = find_haze(n)
+        nodes = find_tool(n, kind)
     except ValueError as e:
-        nuke.message("EzMatch: match haze\n\n" + str(e))
+        nuke.message(title + "\n\n" + str(e))
         return
-    api = _haze_api(h)
-    names = [s_[0] for s_ in HAZE_SLIDERS]
-    if not h["easy_base"].value():
-        # Easy hasn't been used on this node: today's knobs become its starting point.
-        api["rebase"](h)
-    snapshot = dict((k, h[k].value()) for k in names)
-    n["match_undo"].setValue(json.dumps({"node": h.fullName(), "sliders": snapshot}))
+    apis = [_api(h) for h in nodes]
+    sliders = t["sliders"]()
+    names = [s_[0] for s_ in sliders]
+    for h, api in zip(nodes, apis):
+        if api is not None and h.knob("easy_base") is not None and not h["easy_base"].value():
+            # Easy hasn't been used on this node: today's knobs become its starting point.
+            api["rebase"](h)
+    lead = nodes[0]
+    snapshot = dict((k, lead[k].value()) for k in names)
+    n["match_undo"].setValue(json.dumps({"nodes": [h.fullName() for h in nodes], "sliders": snapshot}))
     t0 = time.time()
-    task = nuke.ProgressTask("EzMatch: match haze") if nuke.GUI else None
+    task = nuke.ProgressTask(title) if nuke.GUI else None
     count = [0]
 
     class Cancelled(Exception):
         pass
-
-    def set_sliders(values):
-        was = getattr(nuke, "_ezhaze_busy", False)
-        nuke._ezhaze_busy = True
-        try:
-            for k, v in values.items():
-                h[k].setValue(v)
-        finally:
-            nuke._ezhaze_busy = was
-        api["apply_easy"](h)
 
     with n:
         img = read_proxy(n, REF)
@@ -268,46 +341,58 @@ def match_haze():
                 task.setMessage("try %d" % (count[0] + 1))
                 task.setProgress(min(95, int(3.2 * count[0])))
             if values:
-                set_sliders(values)
+                _set(nodes, apis, values)
             count[0] += 1
             cimg = read_proxy(n, COMP)
             csky, csun = handles(n, COMP, cimg)
             return analyse(cimg, bands(n), sky=csky, sun=csun)["desc"]
 
         undo = nuke.Undo()
-        undo.begin("EzMatch match haze")
+        undo.begin(title)
         try:
-            rows, _, sm = solve_joint(ref, HAZE_SLIDERS, HAZE_RESIDUALS, lambda k: h[k].value(),
+            rows, _, sm = solve_joint(ref, sliders, t["keys"](), lambda k: lead[k].value(),
                                       set_and_measure, log=lambda s_: print("EzMatch " + s_))
         except Cancelled:
             rows = None
-            set_sliders(snapshot)
+            _set(nodes, apis, snapshot)
         finally:
             undo.end()
             if task is not None:
                 del task
     if rows is None:
-        n["status"].setValue("match haze cancelled: sliders put back")
+        n["status"].setValue("%s cancelled: sliders put back" % title[9:])
         return
-    words = {"easy_haze": "haze", "easy_exposure": "exposure", "easy_warmth": "warmth", "easy_glow": "glow"}
-    lines = ["%-9s %6.2f -> %6.2f" % (words.get(k, k), a, b) for k, a, b in rows]
+    lines = ["%-11s %6.2f -> %6.2f" % (t["words"].get(k, k), a, b) for k, a, b in rows]
     before, after = sm["rms before"], sm["rms after"]
     if after > 0.9 * before:
         # Not worth it: put the look back as it was.
-        set_sliders(snapshot)
-        verdict = ("These sliders can't bring the haze zones closer (typical miss %.0f%%). The difference "
-                   "is probably the terrain, the sky or another node: see the readout." % (100 * before))
+        _set(nodes, apis, snapshot)
+        verdict = ("These sliders can't bring the %s closer (typical miss %.0f%%). The difference is probably "
+                   "another node or the scene: see the readout." % (t["zones"], 100 * before))
     else:
         worst = sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1]))[:3]
-        verdict = ("Typical miss in the haze zones: %.0f%% -> %.0f%%." % (100 * before, 100 * after))
+        verdict = "Typical miss in the %s: %.0f%% -> %.0f%%." % (t["zones"], 100 * before, 100 * after)
         if after > 0.05:
             verdict += ("\nStill off: " + ", ".join("%s %+.0f%%" % (k, 100 * (math.exp(v) - 1)) for k, v in worst) +
-                        ".\nThe rest is probably outside these sliders (terrain, sky, other nodes).")
-    msg = ("%s: %d renders in %.0f s\n\n" % (h.name(), count[0], time.time() - t0) + "\n".join(lines) +
+                        ".\nThe rest is probably outside these sliders.")
+    who = lead.name() + (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else "")
+    msg = ("%s: %d renders in %.0f s\n\n" % (who, count[0], time.time() - t0) + "\n".join(lines) +
            "\n\n" + verdict + "\n\n'undo match' puts the sliders back.")
     measure()
-    n["status"].setValue("match haze on %s: miss %.0f%% -> %.0f%%" % (h.name(), 100 * before, 100 * min(after, before)))
-    nuke.message("EzMatch: match haze\n\n" + msg)
+    n["status"].setValue("%s on %s: miss %.0f%% -> %.0f%%" % (title[9:], lead.name(), 100 * before, 100 * min(after, before)))
+    nuke.message(title + "\n\n" + msg)
+
+
+def match_haze():
+    _match("haze")
+
+
+def match_sky():
+    _match("sky")
+
+
+def match_glow():
+    _match("glow")
 
 
 def undo_match():
@@ -317,18 +402,12 @@ def undo_match():
         snap = json.loads(n["match_undo"].value() or "{}")
     except ValueError:
         snap = {}
-    h = nuke.toNode(snap.get("node", "")) if snap else None
-    if h is None:
+    names = snap.get("nodes") or ([snap["node"]] if snap.get("node") else [])
+    nodes = [h for h in (nuke.toNode(x) for x in names) if h is not None]
+    if not nodes:
         nuke.message("EzMatch: nothing to undo.")
         return
-    was = getattr(nuke, "_ezhaze_busy", False)
-    nuke._ezhaze_busy = True
-    try:
-        for k, v in snap["sliders"].items():
-            h[k].setValue(v)
-    finally:
-        nuke._ezhaze_busy = was
-    _haze_api(h)["apply_easy"](h)
+    _set(nodes, [_api(h) for h in nodes], snap["sliders"])
     n["match_undo"].setValue("")
     measure()
-    n["status"].setValue("sliders on %s put back" % h.name())
+    n["status"].setValue("sliders on %s put back" % nodes[0].name())

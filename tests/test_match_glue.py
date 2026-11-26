@@ -51,7 +51,7 @@ class Haze(object):
     def __init__(self, group):
         self.group = group
         self.knobs = dict((k, Knob(v)) for k, v in (("easy_haze", 1.0), ("easy_exposure", 0.0),
-                                                     ("easy_warmth", 0.0), ("easy_glow", 1.0)))
+                                                     ("easy_warmth", 0.0), ("easy_glow", 1.0), ("easy_fog", 1.0)))
         self.knobs["easy_base"] = Knob("")
         self.knobs["tool_code"] = Knob(TOOL_CODE)
 
@@ -92,6 +92,9 @@ class Group(object):
 
     def __getitem__(self, k):
         return self.knobs[k]
+
+    def knob(self, k):
+        return self.knobs.get(k)
 
     def node(self, name):
         return self.nodes[name]

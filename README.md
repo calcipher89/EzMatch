@@ -6,8 +6,10 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
-v0.2.0: measure and compare, plus **match haze**, which moves an EzDepthHaze's Easy sliders.
-Later versions add matching for EzAtmosScatter (sky and glow) and EzCloudGen (clouds).
+v0.3.0: measure and compare, and three match buttons: **match sky** (EzAtmosScatter 1.2's Easy
+sliders), **match haze** (EzDepthHaze's) and **match sun glow** (EzSunGlow's). New in this repo:
+**EzSunGlow 0.1**, the camera's glare round a bright sun (core glow, bloom, shoulder). A later
+version adds EzCloudGen (clouds).
 
 ## Install
 
@@ -59,6 +61,38 @@ sliders move, so the Advanced tab shows exactly what changed.
 If Easy was never used on that EzDepthHaze, its current knobs become Easy's starting point
 first (nothing about the look changes).
 
+### Match sky and match sun glow
+
+Press them in this order: **match sky**, **match haze**, **match sun glow**. Each works like
+match haze (sliders solved together, at most 30 renders, put back if it can't improve the miss
+by 10%, **undo match** undoes the last one).
+
+**match sky** drives the EzAtmosScatter (1.2 or later) above the comp, or the ones named in
+**atmos node**. Several names, separated by spaces or commas, all get the same values, for a
+scene with separate sky and haze atmos nodes. It moves exposure, sky, haze, warmth, glow size
+and halo to match the clear sky: its on-screen brightness (**sky brightness**, the one
+absolute number in the readout), how it brightens and warms toward the sun and the horizon,
+its green/magenta, and the glow rings at 25% and 44% of the width from the sun.
+
+When the reference's sky near the sun is blown white and yellow by the camera rather than
+orange from the air, match sky can't close that (it says so and puts the sliders back): the
+white comes from match sun glow's bloom. On the Rocky sunset test, match sun glow took the miss
+in the sun and glow from 48% to 6% and the sun core from 2.7% to 8.2% of the width (8.5% in the
+reference).
+
+**match sun glow** drives the EzSunGlow (put it last on the comp), or the one named in **sun
+glow node**. It moves sun core, core size, bloom and bloom size to match the blown-out core of
+the sun (its radius), the glow rings and the sky beside the sun.
+
+### EzSunGlow
+
+`groups/EzSunGlow_group.nk` / `gizmos/EzSunGlow.gizmo`: Nuke nodes only. Put it last on the
+linear comp. Light above **threshold** (with a soft knee, **softness**) is blurred twice, a
+tight **sun core** and a wide **bloom** (sizes in % of the width), and added back in its own
+colour (**tint**). **shoulder** rolls the brightest values into **white point** while keeping
+their colour, and still clips the very brightest to white. Everything at 0 passes the image
+through exactly. The **Glow only** view shows just what it adds.
+
 ### Views
 
 | view | shows |
@@ -99,6 +133,7 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `python/ezmatch_lib.py`: the measurements, pure Python (no numpy), stored on the node.
 - `python/ezmatch_nuke.py`: the buttons, stored on the node.
 - `python/build_group.py`: writes the Group and gizmo (plain Python, no Nuke needed).
+- `python/build_sunglow.py`: writes the EzSunGlow Group and gizmo (no Nuke needed).
 - `python/ezmatch_offline.py`, `python/ezmatch_overlay.py`: the same measurements on image
   files, and a Regions overlay, for testing outside Nuke.
 - `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution
@@ -109,11 +144,14 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
   can't reach leaves them sensible.
 - `tests/test_match_glue.py`: match haze and undo match through the node's code, with stand-ins
   for Nuke and EzDepthHaze.
+- `tests/test_match_sun_sky.py`: round trips for match sky (a synthetic sky that answers
+  EzAtmosScatter's sliders) and match sun glow (a Python copy of EzSunGlow's graph).
 
 Test images must be synthetic or your own renders; do not commit references or plates.
 
 ## Rebuilding
 
     python3 python/build_group.py
+    python3 python/build_sunglow.py
 
 Bump `VERSION` in `python/build_group.py` and the Status line above for each release.
