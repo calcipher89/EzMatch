@@ -544,6 +544,8 @@ def run_case(case):
     for kind in ("sky", "haze", "clouds", "glow"):
         print("  start %-6s typical miss %.1f%%" % (kind, 100 * kind_stats(ns, m, kind)[0]))
     start_miss = kind_misses(ns, m)
+    if case in ("A", "B"):
+        dump_neutral(case, m, ns, tl)
     # In order (one by one).
     for kind in ("sky", "haze", "clouds", "glow"):
         if kind in tl:
@@ -591,7 +593,51 @@ def run_case(case):
     check("case %s: a re-run raises no kind's miss by over 1 point" % case, not raised,
           ", ".join("%s +%.1f" % kr for kr in raised) or "; ".join("%s %.1f%% -> %.1f%%" % (k, 100 * misses1[k], 100 * after_again[k]) for k in after_again))
     write(final, "case%s_match_all" % case)
+    if case in ("A", "B") and "HIDDEN_KEYS" in ns:
+        # Planner r12 item 3: the same match all with the hidden-sky keys off (decides HIDDEN_KEYS).
+        ns["HIDDEN_KEYS"] = False
+        try:
+            set_neutral(ns, tl)
+            m["match_undo"].setValue("")
+            del store[:]
+            t = time.time()
+            text = ns["match_all"]()
+            took = time.time() - t
+            print("  match all HIDDEN_KEYS off: %.1f s" % took)
+            print("  match all HIDDEN_KEYS off message: %s" % str(text or "").replace("\n", " | "))
+            print_log(store, "hidden off")
+            report_found(tl, ns, "hidden off")
+            criteria(case, "match all HIDDEN_KEYS off", ns, m, tl, list(store), took, start_miss=start_miss)
+            write(final, "case%s_match_all_hidden_off" % case)
+        finally:
+            ns["HIDDEN_KEYS"] = True
     return final, m, ns, tl
+
+
+def dump_neutral(case, m, ns, tl):
+    """Planner r12 item 3: the neutral comp (clouds on) as a 240-wide proxy JSON, and why each
+    sky key isn't compared there (its zone's clear share, the comp's and the reference's values)."""
+    set_neutral(ns, tl)
+    with m:
+        img = ns["read_proxy"](m, "comp")
+        sky, sun = ns["handles"](m, "comp", img)
+        comp = ns["analyse"](img, ns["bands"](m), sky=sky, sun=sun, detail=False)["desc"]
+    ref = ns["_ref_desc"](m)
+    out = os.path.join(OUT, "proxy_%s_comp_neutral.json" % case).replace("\\", "/")
+    with open(out, "w") as f:
+        json.dump({"w": img.w, "h": img.h, "sky_rows": list(sky["rows"]), "sun": dict((k, v) for k, v in sun.items()),
+                   "px": [[int(round(10000 * v)) for v in img.at(x, y)] for y in range(img.h) for x in range(img.w)]}, f)
+    print("  NEUTRAL %s proxy -> %s" % (case, out))
+    keys = list(ns["SKY_RESIDUALS"])
+    rr = ns["residuals"](ref, ref, keys)
+    rc = ns["residuals"](ref, comp, keys)
+    for k_, a_, b_ in zip(keys, rr, rc):
+        zone = k_.rsplit(" ", 1)[0]
+        share = comp.get(zone + " clear share")
+        rshare = ref.get(zone + " clear share")
+        print("  NEUTRAL %s %-34s ref %s comp %s  clear share comp %s ref %s" % (
+            case, k_, "shown" if a_ is not None else "hidden", "%+.3f" % b_ if b_ is not None else "hidden",
+            "%.2f" % share if isinstance(share, float) else share, "%.2f" % rshare if isinstance(rshare, float) else rshare))
 
 
 def case_look():

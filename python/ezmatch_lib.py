@@ -981,6 +981,10 @@ def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders
     c0 = measure(None)
     r0 = residuals(ref, c0, keys)
     e0 = [x for x in r0 if x is not None]
+    if kw.get("want"):
+        # Keys the reference shows and the comp hides count too (at HIDDEN_KEY).
+        rr = residuals(ref, ref, keys)
+        e0 = [(x if x is not None else HIDDEN_KEY) for x, w in zip(r0, rr) if w is not None]
     rms0 = (sum(x * x for x in e0) / max(len(e0), 1)) ** 0.5
     why = None
     if len(e0) < max(1, min_keys):
@@ -999,13 +1003,15 @@ def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders
     if first:
         r0 = residuals(ref, seen[0], keys)
         use = [keys.index(k) for k in sm["keys"]]
-        sm["before"] = [r0[i] if r0[i] is not None else 0.0 for i in use]
+        sm["before"] = [r0[i] if r0[i] is not None else (HIDDEN_KEY if kw.get("want") else 0.0) for i in use]
         sm["rms before"] = (sum(x * x for x in sm["before"]) / max(len(use), 1)) ** 0.5
     sm["renders"] = made[0]
     return [(n, orig[n], b) for n, a, b in rows], comp, sm
 
 
 LOST_KEY = 0.10      # added to the miss of a key a try loses
+HIDDEN_KEY = 0.40    # want=True: the miss of a key the reference shows and the comp hides (above
+                     # the 0.33-0.53 step misses of acceptance 1, so showing a key always pays)
 GUARD_LOSS = 1       # a try may hide at most this many of the guard keys
 FREEZE_MOVE = 0.01   # a slider whose probe moves no key by this much (log ratio) is left alone
 CLAMPED_GAIN = 0.02  # a step cut to its largest size is kept only if the rms falls this much
@@ -1018,7 +1024,7 @@ def _frozen(J, names, spec):
 
 
 def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.03, stall=4, log=None,
-                prior_end=None, stop=None, jac=None, hold=(), guard_keys=None):
+                prior_end=None, stop=None, jac=None, hold=(), guard_keys=None, afford=None, want=False):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
 
     Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
@@ -1035,6 +1041,10 @@ the Jacobian again. hold: sliders whose pull stays at 'prior' while the others' 
 halo when an EzSunGlow does the glow). guard_keys: keys (SKY_RESIDUALS) a try mustn't hide: one
 that compares over GUARD_LOSS fewer of them than where the search stands is a failed step, and a
 final measure that does puts the sliders back ("it would hide sky the reference shows").
+stop() is also read before each Jacobian probe (a step ends inside its budget: the probes are
+dropped and the search ends where it stands), and afford(n) (can n more tries fit?) before the
+first probe. want: keys the reference shows and the comp hides are solved on too, at HIDDEN_KEY
+until a try shows them (a deck hiding the sky: nothing else rewards showing it).
 Returns (rows, comp, summary)."""
     log = log or (lambda s: None)
     stop = stop or (lambda: False)
@@ -1055,7 +1065,12 @@ Returns (rows, comp, summary)."""
     renders = [1]
     comp0 = set_and_measure(None)
     r0 = residuals(ref, comp0, keys)
-    use = [i for i, v in enumerate(r0) if v is not None]
+    if want:
+        r_ref = residuals(ref, ref, keys)
+        use = [i for i, v in enumerate(r_ref) if v is not None]
+    else:
+        use = [i for i, v in enumerate(r0) if v is not None]
+    hidden = set(i for i in use if r0[i] is None)   # want: keys the comp hides at the start
     lost_at = {}   # key -> the try that lost it (cloud hid its zone, a clipped zone...)
     here = [None]  # the residuals where the search stands, for keys a try loses
 
@@ -1066,6 +1081,8 @@ Returns (rows, comp, summary)."""
         for j, i in enumerate(use):
             if r[i] is not None:
                 out.append(r[i])
+            elif i in hidden:
+                out.append(HIDDEN_KEY)
             else:
                 last = here[0][j] if here[0] is not None else 0.0
                 out.append(last + (LOST_KEY if last >= 0 else -LOST_KEY))
@@ -1099,6 +1116,8 @@ Returns (rows, comp, summary)."""
     def jacobian(u, e):
         J = []
         for j, n in enumerate(names):
+            if stop():
+                return None   # out of time mid-probes: the slopes are dropped
             d = spec[n][4] if u[j] + spec[n][4] <= hi[j] else -spec[n][4]
             uj = list(u)
             uj[j] += d
@@ -1141,8 +1160,18 @@ Returns (rows, comp, summary)."""
             if J_measured[0] and renders[0] + k >= max_renders:
                 why = "renders"
                 break   # no renders left to measure it again and step
+            if not J_measured[0] and afford is not None and not afford(k + 2):
+                log("stopping: no time for the probes")
+                stopped[0] = True
+                why = "budget"
+                break
             J_measured[0] = True
             J = jacobian(u, e)
+            if J is None:
+                log("stopping: the time budget is spent (probing)")
+                stopped[0] = True
+                why = "budget"
+                break
             best_at = max(best_at, renders[0])   # probing the slopes isn't a try that failed
             fresh = True
             frozen = _frozen(J, names, spec)
@@ -1220,7 +1249,7 @@ Returns (rows, comp, summary)."""
         renders[0] += 1
     rf = residuals(ref, final_comp, keys)
     final = vec(rf, note=True)
-    lost = [keys[i] for i in use if rf[i] is None]
+    lost = [keys[i] for i in use if rf[i] is None and i not in hidden]
     rows = [(n, to_x(n, a), to_x(n, b)) for n, a, b in zip(names, start, u)]
     summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
                # lost keys count at their penalised miss (hiding the worst zone isn't a gain);

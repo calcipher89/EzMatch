@@ -132,6 +132,57 @@ def main():
     ok &= check("undo after match all puts every slider back",
                 [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
 
+    # The step guard (r12 1c): a step that makes the picture's numbers worse is put back, alone.
+    orig_miss = ns["_miss_of"]
+
+    def worse_after_haze(ref, comp, keys=None):
+        sc = ns["_STEP_COMP"].get("haze")
+        m = orig_miss(ref, comp, keys)
+        return (m or 0.0) + 0.5 if sc is not None and comp is sc[1] and sc[1] is not sc[0] else m
+    ns["_miss_of"] = worse_after_haze
+    try:
+        text = ns["match_all"]()
+    finally:
+        ns["_miss_of"] = orig_miss
+    haze_part = [p_ for p_ in text.split("\n\nmatch ") if p_.startswith("haze")]
+    base_part = [p_ for p_ in text.split("\n\nmatch ") if p_.startswith("sky and haze together:")]
+    ok &= check("a step that makes the picture worse is put back alone, and named",
+                haze_part and "Put back" in haze_part[0] and base_part and "Put back" not in base_part[0])
+    ns["undo_match"]()
+    ok &= check("undo after a put-back step leaves every slider where it started",
+                [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
+
+    # Match all's run budget on Rocky's try times (r12 1b): each step spends its whole budget
+    # (the worst case); every step runs and the run fits. At twice the times, the sky's rest and
+    # the clouds are skipped, the base, haze and glow run.
+    def plan_run(scale):
+        ns["_TRY_TIME"].clear()
+        ns["_TRY_TIME"].update({"base": 5.4 * scale, "clouds": 3.2 * scale, "sky": 5.8 * scale,
+                                "haze": 1.8 * scale, "glow": 1.6 * scale})
+        steps = ns["_all_steps"]()
+        stages = []
+        for lb, kd, st in steps:
+            if lb == "sky":
+                st = dict(st, names=["easy_sky", "easy_haze"])   # after a base, with EzSunGlow
+            stages.append((lb, st))
+        used, ran = 0.0, []
+        for i, (lb, st) in enumerate(stages):
+            left = ns["RUN_BUDGET"] - used
+            items = [(lb, ns["_step_least"](lb, st))] + [(l2, ns["_step_least"](l2, s2)) for l2, s2 in stages[i + 1:]]
+            plan = ns["_plan_steps"](left, items)
+            later = [lt for l2, lt in items[1:] if l2 in plan]
+            b = ns["_step_budget"](left, items[0][1], later, 30.0) if lb in plan else None
+            if b is not None:
+                used += b
+                ran.append(lb)
+        ns["_TRY_TIME"].clear()
+        return used, ran
+    used, ran = plan_run(1.0)
+    ok &= check("run budget at Rocky's try times: all five steps run, worst case <= 165 s",
+                ran == ["base", "clouds", "sky", "haze", "glow"] and used <= 165.0, "%.0f s %s" % (used, ran))
+    used, ran = plan_run(2.0)
+    ok &= check("run budget at twice those: sky and clouds skipped, base, haze, glow run",
+                ran == ["base", "haze", "glow"] and used <= 165.0, "%.0f s %s" % (used, ran))
     # Match all's time on a slow scene: a fake clock at 5.5 s a comp read (Rocky's try time).
     clock = [0.0]
     real_time = ns["time"]

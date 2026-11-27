@@ -448,6 +448,8 @@ def _why_words(why, t):
 
 _LAST = {}   # each kind's typical miss after its last match (match all's second pass reads it)
 _MOVED = {}  # whether each kind's last match moved its sliders (kept a step)
+_STEP_COMP = {}  # label -> (the comp's numbers at the step's start, at its end), match all's step guard
+HIDDEN_KEYS = True   # match all with the base skipped: clouds and sky solve on keys the comp hides too
 
 
 # Sky-only matches (sky rest, glow) reading the comp with EzCloudGen off: off. With the clouds off a
@@ -570,7 +572,8 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
     budget = _budget(n)
     if stage.get("budget") is not None:
         budget = stage["budget"]   # match all's share of its run budget
-    try_time = [None]   # the first try's time: the reads after the search cost about two more
+    try_time = [None]   # the longest try so far: the reads after the search cost about two more
+    first_desc = [None]
     task = nuke.ProgressTask(title) if nuke.GUI else None
     count = [0]
     corr = [None]
@@ -614,9 +617,10 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                 count[0] += 1
                 t_try = time.time()
                 d = read_desc()
-                if try_time[0] is None:
-                    try_time[0] = time.time() - t_try
-                    _TRY_TIME[0] = try_time[0]
+                took_ = time.time() - t_try
+                if try_time[0] is None or took_ > try_time[0]:
+                    try_time[0] = took_
+                _TRY_TIME[label] = took_
                 if count[0] == 1 and nuke.GUI:
                     took = time.time() - t_try
                     if took > 10 and not nuke.ask(
@@ -627,6 +631,8 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                     if corr[0] is None:
                         corr[0] = draft_ratio(full, d)
                     d = correct_draft(d, corr[0])
+                if first_desc[0] is None:
+                    first_desc[0] = d
                 return d
 
             undo = nuke.Undo()
@@ -638,7 +644,7 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
             if hold is None:
                 hold = ("easy_glow", "easy_halo") if kind == "sky" and _has_glow(n) else ()
             try:
-                rows, _, sm = solve_staged(ref, sliders, keys, get, set_and_measure,
+                rows, last_desc, sm = solve_staged(ref, sliders, keys, get, set_and_measure,
                                            first=() if second else stage.get("first", t.get("first", ())),
                                            max_renders=stage.get("max_renders", 8 if second else 20),
                                            prior=prior[0], prior_end=prior[1], hold=hold,
@@ -646,6 +652,8 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                                            stop=lambda: time.time() - t0 + 2 * (try_time[0] or 0.0) > budget,
                                            settled=SETTLED, min_keys=stage.get("min_keys", 1),
                                            guard_keys=stage.get("guard"),
+                                           afford=lambda k_: time.time() - t0 + k_ * (try_time[0] or 0.0) <= budget,
+                                           want=bool(stage.get("want")),
                                            log=lambda s_: print("EzMatch " + s_))
             except Cancelled:
                 rows = None
@@ -709,7 +717,9 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                              if v is not None and abs(v) > 0.1]})
     _LAST[label] = after if kept else before
     _MOVED[label] = bool(kept) and any(abs((b_ or 0) - (a_ or 0)) > 1e-6 for _, a_, b_ in rows)
-    measure()
+    _STEP_COMP[label] = (first_desc[0], last_desc if kept else first_desc[0])
+    if not chain:
+        measure()   # match all reads once at its end
     n["status"].setValue("%s on %s: miss %.0f%% -> %.0f%%" % (title[9:], lead.name(), 100 * before, 100 * min(after, before)))
     if quiet:
         return msg
@@ -783,12 +793,37 @@ TITLES["base"] = "sky and haze together"
 
 
 RUN_BUDGET = 165.0   # match all's whole run, seconds (its limit is 3 minutes)
-_TRY_TIME = [None]   # the last try's render + read time, for match all's run budget
+_TRY_TIME = {}   # label -> its last try's render + read time this session, for match all's run budget
+
+
+# A step's try time against the base's (sky + haze together), for steps not yet timed this
+# session (planner r12, from Rocky 3.2 / 5.8 / 1.8 / 1.6 s and D 1.56 / 2.8 / 1.93 / 1.13 s
+# against base tries of 5.4 and 3.48 s).
+TRY_RATIO = {"base": 1.0, "clouds": 0.6, "sky": 1.1, "haze": 0.55, "glow": 0.35}
+STEP_HURT = 0.005   # a step that raises the picture's typical miss by more is put back
+
+
+def _all_keys():
+    keys = []
+    for kind in ("sky", "haze", "clouds", "glow"):
+        for k_ in TOOLS[kind]["keys"]():
+            if k_ not in keys:
+                keys.append(k_)
+    return keys
+
+
+def _miss_of(ref, comp, keys=None):
+    """Typical miss of comp numbers against ref over every kind's keys the reference shows; a key
+    the comp doesn't show counts at LOST_KEY. None when there's nothing."""
+    keys = keys or _all_keys()
+    shown = residuals(ref, ref, keys)
+    got = residuals(ref, comp, keys)
+    e = [(g if g is not None else LOST_KEY) for s_, g in zip(shown, got) if s_ is not None]
+    return (sum(x * x for x in e) / len(e)) ** 0.5 if e else None
 
 
 def _picture_miss(n):
-    """Typical miss of the comp against the reference (or loaded look) over every kind's keys the
-    reference shows; a key the comp doesn't show counts at LOST_KEY. None when there's nothing."""
+    """Typical miss of the comp (read now) against the reference or loaded look."""
     try:
         ref = _ref_desc(n)
         with n:
@@ -797,31 +832,76 @@ def _picture_miss(n):
             comp = analyse(cimg, bands(n), sky=csky, sun=csun, detail=False)["desc"]
     except Exception:
         return None
-    keys = []
-    for kind in ("sky", "haze", "clouds", "glow"):
-        for k_ in TOOLS[kind]["keys"]():
-            if k_ not in keys:
-                keys.append(k_)
-    shown = [v for v in residuals(ref, ref, keys)]
-    got = residuals(ref, comp, keys)
-    e = [(g if g is not None else LOST_KEY) for s_, g in zip(shown, got) if s_ is not None]
-    return (sum(x * x for x in e) / len(e)) ** 0.5 if e else None
+    return _miss_of(ref, comp)
+
+
+def _try_time(label):
+    """A step's try time: its own last one this session, else the base's (or any step's) scaled."""
+    if _TRY_TIME.get(label):
+        return _TRY_TIME[label]
+    for other, t_ in _TRY_TIME.items():
+        if t_ and other in TRY_RATIO:
+            return t_ / TRY_RATIO[other] * TRY_RATIO.get(label, 1.0)
+    return 4.0 * TRY_RATIO.get(label, 1.0)
+
+
+def _step_sliders(stage):
+    return len(stage.get("names") or []) or sum(len(p_[1]) for p_ in stage.get("parts", [])) or 4
+
+
+def _step_least(label, stage):
+    """The least time a step needs: its full-quality read, its start, a probe per slider, one
+    step and the final read."""
+    return (_step_sliders(stage) + 4) * _try_time(label)
+
+
+SKIP_ORDER = ("sky", "clouds", "base", "haze", "glow")   # dropped first when the run can't fit them all
+
+
+def _plan_steps(left, items):
+    """Which of the steps still to run (items: [(label, least)], in order) fit in 'left': the
+    dear ones (the sky's rest, the clouds) are dropped first, never the haze or glow while others
+    can go (glow is 24 points for 14 s on Rocky)."""
+    keep = [lb for lb, _ in items]
+    least = dict(items)
+    for lb in SKIP_ORDER:
+        if sum(least[x] for x in keep) <= left:
+            break
+        if lb in keep:
+            keep.remove(lb)
+    return keep
+
+
+def _step_budget(left, least, later, per_match):
+    """A step's budget: 'time per match' (or its least, if more), out of what is left once the
+    later live steps' leasts are kept back. None: it can't fit (skipped, named)."""
+    avail = left - sum(later)
+    if avail < least:
+        return None
+    return min(max(per_match, least), avail)
 
 
 def match_all():
     """Sky and haze together (their exposure and warmth, and the haze amount), then clouds, the
     rest of the sky, the rest of the haze and the sun glow, skipping tools that aren't there;
     then sky and haze together again (a short pass) where sky or haze still miss by over 5%.
-    'undo match' puts all of them back."""
+    A step that makes the picture's numbers worse is put back. 'undo match' puts all of them back."""
     n = _group()
     n["match_undo"].setValue("")
     _LAST.clear()
     _MOVED.clear()
+    _STEP_COMP.clear()
     t0 = time.time()
     out = []
     stopped = False
     base_skipped = False
     start_miss = _picture_miss(n)
+    try:
+        ref_all = _ref_desc(n)
+    except Exception:
+        ref_all = None
+    all_keys = _all_keys()
+
     def present(kind):
         kinds = [p_[0] for p_ in BASE_PARTS] if kind == "base" else [kind]
         found = 0
@@ -835,48 +915,96 @@ def match_all():
     # Only the steps whose tools are there share the run budget (the rest report themselves).
     steps = _all_steps()
     live = [present(k_) for _, k_, _ in steps]
-    for i_, (label, kind, stage) in enumerate(steps):
-        # One run budget: each step gets its share of what's left (or 'time per match' if less),
-        # and a step with too little time for its probes and a step is skipped.
-        left = RUN_BUDGET - (time.time() - t0)
-        share = left / float(max(1, sum(live[i_:])))
-        n_sl = len(stage.get("names") or []) or sum(len(p_[1]) for p_ in stage.get("parts", [])) or 4
-        per_try = _TRY_TIME[0] or 4.0
-        least = (n_sl + 3) * per_try   # start, a probe per slider, one step, the final read
-        if live[i_] and share < least:
-            out.append("match %s: skipped, no time left" % TITLES.get(label, label))
-            continue
-        # 'time per match', or the least a step needs on a slow scene if the run has it to give
-        stage = dict(stage, budget=max(min(_budget(n), share), least))
+    has_glow = live[[k_ for _, k_, _ in steps].index("glow")] if any(k_ == "glow" for _, k_, _ in steps) else False
+    base_ran = False
+    base_done = False
+
+    def shaped(label, kind, stage):
+        # The stage as it will run, given what ran before it.
         if base_skipped and stage.get("hold"):
             # No base stage: the sky and haze rest steps move every slider (the 0.6 order).
             # (0.10.0 held the sky's haze and gave the sky 16 renders here: 58-62 s steps that
             # ended neutral on the demo deck; planner r11 put back the 0.9.0 lines.)
             stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
+        elif (base_ran or not base_done) and kind == "sky" and has_glow:
+            # After a base, with EzSunGlow doing the glow: the sky's own amount and haze only
+            # (Rocky: 6 sliders cost ~41 s of probes and gained nothing, 0.141 -> 0.141).
+            stage = dict(stage, names=["easy_sky", "easy_haze"])
+        if base_skipped and HIDDEN_KEYS and kind in ("clouds", "sky"):
+            stage = dict(stage, want=True)
+        return stage
+
+    for i_, (label, kind, stage) in enumerate(steps):
+        if not live[i_]:
+            res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
+            out.append("match %s: %s" % (TITLES.get(label, label), res if res else "skipped"))
+            continue
+        stage = shaped(label, kind, stage)
+        # One run budget: the later live steps' least times are kept back first, so a dear step
+        # (sky, clouds) is the one skipped on a slow scene, never the haze or glow after it.
+        left = RUN_BUDGET - (time.time() - t0)
+        least = _step_least(label, stage)
+        items = [(label, least)] + [(steps[j_][0], _step_least(steps[j_][0], shaped(*steps[j_])))
+                                    for j_ in range(i_ + 1, len(steps)) if live[j_]]
+        plan = _plan_steps(left, items)
+        later = [lt_ for lb_, lt_ in items[1:] if lb_ in plan]
+        budget = _step_budget(left, least, later, _budget(n)) if label in plan else None
+        if label == "base":
+            base_done = True
+        if budget is None:
+            out.append("match %s: skipped, no time left (needs %.0f s, %.0f s kept for the steps after)"
+                       % (TITLES.get(label, label), least, sum(later)))
+            continue
+        stage = dict(stage, budget=budget)
+        n_undo = len(_undo_list(n))
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
+        base_done = base_done or label == "base"
         if label == "base" and res and res.startswith("skipped"):
             base_skipped = True
-        out.append("match %s: %s" % (TITLES.get(label, label), res if res else "skipped"))
+        elif label == "base":
+            base_ran = True
+        line = "match %s: %s" % (TITLES.get(label, label), res if res else "skipped")
+        # The step guard: a step that makes the picture's numbers worse is put back (B was put
+        # back whole, 36 -> 37%, though its clouds step went 0.53 -> 0.34).
+        sc = _STEP_COMP.get(label)
+        if _MOVED.get(label) and sc and sc[0] is not None and sc[1] is not None and ref_all is not None:
+            m0, m1 = _miss_of(ref_all, sc[0], all_keys), _miss_of(ref_all, sc[1], all_keys)
+            if m0 is not None and m1 is not None and m1 > m0 + STEP_HURT:
+                for snap in reversed(_undo_list(n)[n_undo:]):
+                    nodes = [h for h in (nuke.toNode(x) for x in snap.get("nodes") or []) if h is not None]
+                    if nodes:
+                        _set(nodes, [_api(h) for h in nodes], snap["sliders"])
+                _MOVED[label] = False
+                line += ("\nPut back: it made the picture's numbers worse overall (typical miss %.0f%% -> %.0f%%)."
+                         % (100 * m0, 100 * m1))
+        out.append(line)
         if res and res.startswith("cancelled"):
             stopped = True
             break
     # Each tool moves the others' zones a little: a second, short pass on sky and haze together,
-    # only where the base moved something, still misses, and there's time (0.10.0's second
-    # passes cost ~45 s and ended where they started).
-    if not stopped and not base_skipped and _MOVED.get("base") and time.time() - t0 < 120 and \
+    # only where the base moved something, still misses, and its least still fits.
+    if not stopped and not base_skipped and _MOVED.get("base") and \
             max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
         label, kind, stage = _all_steps()[0]
-        res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=6))
-        out.append("match %s, second pass: %s" % (TITLES["base"], res))
+        least = _step_least("base", stage)
+        left = RUN_BUDGET - (time.time() - t0)
+        if left >= least:
+            res = _match("sky", quiet=True, chain=True, second=True,
+                         stage=dict(stage, max_renders=6, budget=min(max(_budget(n), least), left)))
+            out.append("match %s, second pass: %s" % (TITLES["base"], res))
     # The whole run: the picture's numbers get closer, or every slider goes back.
+    undone = False
     if not stopped and start_miss is not None:
         end_miss = _picture_miss(n)
         if end_miss is not None and end_miss >= start_miss:
             undo_match()
+            undone = True
             out.append("The picture didn't get closer overall (typical miss %.0f%% -> %.0f%%): every slider is "
                        "put back." % (100 * start_miss, 100 * end_miss))
         elif end_miss is not None:
             out.append("Overall typical miss %.0f%% -> %.0f%%." % (100 * start_miss, 100 * end_miss))
+    if not undone:
+        measure()   # the readout, once, at full quality (undo match reads it itself)
     text = "EzMatch: match all (%.0f s)\n\n" % (time.time() - t0) + "\n\n".join(out)
     nuke.message(text + "\n\n'undo match' puts every slider back.")
     return text
