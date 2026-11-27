@@ -1,0 +1,365 @@
+"""Acceptance test 1 (plan r1): round trip on the demo terrain, in real NukeX. Synthetic only.
+
+    set EZTOOLS_PLUGINS=C:/path/to/.nuke/plugins   (holds EzAtmosScatter, EzDepthHaze, EzCloudGen,
+                                                   EzMatch; built groups)
+    Nuke15.1.exe --nukex -i --gpu -t tests/nuke_acceptance.py
+
+The scene: EzDepthHaze's DemoTerrain kernel (procedural mountains, rendered live through the
+camera against a self-lit EzAtmosScatter sky 'Sky'), EzDepthHaze lit by a second atmos 'Atmos',
+an EzCloudGen cumulus deck above the camera, and EzSunGlow last. The sun is in frame.
+
+Case A: known Easy offsets on every tool are rendered as the reference; all sliders go back to
+neutral; detect regions (the reference shares the comp's camera, so it takes the comp's handles);
+then match sky, haze, clouds and sun glow in order, then (from neutral) match all twice.
+Case B: the same with another camera and sun (the sun moves in frame).
+Case C: case A's scene and reference saved as a look; the reference unplugged; match to look.
+Pass: sky and haze numbers within 10% of the reference (rms), each match under 30 s, match all
+twice gives the same sliders (within 0.02). Prints found vs truth per slider and the times.
+"""
+import json
+import math
+import os
+import time
+import traceback
+
+import nuke
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+PLUGINS = os.environ.get("EZTOOLS_PLUGINS", os.path.dirname(ROOT)).replace("\\", "/")
+OUT = os.path.join(HERE, "out", "acceptance").replace("\\", "/")
+W, H = 960, 540
+CAM_H = 4300.0
+TRUTH = {"sky": {"easy_exposure": 0.25, "easy_warmth": -0.15},
+         "haze": {"easy_haze": 1.4, "easy_warmth": 0.15},
+         "clouds": {"easy_cover": 0.1, "easy_lit": 0.3},
+         "glow": {"bloom": 0.3, "core": 0.3}}
+CASES = {"A": {"yaw": 0.0, "pitch": 0.0, "sun": [-0.3, 0.15, -1.0]},
+         "B": {"yaw": -5.0, "pitch": 2.0, "sun": [0.12, 0.2, -1.0]}}
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    RESULTS.append((name, bool(ok)))
+    print("%s  %s  %s" % ("PASS" if ok else "FAIL", name, detail))
+
+
+def paste(path, name=None):
+    for n in nuke.selectedNodes():
+        n.setSelected(False)
+    nuke.nodePaste(path.replace("\\", "/"))
+    g = nuke.selectedNode()
+    if name:
+        g.setName(name)
+    g.setSelected(False)
+    return g
+
+
+def atmos(name, sun, haze_amount):
+    g = paste(PLUGINS + "/EzAtmosScatter/groups/EzAtmosScatter_group.nk", name)
+    for k, v in (("passes", "Atmosphere"), ("self_lit", True), ("units_confirmed", True), ("scene_scale", 1.0),
+                 ("sun_from", "Manual"), ("light_from_hdri", False), ("sun_strength", 0.35),
+                 ("camera_height", CAM_H), ("haze_amount", haze_amount), ("haze_height", 2.0),
+                 ("render_resolution", "Full")):
+        if g.knob(k) is not None:
+            g[k].setValue(v)
+    g["sun_direction"].setValue(sun)
+    g["sun_color"].setValue([1.0, 0.72, 0.5])
+    return g
+
+
+def build(case):
+    """The scene for one case; returns (final comp node, camera)."""
+    nuke.scriptClear()
+    root = nuke.root()
+    root["format"].setValue(nuke.addFormat("%d %d 1 EzAcceptance" % (W, H)))
+    root["first_frame"].setValue(1001)
+    root["last_frame"].setValue(1001)
+    nuke.frame(1001)
+    c = CASES[case]
+    cam = nuke.nodes.Camera3(name="DemoCamera") if hasattr(nuke.nodes, "Camera3") else nuke.nodes.Camera2(name="DemoCamera")
+    cam["translate"].setValue([0, CAM_H, 0])
+    cam["rotate"].setValue([c["pitch"], c["yaw"], 0])
+    cam["focal"].setValue(35)
+    cam["haperture"].setValue(36)
+    cam["vaperture"].setValue(20.25)
+    cam_view = nuke.nodes.Camera3(name="ViewCam") if hasattr(nuke.nodes, "Camera3") else nuke.nodes.Camera2(name="ViewCam")
+    sky = atmos("Sky", c["sun"], 3.0)
+    sky["output_mapping"].setValue("Camera") if sky.knob("output_mapping") else None
+    sky.setInput(3, cam)                      # camera input: the sky seen through the shot camera
+    ll = atmos("SkyLatLong", c["sun"], 3.0)   # the lat-long the terrain kernel samples for its sky
+    lit = atmos("Atmos", c["sun"], 1.0)
+    lit.setInput(0, ll)
+    frame = nuke.nodes.Constant(name="Frame")
+    terrain = nuke.nodes.BlinkScript(name="DemoTerrain")
+    terrain.setInput(0, frame)
+    terrain.setInput(1, ll)
+    terrain["kernelSourceFile"].setValue(PLUGINS + "/EzDepthHaze/examples/DemoTerrain.blink")
+    terrain["reloadKernelSourceFile"].execute()
+    terrain["recompile"].execute()
+    k = "DemoTerrain_"
+    for row in range(3):
+        for col in range(3):
+            terrain[k + "cam_row%d" % row].setExpression("DemoCamera.world_matrix.%d" % (row * 4 + col), col)
+    for i in range(3):
+        terrain[k + "cam_position"].setExpression("DemoCamera.world_matrix.%d" % (3 + 4 * i), i)
+    for knob in ("focal", "haperture", "vaperture"):
+        terrain[k + knob].setExpression("DemoCamera." + knob)
+    for i in range(3):
+        terrain[k + "sun_direction"].setExpression("Sky.sun_direction.%s" % "xyz"[i], i)
+    terrain[k + "sun_color"].setValue([1.0, 0.72, 0.5])
+    terrain[k + "terrain_height"].setValue(2800)
+    terrain[k + "terrain_scale"].setValue(4500)
+    # Land over the camera's sky (the terrain's alpha is its distance; 0 is sky).
+    depth = nuke.nodes.Copy(name="DistanceToDepth", from0="rgba.alpha", to0="depth.Z")
+    depth.setInput(0, terrain)
+    depth.setInput(1, terrain)
+    solid = nuke.nodes.Expression(name="SolidAlpha", expr3="depth.Z > 0 ? 1 : 0")
+    solid.setInput(0, depth)
+    over = nuke.nodes.Merge2(name="LandOverSky", operation="over", also_merge="all")
+    over.setInput(0, sky)
+    over.setInput(1, solid)
+    haze = paste(PLUGINS + "/EzDepthHaze/groups/EzDepthHaze_group.nk", "EzDepthHaze")
+    haze.setInput(0, over)
+    haze.setInput(1, cam)
+    haze.setInput(2, lit)
+    for name, value in [("haze_amount", 2.0), ("sun_scatter", 1.4), ("sky_handling", 1), ("sky_distance", 250.0),
+                        ("haze_mode", 1), ("steps", 2), ("fog_density", 1.0), ("fog_top", 1800.0),
+                        ("fog_softness", 600.0), ("noise_amount", 0.8), ("noise_size", 3000.0)]:
+        if haze.knob(name) is not None:
+            try:
+                haze[name].setValue(value)
+            except Exception:
+                pass
+    clouds = paste(PLUGINS + "/EzCloudGen/groups/EzCloudGen_group.nk", "EzCloudGen")
+    clouds.setInput(0, haze)
+    clouds.setInput(1, cam)
+    clouds.setInput(2, lit)
+    clouds["scene_scale"].setValue(1.0)
+    clouds["depth_mode"].setValue("Distance")
+    clouds["l1_type"].setValue("Cumulus")
+    kc, tn, tk = clouds["knobChanged"].value(), nuke.thisNode, nuke.thisKnob
+    nuke.thisNode, nuke.thisKnob = (lambda: clouds), (lambda: clouds["l1_type"])
+    try:
+        exec(kc, {"nuke": nuke, "__name__": "__main__"})
+    finally:
+        nuke.thisNode, nuke.thisKnob = tn, tk
+    clouds["l1_base"].setValue(6000.0)
+    clouds["l1_cover"].setValue(0.15)
+    if clouds.knob("horizon_haze") is not None:
+        clouds["horizon_haze"].setValue(0.0)
+    for p in ("l2_", "l3_"):
+        clouds[p + "enable"].setValue(False)
+    clouds["resolution"].setValue("Full")
+    clouds["sampling"].setValue("Medium")
+    glow = paste(PLUGINS + "/EzMatch/groups/EzSunGlow_group.nk", "EzSunGlow")
+    glow.setInput(0, clouds)
+    return glow, cam
+
+
+def load_code(m, msgs):
+    ns = {"nuke": nuke, "__name__": "ezmatch"}
+    exec(m["ezmatch_code"].value(), ns)
+    ns["_group"] = lambda: m
+    nuke.message = msgs.append
+    nuke.ask = lambda s: True
+    return ns
+
+
+def write(node, name, kind="png"):
+    if not os.path.isdir(OUT):
+        os.makedirs(OUT)
+    path = "%s/%s.%s" % (OUT, name, kind)
+    w = nuke.nodes.Write(file=path, file_type=kind, channels="rgb")
+    if kind == "png":
+        w["colorspace"].setValue("sRGB")
+    w.setInput(0, node)
+    nuke.execute(w, 1001, 1001)
+    nuke.delete(w)
+    return path
+
+
+def tools(ns, m):
+    out = {}
+    for kind in ("sky", "haze", "clouds", "glow"):
+        try:
+            nodes = ns["find_tool"](m, kind)
+        except ValueError:
+            continue
+        out[kind] = (nodes, [ns["_api"](h) for h in nodes])
+    return out
+
+
+NEUTRAL_GLOW = {"core": 0.0, "core_size": 1.5, "bloom": 0.0, "bloom_size": 8.0}
+
+
+def neutral(ns, kind):
+    if kind == "glow":
+        return dict(NEUTRAL_GLOW)
+    return dict((s[0], 1.0 if s[1] == "log" else 0.0) for s in ns["TOOLS"][kind]["sliders"]())
+
+
+def set_neutral(ns, tl):
+    for kind in tl:
+        ns["_set"](tl[kind][0], tl[kind][1], neutral(ns, kind))
+
+
+def sliders(tl, ns):
+    out = {}
+    for kind, (nodes, _) in tl.items():
+        names = [s[0] for s in ns["TOOLS"][kind]["sliders"]()]
+        out[kind] = dict((k, round(nodes[0][k].value(), 3)) for k in names if nodes[0].knob(k))
+    return out
+
+
+def rms_miss(ns, m, keys):
+    last = json.loads(m["last_measure"].value() or "{}")
+    look = ns["_saved_look"](m)
+    target = look["target"] if look is not None else last.get("ref", {})
+    res = [r for r in ns["residuals"](target, last.get("comp", {}), keys) if r is not None]
+    return math.sqrt(sum((math.exp(r) - 1) ** 2 for r in res) / len(res)) if res else float("nan")
+
+
+def setup_case(case):
+    final, cam = build(case)
+    msgs = []
+    m = paste(ROOT.replace("\\", "/") + "/groups/EzMatch_group.nk", "EzMatch1")
+    m.setInput(0, final)
+    m["atmos_node"].setValue("Sky Atmos SkyLatLong")
+    ns = load_code(m, msgs)
+    tl = tools(ns, m)
+    print("case %s tools: %s" % (case, dict((k, [h.name() for h in v[0]]) for k, v in tl.items())))
+    for kind, (nodes, apis) in tl.items():
+        for h, api in zip(nodes, apis):
+            if api is not None and h.knob("easy_base") is not None and not h["easy_base"].value():
+                api["rebase"](h)
+    for kind, vals in TRUTH.items():
+        if kind in tl:
+            v = neutral(ns, kind)
+            v.update(vals)
+            ns["_set"](tl[kind][0], tl[kind][1], v)
+    t = time.time()
+    ref_path = write(final, "case%s_ref" % case, "exr")
+    write(final, "case%s_ref" % case)
+    print("case %s: reference rendered in %.1f s" % (case, time.time() - t))
+    set_neutral(ns, tl)
+    write(final, "case%s_start" % case)
+    ref = nuke.nodes.Read(file=ref_path, name="Reference")
+    m.setInput(1, ref)
+    clouds = tl.get("clouds", ([None], None))[0][0]
+    if clouds is not None and os.environ.get("ACCEPT_HANDLES", "terrain") == "terrain":
+        # The comp's depth holds the clouds' depth too (EzCloudGen writes it), so a skyline found
+        # from depth follows the cloud deck. Find the handles with the clouds off: the depth is the
+        # terrain's alone (the artist's 'check the handles' step).
+        clouds["disable"].setValue(True)
+        ns["detect_regions"]()
+        clouds["disable"].setValue(False)
+    else:
+        ns["detect_regions"]()
+    for k in ("horizon_l", "horizon_r", "sun"):
+        m["ref_" + k].setValue([m["comp_" + k].getValue(0), m["comp_" + k].getValue(1)])
+    m["ref_sun_in_frame"].setValue(m["comp_sun_in_frame"].value())
+    print("case %s handles: horizon %s %s, sun %s in frame %s" % (case, m["comp_horizon_l"].value(),
+          m["comp_horizon_r"].value(), m["comp_sun"].value(), m["comp_sun_in_frame"].value()))
+    ns["measure"]()
+    return final, m, ns, tl, msgs
+
+
+def report_found(tl, ns, label):
+    found = sliders(tl, ns)
+    for kind in ("sky", "haze", "clouds", "glow"):
+        if kind in found:
+            t = TRUTH.get(kind, {})
+            print("  %s %-6s %s" % (label, kind, ", ".join("%s %.3f (truth %s)" % (k, v, t.get(k, neutral(ns, kind)[k]))
+                                                         for k, v in sorted(found[kind].items()))))
+    return found
+
+
+def run_case(case):
+    final, m, ns, tl, msgs = setup_case(case)
+    sky_keys, haze_keys = list(ns["SKY_RESIDUALS"]), list(ns["HAZE_RESIDUALS"])
+    print("case %s start miss: sky %.3f haze %.3f" % (case, rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)))
+    times = {}
+    for kind in ("sky", "haze", "clouds", "glow"):
+        if kind not in tl:
+            continue
+        t = time.time()
+        try:
+            ns["match_" + kind]()
+        except Exception:
+            traceback.print_exc()
+        times[kind] = time.time() - t
+        print("  match %s: %.1f s | %s" % (kind, times[kind], m["status"].value()))
+        check("case %s: match %s under 30 s" % (case, kind), times[kind] < 30, "%.1f s" % times[kind])
+    report_found(tl, ns, "in order")
+    sky, haze = rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)
+    check("case %s: sky within 10%% (in order)" % case, sky <= 0.10, "rms %.3f" % sky)
+    check("case %s: haze within 10%% (in order)" % case, haze <= 0.10, "rms %.3f" % haze)
+    write(final, "case%s_in_order" % case)
+    runs = []
+    for i in range(2):
+        set_neutral(ns, tl)
+        m["match_undo"].setValue("")
+        t = time.time()
+        text = ns["match_all"]()
+        took = time.time() - t
+        print("  match all #%d: %.1f s\n%s" % (i + 1, took, text))
+        runs.append(report_found(tl, ns, "all #%d" % (i + 1)))
+        sky, haze = rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)
+        check("case %s: sky within 10%% (match all #%d)" % (case, i + 1), sky <= 0.10, "rms %.3f" % sky)
+        check("case %s: haze within 10%% (match all #%d)" % (case, i + 1), haze <= 0.10, "rms %.3f" % haze)
+    diff = max(abs(runs[0][k][s] - runs[1][k][s]) for k in runs[0] for s in runs[0][k])
+    check("case %s: match all twice, same sliders (0.02)" % case, diff <= 0.02, "max diff %.4f" % diff)
+    write(final, "case%s_match_all" % case)
+    return final, m, ns, tl
+
+
+def case_look():
+    final, m, ns, tl, msgs = setup_case("A")
+    m["look_name"].setValue("Acceptance A")
+    m["save_to"].setValue("Node")
+    ns["save_look"]()
+    set_neutral(ns, tl)
+    m.setInput(1, None)
+    ns["refresh_looks"]()
+    m["looks"].setValue("Node: Acceptance A")
+    ns["load_look"]()
+    t = time.time()
+    text = ns["match_look"]()
+    took = time.time() - t
+    print("  match to look: %.1f s\n%s" % (took, text))
+    report_found(tl, ns, "look")
+    sky_keys, haze_keys = list(ns["SKY_RESIDUALS"]), list(ns["HAZE_RESIDUALS"])
+    sky, haze = rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)
+    check("case C (look, no ref): sky within 10%", sky <= 0.10, "rms %.3f" % sky)
+    check("case C (look, no ref): haze within 10%", haze <= 0.10, "rms %.3f" % haze)
+    write(final, "caseC_look")
+
+
+def main():
+    if os.environ.get("PREVIEW"):
+        for case in ("A", "B"):
+            final, cam = build(case)
+            for n in ("Sky", "SkyLatLong", "DemoTerrain", "LandOverSky", "EzDepthHaze", "EzCloudGen", "EzSunGlow"):
+                node = nuke.toNode(n)
+                t = time.time()
+                write(node, "preview%s_%s" % (case, n))
+                print("PREVIEW %s %s %dx%d %.1f s" % (case, n, node.width(), node.height(), time.time() - t))
+        return
+    if os.environ.get("HANDLES_ONLY"):
+        for case in ("A", "B"):
+            final, m, ns, tl, msgs = setup_case(case)
+        return
+    which = os.environ.get("ACCEPT_CASES", "A,B,C").split(",")
+    for case in which:
+        print("\n======== case %s" % case)
+        try:
+            case_look() if case == "C" else run_case(case)
+        except Exception:
+            traceback.print_exc()
+            check("case %s ran" % case, False)
+    print(json.dumps({"ok": all(r[1] for r in RESULTS)}))
+    print("PASS" if all(r[1] for r in RESULTS) else "FAIL")
+
+
+main()
