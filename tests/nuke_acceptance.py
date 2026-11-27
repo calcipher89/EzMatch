@@ -13,6 +13,8 @@ neutral; detect regions (the reference shares the comp's camera, so it takes the
 then match sky, haze, clouds and sun glow in order, then (from neutral) match all twice.
 Case B: the same with another camera and sun (the sun moves in frame).
 Case C: case A's scene and reference saved as a look; the reference unplugged; match to look.
+--diagnose (or ACCEPT_DIAGNOSE=1): no matching; with the truth sliders on, the miss per match kind
+at full quality and with the draft hooks, the keys the draft moves, and a sky / glow try's time split.
 Pass: sky and haze numbers within 10% of the reference (rms), each match under 30 s, match all
 twice gives the same sliders (within 0.02). Prints found vs truth per slider and the times.
 """
@@ -336,7 +338,125 @@ def case_look():
     write(final, "caseC_look")
 
 
+# ---- --diagnose: where the miss and the time go (no matching) -------------------------------
+def _kind_misses(ns, ref, comp):
+    out = {}
+    for kind in ("sky", "haze", "clouds", "glow"):
+        keys = ns["TOOLS"][kind]["keys"]()
+        res = [(k, r) for k, r in zip(keys, ns["residuals"](ref, comp, keys)) if r is not None]
+        rms = math.sqrt(sum(r * r for _, r in res) / len(res)) if res else float("nan")
+        worst = sorted(res, key=lambda kr: -abs(kr[1]))[:5]
+        out[kind] = (rms, worst, len(res), len(keys))
+    return out
+
+
+def _print_misses(label, mk):
+    print("  %s" % label)
+    for kind, (rms, worst, n, nk) in mk.items():
+        print("    %-6s rms %.3f (%d of %d keys) worst: %s" % (kind, rms, n, nk,
+              ", ".join("%s %+.0f%%" % (k, 100 * (math.exp(r) - 1)) for k, r in worst)))
+
+
+def _set_truth(ns, tl):
+    for kind, vals in TRUTH.items():
+        if kind in tl:
+            v = neutral(ns, kind)
+            v.update(vals)
+            ns["_set"](tl[kind][0], tl[kind][1], v)
+
+
+def _measure_descs(ns, m):
+    ns["measure"]()
+    last = json.loads(m["last_measure"].value())
+    return last["ref"], last["comp"]
+
+
+def diagnose_case(case):
+    final, m, ns, tl, msgs = setup_case(case)          # handles from the clouds-off detect
+    clouds = tl["clouds"][0][0] if "clouds" in tl else None
+    capi = tl["clouds"][1][0] if "clouds" in tl else None
+    _set_truth(ns, tl)
+    print("\n==== case %s, TRUTH sliders on every tool" % case)
+    ref, full = _measure_descs(ns, m)
+    _print_misses("full quality, clouds-off handles", _kind_misses(ns, ref, full))
+    # Draft (what the tries see).
+    if capi is not None and "match_begin" in capi:
+        capi["match_begin"](clouds)
+    ref_d, draft = _measure_descs(ns, m)
+    _print_misses("draft hooks on (EzCloudGen match_begin), clouds-off handles", _kind_misses(ns, ref_d, draft))
+    moved = []
+    for k in full:
+        a, b = full.get(k), draft.get(k)
+        if isinstance(a, float) and isinstance(b, float) and a == a and b == b and abs(a) > 1e-6 and a * b > 0:
+            moved.append((k, math.log(b / a)))
+    moved.sort(key=lambda kr: -abs(kr[1]))
+    print("  keys that move most, draft vs full: %s" % ", ".join("%s %+.1f%%" % (k, 100 * (math.exp(r) - 1)) for k, r in moved[:8]))
+    # Time split of one sky try and one glow try (draft hooks on, as in a match).
+    import time as _t
+    timers = {}
+
+    def wrap(name):
+        f = ns[name]
+
+        def g(*a, **k):
+            t0 = _t.time()
+            try:
+                return f(*a, **k)
+            finally:
+                timers[name] = timers.get(name, 0.0) + _t.time() - t0
+        ns[name] = g
+        return f
+    originals = dict((n, wrap(n)) for n in ("detail_map", "cloud_stats", "regions", "describe"))
+    for kind, change in (("sky", {"easy_exposure": 0.3}), ("glow", {"bloom": 0.35})):
+        if kind not in tl:
+            continue
+        v = dict((s[0], tl[kind][0][0][s[0]].value()) for s in ns["TOOLS"][kind]["sliders"]())
+        v.update(change)
+        t0 = _t.time()
+        ns["_set"](tl[kind][0], tl[kind][1], v)
+        t_set = _t.time() - t0
+        timers.clear()
+        with m:
+            t0 = _t.time()
+            img = ns["read_proxy"](m, "comp")
+            t_read = _t.time() - t0
+            t0 = _t.time()
+            sky, sun = ns["handles"](m, "comp", img)
+            res = ns["analyse"](img, ns["bands"](m), sky=sky, sun=sun)
+            t_an = _t.time() - t0
+        print("  one %s try: set sliders %.2f s, read_proxy (refresh render + sample) %.2f s, analyse %.2f s "
+              "(detail_map %.2f, cloud_stats %.2f, regions %.2f, describe %.2f)" % (
+                  kind, t_set, t_read, t_an, timers.get("detail_map", 0), timers.get("cloud_stats", 0),
+                  timers.get("regions", 0), timers.get("describe", 0)))
+    for n, f in originals.items():
+        ns[n] = f
+    if capi is not None and "match_end" in capi:
+        capi["match_end"](clouds)
+    # The 0.5.0 detect (clouds on: the depth skyline follows the deck).
+    _set_truth(ns, tl)
+    ns["detect_regions"]()
+    for k in ("horizon_l", "horizon_r", "sun"):
+        m["ref_" + k].setValue([m["comp_" + k].getValue(0), m["comp_" + k].getValue(1)])
+    m["ref_sun_in_frame"].setValue(m["comp_sun_in_frame"].value())
+    print("  0.5.0 detect handles (clouds on): horizon %s %s, sun %s" % (m["comp_horizon_l"].value(),
+          m["comp_horizon_r"].value(), m["comp_sun"].value()))
+    ref_o, full_o = _measure_descs(ns, m)
+    _print_misses("full quality, 0.5.0 handles (clouds on)", _kind_misses(ns, ref_o, full_o))
+
+
+def diagnose():
+    for case in os.environ.get("ACCEPT_CASES", "A,B").split(","):
+        if case in CASES:
+            try:
+                diagnose_case(case)
+            except Exception:
+                traceback.print_exc()
+
+
 def main():
+    if os.environ.get("ACCEPT_DIAGNOSE") or "--diagnose" in __import__("sys").argv:
+        diagnose()
+        return
     if os.environ.get("PREVIEW"):
         for case in ("A", "B"):
             final, cam = build(case)
