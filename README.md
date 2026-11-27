@@ -6,6 +6,13 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.6.0: matching with clouds in the sky. The comp's horizon is found from the land only (cloud
+depth and **cloud alpha** no longer pass for it). The sky zones and glow rings read clear sky
+only, filling in what cloud hides, and say when a zone is too cloudy to compare. Match sky
+solves exposure and warmth first; match all runs a second, shorter pass on sky and haze; each
+match keeps to **time per match** (30 s) and corrects for the draft renders it tries with.
+Looks saved before 0.6 read their sky with the cloud in: the card says to measure them again.
+
 v0.5.0: **looks** and **match all**. A look is what a matched shot leaves behind: the
 reference's numbers (no pictures), the Easy sliders the matches found and a card in words. Load
 one and the match buttons match its numbers, with no reference plugged in (see Looks below).
@@ -28,7 +35,11 @@ BlinkScript, and all its code lives on the node.
    and **crop bottom** to drop letterbox bars or a caption strip first.
 2. Press **detect regions**. It finds the horizon (the skyline of the far land) and the sun in
    both images and puts handles there. On the comp it uses the depth channel when there is one
-   (**comp depth**, sky = 0 or beyond **sky depth**). It says when it is unsure.
+   (**comp depth**, sky = 0 or beyond **sky depth**): each column is followed up from the bottom
+   of the frame while it is land, so cloud (which EzCloudGen writes into depth too) is never
+   taken for the skyline, and cloud in **cloud alpha** over 0.5 in front of a peak ends the land
+   there. When that line and the one found in the picture are over 5% of the height or 2 degrees
+   of tilt apart, it uses the depth line and says the picture disagrees.
 3. Check the handles: pick **view: Regions (Reference)** or **Regions (Comp)**, set **handles for**
    to match, and drag the two horizon points and the sun in the viewer. Untick **in frame** when
    the sun is outside the picture (put its handle just outside, on its side).
@@ -54,12 +65,20 @@ land, and exposure warms it too, so a slider solved alone would do the others' w
 how each slider moves every zone (one render each), then steps all four at once (damped
 Gauss-Newton, the slopes kept up to date from each new render), with each step capped and a
 gentle pull back toward where you started. A step is kept only if it lowers the error. It stops
-when every zone is within 2% or after 30 renders (typically 15-25 s); Esc cancels.
+when every zone is within 3%, after 4 renders with no real gain, after 20 renders, or when
+**time per match** (default 30 s) runs out, keeping the best it found; Esc cancels. The message
+gives the time per try and says when the time ran out.
+
+Tools that draft while a match tries (EzCloudGen at draft quality and Quarter resolution) read
+a few percent off what full quality shows. So when one is in the chain, the comp is read once
+at full quality before the match and once in draft at the same settings, and every try's
+numbers are scaled by that ratio: the match aims at what the full-quality render will show.
 
 Afterwards a message lists each slider's before and after value and the typical miss in the
 haze zones before and after, and the readout shows what is left. If the sliders can't improve
 the miss by at least 10%, it puts them back and says the difference is probably the terrain, the
-sky or another node. **undo match** puts the sliders back (Ctrl-Z works too). Only the Easy
+sky or another node (it also keeps the result when its worst zone fell by almost a third and the
+typical miss didn't rise). **undo match** puts the sliders back (Ctrl-Z works too). Only the Easy
 sliders move, so the Advanced tab shows exactly what changed.
 
 If Easy was never used on that EzDepthHaze, its current knobs become Easy's starting point
@@ -68,15 +87,21 @@ first (nothing about the look changes).
 ### Match sky and match sun glow
 
 Press them in this order: **match sky**, **match haze**, **match clouds**, **match sun glow**. Each works like
-match haze (sliders solved together, at most 30 renders, put back if it can't improve the miss
-by 10%, **undo match** undoes the last one).
+match haze (sliders solved together, at most 20 renders within **time per match**, put back if
+it can't improve the miss, **undo match** undoes the last one).
 
 **match sky** drives the EzAtmosScatter (1.2 or later) above the comp, or the ones named in
 **atmos node**. Several names, separated by spaces or commas, all get the same values, for a
 scene with separate sky and haze atmos nodes. It moves exposure, sky, haze, warmth, glow size
 and halo to match the clear sky: its on-screen brightness (**sky brightness**, the one
 absolute number in the readout), how it brightens and warms toward the sun and the horizon,
-its green/magenta, and the glow rings at 25% and 44% of the width from the sun.
+its green/magenta, and the glow rings at 25% and 44% of the width from the sun. It first moves
+exposure and warmth alone for a few renders, on the sky away from the sun (no glow there and
+little cloud), then all six together with a pull toward that start that eases as it goes: left
+to the six at once, exposure and warmth took up differences that belong to the haze, the clouds
+or the glow. With an EzSunGlow in the comp, glow size and halo keep the firm pull, since the
+glow round the sun is mostly the EzSunGlow's. Glow size and halo stay put when the sun is out of
+frame (they move none of the zones).
 
 When the reference's sky near the sun is blown white and yellow by the camera rather than
 orange from the air, match sky can't close that (it says so and puts the sliders back): the
@@ -148,7 +173,10 @@ through exactly. The **Glow only** view shows just what it adds.
 The **Looks** section saves a matched shot so the next one can start from it.
 
 - **match all** runs match sky, match haze, match clouds and match sun glow in that order,
-  skipping the tools that aren't there. **undo match** puts every slider back.
+  skipping the tools that aren't there. Then, since each tool moves the others' zones a little,
+  it matches sky and haze once more (at most 8 renders each, reusing the slopes the first pass
+  measured) where they still miss by over 5%. The message shows both passes. **undo match** puts
+  every slider back.
 - **save look**: measure (and match) first, type a **look name**, pick **save to** and press it.
   A look keeps the reference's numbers from the last measure, every driven tool's Easy sliders,
   what each match did (miss before and after, the sliders it moved most) and what it couldn't
@@ -173,8 +201,14 @@ Both images are read as small display-referred (sRGB) copies, 240 pixels wide. Z
 relative to the horizon and the sun, not by pixel position, so a reference with different
 framing can still be compared:
 
-- **sky low / sky mid**: clear sky 2-10% and 10-22% of the frame height above the horizon
-  (the brighter half of the pixels, so a dark cloud bar doesn't read as dark sky);
+- **sky low / sky mid**: clear sky 2-10% and 10-22% of the frame height above the horizon.
+  Cloud is left out (opacity 0.25 or more, and 2 pixels round it), and the sky it hides is filled
+  in from a smooth surface fitted on the zone's clear sky (with the glow round the sun), so a
+  zone half under cloud still reads its whole clear sky. A zone under 25% clear (or 30 pixels)
+  is "not compared: cloud" (the low sky away from the sun, which every L/sky is taken against,
+  down to 5%); its **clear share** is in the readout. A sky too grey to tell cloud from falls
+  back to the brighter half of the pixels. The glow rings skip cloud the same way, and a ring
+  under half clear isn't compared;
 - **horizon**: the 2% band just above it;
 - **far / mid / near**: land below the horizon, set by **far band**, **mid band** and **near from**;
 - each zone split into **toward sun** (the third of the width centred on the sun) and **away**.
@@ -189,8 +223,7 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - The horizon is a straight line between two handles.
 - Detection is a first guess: it fails when far land is as bright as the sky (heavy haze) or a
   bright cloud face clips. Check the Regions views.
-- Clouds are measured only above the horizon (not fog below it). The sky zones still use the
-  brighter half of their pixels, so cloud bars are partly ignored there.
+- Clouds are measured only above the horizon (not fog below it).
 
 ## Files
 
@@ -213,7 +246,13 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `tests/test_match_clouds.py`: the cloud statistics (a clear sky reads clear, cover follows the
   slider, exposure leaves them still) and match clouds round trips on synthetic clouds.
 - `tests/test_match_sun_sky.py`: round trips for match sky (a synthetic sky that answers
-  EzAtmosScatter's sliders) and match sun glow (a Python copy of EzSunGlow's graph).
+  EzAtmosScatter's sliders) and match sun glow (a Python copy of EzSunGlow's graph), and match
+  sky against a reference with glow and haze no sky slider makes.
+- `tests/test_clear_sky.py`: cloud painted into a synthetic sky (0, 15 and 40%, darker and
+  brighter than it) moves no sky key by 3%.
+- `tests/test_regions.py`: the comp's horizon from depth with cloud depth in the sky.
+- `tests/nuke_acceptance.py`: the acceptance runs in NukeX (cases A, B, C), with a
+  `--diagnose` mode (truth sliders' miss at full quality and in draft, time split per try).
 
 Test images must be synthetic or your own renders; do not commit references or plates.
 
