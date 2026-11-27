@@ -68,6 +68,11 @@ def main():
                 kind, len(got), len(keys), need, 100 * (math.exp(worst) - 1), "ok" if good else "FAIL"))
             if not good:
                 print("      " + ", ".join("%s %+.1f%%" % (k, 100 * (math.exp(v) - 1)) for k, v in got if abs(v) > math.log(1.06)))
+        # match all's base stage runs (its guard: sky brightness and a sky R/B both compared).
+        seen = L.base_sky_keys(ref)
+        good = seen is not None
+        ok &= good
+        print("  base stage runs on %s  %s" % (seen, "ok" if good else "FAIL"))
         dk = desc(darker(ci, cs, -0.25), cs, csun)
         sb = L.residuals(ref, dk, ["sky brightness"])[0]
         good = sb is not None and -0.25 < sb < -0.03

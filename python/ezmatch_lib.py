@@ -655,7 +655,9 @@ def analyse(img, bands=None, sky=None, sun=None, detail=True, no_cloud=False):
 # (values are ratios) or, for keys in ABS_TOL, an absolute difference.
 REL_TOL = 0.10
 REL_TOL_BY_FAMILY = {"contrast": 0.15, "detail": 0.20}
-ABS_TOL = {"sun clip radius %W": 1.0, "cloud cover": 0.05, "cloud thin share": 0.08, "cloud streaks": 0.1}
+ABS_TOL = dict([("sun clip radius %W", 1.0), ("cloud cover", 0.05), ("cloud thin share", 0.08), ("cloud streaks", 0.1)] +
+               [("%s clear share" % z, 0.1) for z in ("sky low away", "sky low toward sun", "sky mid away",
+                                                      "sky mid toward sun", "horizon away", "horizon toward sun")])
 # Framing, not look: reported so the artist knows, never counted as a miss.
 INFO_ONLY = ("sun x", "sun height")
 
@@ -802,7 +804,18 @@ BASE_RESIDUALS = (["sky brightness", "sky mid away L/sky", "sky low away R/B", "
                   ["%s %s %s" % (z, sd, f) for f in ("contrast", "L/sky", "R/B") for z in ("far", "mid")
                    for sd in ("toward sun", "away")])
 BASE_PRIOR = (0.03, 0.003)
-BASE_MIN_SKY_KEYS = 4   # fewer sky keys compared than this: the sky's sliders stay out of the base
+BASE_MIN_SKY_KEYS = 4   # (0.9) fewer sky keys compared than this: the base is skipped
+
+
+def base_sky_keys(ref):
+    """The base stage's sky keys the reference shows (against the anchor it would share), or None
+    when they can't pin the sky's two sliders: it needs 'sky brightness' (exposure) and a sky
+    R/B (warmth). A deck can leave just those two, read off 'horizon away'."""
+    keys = [k for k in BASE_RESIDUALS if k.startswith("sky") or k.startswith("horizon")]
+    seen = [k for k, v in zip(keys, residuals(ref, ref, keys)) if v is not None]
+    if "sky brightness" in seen and [k for k in seen if k.endswith("R/B")]:
+        return seen
+    return None
 
 
 GLOW_RESIDUALS = ["sun clip radius %W", "glow L(.25W)/L(.09W)", "glow L(.44W)/L(.09W)",
@@ -813,12 +826,19 @@ GLOW_RESIDUALS = ["sun clip radius %W", "glow L(.25W)/L(.09W)", "glow L(.44W)/L(
 # Size and wisps are left to the artist: the statistics barely see size, and streaks are weak.
 CLOUD_SLIDERS = [("easy_cover", "lin", -1.0, 1.0, 0.1, 0.3), ("easy_softness", "lin", -1.0, 1.0, 0.25, 0.5),
                  ("easy_underside", "lin", -1.0, 1.0, 0.25, 0.5), ("easy_lit", "lin", -1.0, 1.0, 0.3, 0.4)]
-CLOUD_RESIDUALS = ["cloud cover", "cloud dark L/sky", "cloud lit L/sky", "cloud thin share"]
+# Where the cloud is, not only how much: each sky zone's clear share (two decks of the same cover
+# that hide different zones read apart; the matched comp mustn't hide the zones the reference shows).
+CLEAR_SHARE_KEYS = ["%s clear share" % z for z in ("sky low away", "sky low toward sun", "sky mid away",
+                                                   "sky mid toward sun", "horizon away", "horizon toward sun")]
+CLOUD_RESIDUALS = ["cloud cover", "cloud dark L/sky", "cloud lit L/sky", "cloud thin share"] + CLEAR_SHARE_KEYS
 CLOUD_PRIOR = (0.03, 0.003)   # the pull toward the start: firm at first, light at the end
 # Cover first, on its own: it changes every other cloud number too.
 CLOUD_FIRST = [(("easy_cover",), ["cloud cover"], 5)]
 # Shares near 0 would make log ratios explode: compare them with this much added to both.
-RES_OFFSET = {"cloud cover": 0.05, "cloud thin share": 0.05, "cloud streaks": 0.05}
+RES_OFFSET = dict([("cloud cover", 0.05), ("cloud thin share", 0.05), ("cloud streaks", 0.05)] +
+                  # (0.5: a share moves in steps as cloud crosses the clear cut; softer than cover)
+                  [("%s clear share" % z, 0.5) for z in ("sky low away", "sky low toward sun", "sky mid away",
+                                                          "sky mid toward sun", "horizon away", "horizon toward sun")])
 
 
 def _value(d, k):

@@ -447,6 +447,7 @@ def _why_words(why, t):
 
 
 _LAST = {}   # each kind's typical miss after its last match (match all's second pass reads it)
+_MOVED = {}  # whether each kind's last match moved its sliders (kept a step)
 
 
 # Sky-only matches (sky rest, glow) reading the comp with EzCloudGen off: off. With the clouds off a
@@ -583,10 +584,9 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
         ref = _ref_desc(n)
         keys = list(stage.get("keys") or t["keys"]())
         if multi:
-            sky_keys = [k_ for k_ in keys if k_.startswith("sky") or k_.startswith("horizon")]
-            seen = [k_ for k_ in sky_keys if ref.get(k_) == ref.get(k_) and ref.get(k_) is not None]
-            if "sky." in by_prefix and (len(seen) < BASE_MIN_SKY_KEYS or
-                                        not [k_ for k_ in seen if k_.startswith("sky low away")]):
+            # Keys the reference shows, read against the anchor zone it would share (the first
+            # of ANCHOR_ZONES it shows: 'horizon away' when a deck hides the low sky).
+            if "sky." in by_prefix and base_sky_keys(ref) is None:
                 # Too little clear sky (cloud hides it): without the sky to tell them apart, the
                 # haze alone would take the blame for a whiter sky (haze 3+ on a cloud deck). The
                 # base is skipped; match all then runs sky and haze one after the other, as before.
@@ -701,6 +701,7 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                     "left": [k_ for k_, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
                              if v is not None and abs(v) > 0.1]})
     _LAST[label] = after if kept else before
+    _MOVED[label] = bool(kept) and any(abs((b_ or 0) - (a_ or 0)) > 1e-6 for _, a_, b_ in rows)
     measure()
     n["status"].setValue("%s on %s: miss %.0f%% -> %.0f%%" % (title[9:], lead.name(), 100 * before, 100 * min(after, before)))
     if quiet:
@@ -777,14 +778,19 @@ def match_all():
     n = _group()
     n["match_undo"].setValue("")
     _LAST.clear()
+    _MOVED.clear()
     t0 = time.time()
     out = []
     stopped = False
     base_skipped = False
     for label, kind, stage in _all_steps():
         if base_skipped and stage.get("hold"):
-            # No base stage: the sky and haze rest steps move every slider (the 0.6 order).
+            # No base stage: the sky and haze rest steps move every slider (the 0.6 order), but
+            # the sky's own haze is held (with the depth haze free, the sky took its share), and
+            # the sky gets the renders for all six.
             stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
+            if kind == "sky":
+                stage.update(hold=("easy_haze",), prior=SKY_PRIOR, max_renders=16)
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
         if label == "base" and res and res.startswith("skipped"):
             base_skipped = True
@@ -797,6 +803,12 @@ def match_all():
         label, kind, stage = _all_steps()[0]
         res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=6))
         out.append("match %s, second pass: %s" % (TITLES["base"], res))
+    # The clouds were matched under the sky and haze as they were then: once more, briefly,
+    # where they still miss after sky and haze moved.
+    moved = [k_ for k_ in ("base", "sky", "haze") if _MOVED.get(k_)]
+    if not stopped and moved and (_LAST.get("clouds") or 0.0) > 0.05 and "clouds" in _LAST:
+        res = _match("clouds", quiet=True, chain=True, second=True, stage={"max_renders": 6})
+        out.append("match %s, second pass: %s" % (TITLES.get("clouds", "clouds"), res))
     text = "EzMatch: match all (%.0f s)\n\n" % (time.time() - t0) + "\n\n".join(out)
     nuke.message(text + "\n\n'undo match' puts every slider back.")
     return text

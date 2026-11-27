@@ -73,6 +73,26 @@ def main():
             print("cloud %2.0f%% %-8s  cover %.2f  worst key move %4.1f%%  not compared %d  %s"
                   % (100 * share, label, d.get("cloud cover", float("nan")), 100 * (math.exp(worst) - 1),
                      len(gone), "ok" if good else "FAIL"))
+    # Two decks of about the same cover, one high in the sky, one low: the clear shares tell
+    # them apart (match clouds sees where the cloud is, not only how much).
+    hi, lo = [0.0] * (W * H), [0.0] * (W * H)
+    full = blobs(0.4, seed=5)
+    for i, a in enumerate(full):
+        (hi if (i // W) < SKY // 2 else lo)[i] = a
+    flip = [0.0] * (W * H)
+    for i, a in enumerate(hi):
+        y, x = i // W, i % W
+        yy = SKY - 1 - y
+        if 0 <= yy < SKY:
+            flip[yy * W + x] = a
+    dh, dl = S.describe(clouded(base, hi, 0.35)), S.describe(clouded(base, flip, 0.35))
+    r = L.residuals(dh, dl, L.CLOUD_RESIDUALS)
+    share = [abs(v) for k, v in zip(L.CLOUD_RESIDUALS, r) if v is not None and k.endswith("clear share")]
+    good = abs(dh.get("cloud cover", 0) - dl.get("cloud cover", 0)) < 0.05 and share and max(share) > 0.1
+    ok &= good
+    print("deck high vs low: cover %.2f / %.2f, largest clear-share residual %.2f  %s" % (
+        dh.get("cloud cover", float("nan")), dl.get("cloud cover", float("nan")), max(share or [0]),
+        "ok" if good else "FAIL"))
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

@@ -34,6 +34,8 @@ START = dict([("sky." + k, v) for k, v in S.SKY_START.items()] +
 TRUTH = dict(START, **{"sky.easy_exposure": 0.25, "sky.easy_warmth": -0.15, "haze.easy_haze": 1.4,
                        "haze.easy_warmth": 0.15})
 _CACHE = {}
+DECK = [False]   # cloud hides the low and mid sky away from the sun (both sides)
+HIDDEN = ("sky low away", "sky mid away")
 
 
 def render(st):
@@ -78,7 +80,16 @@ def render(st):
 def describe(st):
     img = render(st)
     sky = L.skyline_from_line(img, SKY, SKY)
-    return L.analyse(img, sky=sky, sun=L.sun_at(S.SUN_X, S.SUN_Y), detail=False)["desc"]
+    d = L.analyse(img, sky=sky, sun=L.sun_at(S.SUN_X, S.SUN_Y), detail=False)["desc"]
+    if DECK[0]:
+        # As describe() reads zones a deck hides (under CLEAR_ANCHOR_SHARE / CLEAR_MIN_SHARE
+        # clear): not compared. The anchor and 'sky brightness' are then read off what's left.
+        d = dict((k, v) for k, v in d.items() if not any(k.startswith(z) for z in HIDDEN))
+        d["sky brightness"] = float("nan")
+        for k in list(d):
+            if k.endswith(" L/sky") and not k.startswith("cloud"):
+                d[k] = float("nan")
+    return d
 
 
 def prefixed(kind, table):
@@ -149,6 +160,33 @@ def main():
     good = move <= 0.05
     ok &= good
     print("again from there: largest slider move %.3f  %s" % (move, "PASS" if good else "FAIL"))
+    # Cloud hides the low and mid sky away from the sun (their keys gone, L/sky and sky brightness
+    # unreadable as stored): the base runs on the 'horizon away' anchor (match all's guard), and
+    # still finds the four sliders the picture pins there.
+    DECK[0] = True
+    ref = describe(TRUTH)
+    seen = L.base_sky_keys(ref)
+    print("deck over the away sky: anchor %s, base sky keys %s" % (L.common_anchor(ref, ref), seen))
+    good = seen is not None
+    if good:
+        st.clear()
+        st.update(TRUTH)
+        pin = L.pinned_sliders(ref, list(L.BASE_RESIDUALS), dict(TRUTH), sm, tol)
+        base = dict(START)
+        flow_base(ref, base)
+        off = {"sky.easy_exposure": abs(base["sky.easy_exposure"] - TRUTH["sky.easy_exposure"]) / 0.1,
+               "sky.easy_warmth": abs(base["sky.easy_warmth"] - TRUTH["sky.easy_warmth"]) / 0.1,
+               "haze.easy_haze": abs(base["haze.easy_haze"] / TRUTH["haze.easy_haze"] - 1) / 0.15,
+               "haze.easy_warmth": abs(base["haze.easy_warmth"] - TRUTH["haze.easy_warmth"]) / 0.1}
+        good = all(off[k] <= 1 for k in off if pin[k] >= 0.02)
+        print("  pinned: " + "  ".join("%s %.3f" % (k.replace("easy_", ""), v) for k, v in pin.items()))
+        again = dict(base)
+        flow_base(ref, again)
+        move = max(abs(again[k] - base[k]) for k in base)
+        good &= move <= 0.05
+        print("  base on the fallback anchor: %s  rms %.3f  again moves %.3f" % (show("deck", base), rms(ref, base), move))
+    ok &= good
+    print("  %s" % ("PASS" if good else "FAIL"))
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
