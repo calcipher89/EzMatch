@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.10.1"
+VERSION = "0.11.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")

@@ -6,6 +6,14 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.11.0: match all keeps to one 112 s deadline (its start and end reads counted) and no longer
+runs a second sky-and-haze pass (it changed nothing on the Rocky photo). The sky-and-haze stage,
+the haze and the glow always get one step at their own try time; the clouds and the sky's rest
+run only when the time left, after the haze and glow are kept theirs, fits a step. A comp whose
+sky shows no cloud skips the clouds at once, and says so when the reference has cloud (the deck
+may be below the camera). The sky-and-haze stage also moves the sky's haze, which with
+EzAtmosScatter 1.3 sets the haze layer's height too.
+
 v0.10.1: match all matches the picture, not the settings. A step that would hide sky the
 reference shows is refused; a slider the picture can't pin stays near where it was (the haze
 amount in the sky-and-haze stage, the clouds' softness, underside and lit); and if the picture's

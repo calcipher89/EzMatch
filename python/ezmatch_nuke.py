@@ -781,7 +781,7 @@ def _all_steps():
         ("clouds", "clouds", {"max_renders": 16, "hold": ("easy_softness", "easy_underside", "easy_lit"),
                               "prior": CLOUD_PRIOR, "guard": SKY_RESIDUALS}),
         # The rest of each, with the base's sliders held firm.
-        ("sky", "sky", {"names": sky_names, "hold": ("easy_exposure", "easy_warmth"), "prior": SKY_PRIOR,
+        ("sky", "sky", {"names": sky_names, "hold": ("easy_exposure", "easy_warmth", "easy_haze"), "prior": SKY_PRIOR,
                         "max_renders": 10, "first": (), "no_cloud": True}),
         ("haze", "haze", {"names": haze_names, "hold": ("easy_haze", "easy_warmth"), "prior": SKY_PRIOR,
                           "max_renders": 8, "first": ()}),

@@ -781,12 +781,13 @@ SKY_PRIOR = (0.03, 0.003)
 # Match sun glow: EzSunGlow's core and bloom on the clipped core, the rings and the sky round the sun.
 GLOW_SLIDERS = [("core", "lin", 0.0, 2.0, 0.2, 0.5), ("core_size", "log", 0.1, 5.0, 0.25, 0.5),
                 ("bloom", "lin", 0.0, 2.0, 0.1, 0.3), ("bloom_size", "log", 1.0, 40.0, 0.25, 0.5)]
-# Match all's first stage: the sky's exposure and warmth and the haze's amount and warmth in one
+# Match all's first stage: the sky's exposure, warmth and haze (EzAtmosScatter 1.3: its haze also
+# sets the haze layer's height, which the land haze inherits) and the land haze's amount and warmth in one
 # solve. The haze veils the sky and the sky's light colours the haze, so solved one after the
 # other the sky takes the haze's share (and its warmth with the wrong sign) and the haze undoes
 # it. Sliders are named "<kind>.<slider>"; keys: the sky away from the sun, and the far and mid
 # land's contrast, brightness and warmth.
-BASE_PARTS = (("sky", ("easy_exposure", "easy_warmth")), ("haze", ("easy_haze", "easy_warmth")))
+BASE_PARTS = (("sky", ("easy_exposure", "easy_warmth", "easy_haze")), ("haze", ("easy_haze", "easy_warmth")))
 
 
 def base_sliders():
