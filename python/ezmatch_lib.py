@@ -335,13 +335,18 @@ def detail_map(img, r=2):
     return out
 
 
-def describe(img, reg, sky, sun, detail=True):
+def describe(img, reg, sky, sun, detail=True, no_cloud=False):
     """The look descriptor. Every value is a ratio, so exposure, grade gain and framing
-    change it little. Keys are stable names used by the readout."""
-    grid = {}
-    clouds = cloud_stats(img, sky, sun, grid_out=grid)
-    # None: the sky is too grey to tell cloud from it (the zones keep their brighter half).
-    grid = near_cloud(grid) if grid else None
+    change it little. Keys are stable names used by the readout. no_cloud: the image is known
+    to have no cloud (a comp read with its clouds off): every sky pixel is clear sky and the
+    cloud numbers are left out."""
+    if no_cloud:
+        clouds, grid = {}, set()
+    else:
+        grid = {}
+        clouds = cloud_stats(img, sky, sun, grid_out=grid)
+        # None: the sky is too grey to tell cloud from it (the zones keep their brighter half).
+        grid = near_cloud(grid) if grid else None
     sky_zone = lambda k: k.startswith("sky") or k.startswith("horizon")
     st = {k: _stats(img, v, sky_zone(k), grid if sky_zone(k) else None, sun=sun,
                     min_share=CLEAR_ANCHOR_SHARE if k == "sky_low_away" else CLEAR_MIN_SHARE)
@@ -405,10 +410,34 @@ CLOUD_BLOCK = 8      # proxy pixels per block side
 CLOUD_MIN_CHROMA = 0.08   # a sky less coloured than this can't tell cloud from sky
 
 
-def _features(u, v, d):
+CLOUD_D_KNOTS = (0.06, 0.1, 0.15, 0.22, 0.32, 0.45, 0.65)   # widths from the sun
+CLOUD_T_KNOTS = (0.0, 0.03, 0.08, 0.16, 0.3)             # frame heights above the skyline
+
+
+def _hats(x, knots):
+    """Piecewise-linear 'hat' terms over the knots (the first and last ones run flat beyond):
+    any smooth profile along x, with no shape assumed."""
+    out = []
+    for i, k in enumerate(knots):
+        lo = knots[i - 1] if i > 0 else None
+        hi = knots[i + 1] if i + 1 < len(knots) else None
+        if x <= k:
+            v = 1.0 if lo is None else max(0.0, (x - lo) / (k - lo))
+        else:
+            v = 1.0 if hi is None else max(0.0, (hi - x) / (hi - k))
+        out.append(v)
+    return out[1:]   # the constant term carries the first
+
+
+def _features(u, v, d, t=None):
+    """Smooth terms for the clear sky's colour: low order in x and y, a profile along the height
+    above the skyline (t, frame heights: the horizon's haze pales the sky just above it) and a
+    profile along the distance from the sun (d, widths: the glow, whatever its shape)."""
     f = [1.0, u, v, u * u, u * v, v * v]
+    if t is not None:
+        f += _hats(t, CLOUD_T_KNOTS)
     if d is not None:
-        f += [_math.exp(-d / 0.04), _math.exp(-d / 0.15), _math.exp(-d / 0.4)]
+        f += _hats(d, CLOUD_D_KNOTS)
     return f
 
 
@@ -436,6 +465,9 @@ def cloud_stats(img, sky, sun, grid_out=None):
            "cloud dark R/B": float("nan"), "cloud lit R/B": float("nan"), "cloud thin share": float("nan"),
            "cloud streaks": float("nan")}
     pts, blocks = [], {}
+    # The sky's own hue, roughly (blue by day: +1; orange at sunset: -1), from its upper half.
+    sample = [img.at(x, y) for x in range(0, w, 8) for y in range(0, max(1, int(min(sky["rows"]) * 0.5)), 4)]
+    sign0 = 1.0 if median([c[2] - c[0] for c in sample] or [1.0]) >= 0 else -1.0
     for x in range(w):
         top = sky["rows"][x] - 0.01 * h
         for y in range(0, int(max(0, top))):
@@ -445,41 +477,52 @@ def cloud_stats(img, sky, sun, grid_out=None):
                 if d < CLOUD_SUN_R:
                     continue
             c = img.at(x, y)
-            if d is not None and d < CLOUD_GLARE_R and max(c) >= 0.995:
-                continue   # clipped glare round the sun: no colour to judge (kept as sky)
+            if max(c) >= 0.995 and ((min(c) < 0.995 and (c[2] - c[0]) * sign0 > 0) or
+                                    (d is not None and d < CLOUD_GLARE_R)):
+                # Sky with its own colour clipped (blue by day: its hue is unreliable), or white
+                # glare round the sun: not judged, so kept as sky. Clipped cloud still counts
+                # (warm-lit cloud clips red first; white cloud away from the sun).
+                continue
             r, g, b = _lin(c[0]), _lin(c[1]), _lin(c[2])
-            p_ = (x, y, _features((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5, d),
-                  (b - r) / (b + r + 1e-4), 0.2126 * r + 0.7152 * g + 0.0722 * b, r / max(b, 1e-6))
+            p_ = (x, y, _features((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5, d,
+                                  max(0.0, sky["rows"][x] - y - 0.5) / h),
+                  b - r, 0.2126 * r + 0.7152 * g + 0.0722 * b, r / max(b, 1e-6), b + r)
             pts.append(p_)
             blocks.setdefault((x // CLOUD_BLOCK, y // CLOUD_BLOCK), []).append(p_)
     if len(pts) < 50:
         return out
     # Which way the sky is coloured: blue (chroma > 0) or orange (< 0).
-    cs = [p_[3] for p_ in pts]
+    cs = [p_[3] / (p_[6] + 1e-4) for p_ in pts]
     sign = 1.0 if pct(cs, 90) >= -pct(cs, 10) else -1.0
     env = []
     for bl in blocks.values():
         if len(bl) < CLOUD_BLOCK * CLOUD_BLOCK // 4:
             continue
+        # Colour as b - r in linear light: clear sky and glow add up in it, and grey cloud over
+        # the sky scales it by (1 - opacity), so a smooth surface can follow the clear sky.
+        s_bl = median([p_[6] for p_ in bl])
         top = pct([sign * p_[3] for p_ in bl], 90)
-        best = [p_ for p_ in bl if sign * p_[3] >= top - 0.01]
-        f = [mean(col) for col in zip(*[p_[2] for p_ in bl])]
-        env.append((f, top, _math.log(median([p_[4] for p_ in best]) + 1e-4)))
+        best = [p_ for p_ in bl if sign * p_[3] >= top - 0.01 * s_bl]
+        # Placed where its most coloured pixels are, not at the block's middle: the sky's colour
+        # can change across a block (the edge of the glare round the sun).
+        f = [mean(col) for col in zip(*[p_[2] for p_ in best])]
+        env.append((f, top, _math.log(median([p_[4] for p_ in best]) + 1e-4), mean([p_[6] for p_ in best])))
     if len(env) < 4:
         return out
     keep = env
     for it in range(6):
         cc = _fit([e[0] for e in keep], [e[1] for e in keep])
         # Upper envelope: keep the blocks that reach the surface (cloudy ones fall below it).
-        nk = [e for e in env if e[1] >= _dot(cc, e[0]) - 0.02]
+        nk = [e for e in env if e[1] >= _dot(cc, e[0]) - 0.02 * e[3]]
         if len(nk) < 4 or nk == keep:
             break
         keep = nk
     cl = _fit([e[0] for e in keep], [e[2] for e in keep])
+    cs_ = _fit([e[0] for e in keep], [e[3] for e in keep])
     ops, grid = [], {}
     for p_ in pts:
         c_sky = _dot(cc, p_[2])
-        if c_sky < CLOUD_MIN_CHROMA:
+        if c_sky < CLOUD_MIN_CHROMA * max(_dot(cs_, p_[2]), 1e-6):
             continue
         o = min(1.0, max(0.0, 1.0 - sign * p_[3] / c_sky))
         ops.append((o, p_[4] / max(_math.exp(_dot(cl, p_[2])), 1e-6), p_[5]))
@@ -576,7 +619,7 @@ def detect(img):
     return {"line": (left, right), "skyline_conf": sky["conf"], "sun": find_sun(img, sky)}
 
 
-def analyse(img, bands=None, sky=None, sun=None, detail=True):
+def analyse(img, bands=None, sky=None, sun=None, detail=True, no_cloud=False):
     """Describe an image. sky / sun come from the handles when given, else from detection.
     With a sun handle, the clipped core is still measured round that point."""
     sky = sky or find_skyline(img)
@@ -586,7 +629,7 @@ def analyse(img, bands=None, sky=None, sun=None, detail=True):
     elif sun["in_frame"]:
         sun = dict(sun, clip_r=clip_radius_at(img, sky, sun))
     reg = regions(img, sky, sun, bands)
-    return {"skyline": sky, "sun": sun, "desc": describe(img, reg, sky, sun, detail)}
+    return {"skyline": sky, "sun": sun, "desc": describe(img, reg, sky, sun, detail, no_cloud)}
 
 
 # ----------------------------------------------------------------------------- compare
@@ -914,6 +957,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
                 break   # no renders left to measure it again and step
             J_measured[0] = True
             J = jacobian(u, e)
+            best_at = max(best_at, renders[0])   # probing the slopes isn't a try that failed
             fresh = True
             frozen = [max([abs(x) for x in J[j]] or [0.0]) < 1e-6 for j in range(k)]
         if all(frozen):
@@ -1121,10 +1165,12 @@ def look_warnings(look, comp=None):
     cc = t.get("cloud cover")
     if cc is None or cc != cc:
         w.append("the look's sky was too grey to read clouds: match clouds is skipped")
-    if _older(look.get("ezmatch") or "", "0.6.0"):
-        w.append("the look was saved by EzMatch %s, which read the sky zones with their cloud in: "
-                 "measure the shot again and save it over, or the sky match aims a little off"
-                 % (look.get("ezmatch") or "before 0.6"))
+    if _older(look.get("ezmatch") or "", "0.7.0"):
+        w.append("the look was saved by EzMatch %s, which read %s: measure the shot again and save it "
+                 "over, or the sky and cloud matches aim a little off"
+                 % (look.get("ezmatch") or "before 0.6",
+                    "the sky zones with their cloud in" if _older(look.get("ezmatch") or "", "0.6.0")
+                    else "hazy or warm clear sky as a little cloud"))
     return w
 
 

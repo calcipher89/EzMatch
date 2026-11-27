@@ -6,6 +6,13 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.7.0: clear sky told from haze. The clouds' clear-sky colour is now fitted as blue minus red
+in linear light (clear sky and glow add up there, and cloud scales it), along the height above
+the horizon and the distance from the sun with no shape assumed; sky whose blue is clipped and
+white glare round the sun aren't judged. A hazy, warm or glowing clear sky no longer reads as
+thin cloud (it read up to 24% cover on a cloudless test sky; now 1-3%). Cloud numbers change a
+little, so looks saved before 0.7 say to measure them again.
+
 v0.6.0: matching with clouds in the sky. The comp's horizon is found from the land only (cloud
 depth and **cloud alpha** no longer pass for it). The sky zones and glow rings read clear sky
 only, filling in what cloud hides, and say when a zone is too cloudy to compare. Match sky
@@ -133,10 +140,12 @@ resolution, and both are put back after. If the first try takes over 10 s (Blink
 it asks before going on.
 
 The clouds are found from the picture alone, the same way in both images. Cloud is grey or
-white and clear sky is coloured, so the clear sky's colour is taken as the most coloured pixels
-in each block of the sky, fitted with a smooth surface (low order across the sky, plus the glow
-round the sun) and refitted on the blocks that reach it. Each pixel's loss of colour against
-that surface is its opacity: **cloud cover** is the mean opacity of the sky (the horizon haze
+white and clear sky is coloured, so the clear sky's colour (blue minus red, in linear light) is
+taken as the most coloured pixels in each block of the sky, fitted with a smooth surface (low
+order across the sky, plus free profiles along the height above the horizon and the distance
+from the sun) and refitted on the blocks that reach it. Grey cloud over the sky scales that
+colour by one minus its opacity, so each pixel's loss of colour against the surface is its
+opacity. Sky whose blue has clipped, and white glare round the sun, aren't judged: **cloud cover** is the mean opacity of the sky (the horizon haze
 counts too), **thin share** the share of the cloud between 0.15 and 0.6 opacity, and dark and
 lit cloud the 20th and 80th percentiles of the dense cloud's brightness over the clear sky's
 there. It needs a coloured sky (blue by day, or orange): a white or grey overcast sky has no
@@ -250,6 +259,8 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
   sky against a reference with glow and haze no sky slider makes.
 - `tests/test_clear_sky.py`: cloud painted into a synthetic sky (0, 15 and 40%, darker and
   brighter than it) moves no sky key by 3%.
+- `tests/test_phantom_cloud.py`: a cloudless sky at haze 1 to 3 and warmth -0.3 to +0.3 reads
+  (almost) no cloud and every sky zone clear.
 - `tests/test_regions.py`: the comp's horizon from depth with cloud depth in the sky.
 - `tests/nuke_acceptance.py`: the acceptance runs in NukeX (cases A, B, C), with a
   `--diagnose` mode (truth sliders' miss at full quality and in draft, time split per try).
