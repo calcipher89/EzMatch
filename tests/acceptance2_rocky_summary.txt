@@ -1,0 +1,189 @@
+Acceptance 2 (plan r1), Rocky sunset: the r27 bar vs EzMatch 0.10.1 match all. NukeX 15.1v3 GPU, 2026-11-27. Numbers only.
+Reference: Jeff's photo (not in this repo), crop 3 px top / 22 px bottom.
+r27: the approved final still (rocky_sunset_r27_best.png, 1920x1080) read in as the comp, measured on the same handles as the scene (scaled).
+match all: rocky_sunset_looks_draft.nk (r27 settings, Easy-slider tools) + EzSunGlow, all Easy sliders neutral, match all pressed once, 960x540.
+Misses are against the photo; typical = rms over the compared keys of that kind.
+
+VERDICT (closer to the photo)
+  kind      r27      match all   closer
+  sky       14.5%    11.8%       match all
+  haze      13.5%    11.0%       match all
+  glow      34.4%    10.5%       match all (sun clip radius 8.53 photo: r27 2.67, match all 6.99)
+  horizon   17.1%    17.9%       r27, by 0.8 points (rms of horizon toward sun / away L/sky and R/B; both -26% on horizon toward sun R/B)
+  clouds    101.1%   56.6%       match all (not part of the bar; both far off)
+  match all time: 142.9 s (the bar is under 2 minutes: over by 23 s)
+Not compared on either comp: glow L(.25W)/L(.09W) and L(.44W)/L(.09W) (the photo's sun is clipped there).
+
+PER ZONE
+Z neutral sky    typical 14.5% (16 of 18 keys)
+Z neutral sky    sky brightness                     ref 0.805    comp 0.759    miss -5.6%
+Z neutral sky    sky low toward sun L/sky           ref 1.090    comp 1.130    miss +3.7%
+Z neutral sky    sky mid toward sun L/sky           ref 1.194    comp 1.187    miss -0.6%
+Z neutral sky    sky mid away L/sky                 ref 1.106    comp 0.922    miss -16.7%
+Z neutral sky    horizon toward sun L/sky           ref 0.992    comp 1.054    miss +6.2%
+Z neutral sky    horizon away L/sky                 ref 0.881    comp 0.975    miss +10.6%
+Z neutral sky    sky low toward sun R/B             ref 2.680    comp 2.616    miss -2.4%
+Z neutral sky    sky low away R/B                   ref 3.002    comp 2.415    miss -19.5%
+Z neutral sky    sky mid toward sun R/B             ref 1.247    comp 1.759    miss +41.0%
+Z neutral sky    sky mid away R/B                   ref 1.548    comp 1.630    miss +5.3%
+Z neutral sky    horizon toward sun R/B             ref 4.795    comp 3.571    miss -25.5%
+Z neutral sky    horizon away R/B                   ref 3.146    comp 3.011    miss -4.3%
+Z neutral sky    sky low toward sun G/M             ref 1.070    comp 0.983    miss -8.1%
+Z neutral sky    sky low away G/M                   ref 0.978    comp 0.947    miss -3.1%
+Z neutral sky    sky mid toward sun G/M             ref 1.018    comp 1.034    miss +1.6%
+Z neutral sky    sky mid away G/M                   ref 1.019    comp 0.972    miss -4.6%
+Z neutral sky    glow L(.25W)/L(.09W)               ref -        comp 0.755    not compared (ref hidden)
+Z neutral sky    glow L(.44W)/L(.09W)               ref -        comp 0.625    not compared (ref hidden)
+Z neutral haze   typical 12.9% (16 of 16 keys)
+Z neutral haze   far toward sun contrast            ref 0.195    comp 0.193    miss -0.9%
+Z neutral haze   far away contrast                  ref 0.308    comp 0.361    miss +17.0%
+Z neutral haze   mid toward sun contrast            ref 0.181    comp 0.225    miss +24.5%
+Z neutral haze   mid away contrast                  ref 0.250    comp 0.280    miss +11.9%
+Z neutral haze   far toward sun L/sky               ref 0.776    comp 0.735    miss -5.2%
+Z neutral haze   far away L/sky                     ref 0.624    comp 0.561    miss -10.1%
+Z neutral haze   mid toward sun L/sky               ref 0.685    comp 0.729    miss +6.4%
+Z neutral haze   mid away L/sky                     ref 0.501    comp 0.551    miss +9.9%
+Z neutral haze   far toward sun R/B                 ref 3.273    comp 3.064    miss -6.4%
+Z neutral haze   far away R/B                       ref 2.125    comp 1.750    miss -17.7%
+Z neutral haze   mid toward sun R/B                 ref 2.973    comp 2.403    miss -19.2%
+Z neutral haze   mid away R/B                       ref 1.433    comp 1.447    miss +1.0%
+Z neutral haze   glow L/sky far                     ref -        comp -        miss +5.5%
+Z neutral haze   glow L/sky mid                     ref -        comp -        miss -3.2%
+Z neutral haze   glow R/B far                       ref -        comp -        miss +13.7%
+Z neutral haze   glow R/B mid                       ref -        comp -        miss -20.0%
+Z neutral clouds typical 59.5% (10 of 10 keys)
+Z neutral clouds cloud cover                        ref 0.389    comp 0.113    miss -62.9%
+Z neutral clouds cloud dark L/sky                   ref 0.259    comp 0.423    miss +63.3%
+Z neutral clouds cloud lit L/sky                    ref 0.802    comp 1.771    miss +120.9%
+Z neutral clouds cloud thin share                   ref 0.439    comp 0.901    miss +94.3%
+Z neutral clouds sky low away clear share           ref 0.694    comp 0.381    miss -26.2%
+Z neutral clouds sky low toward sun clear share     ref 0.760    comp 0.826    miss +5.3%
+Z neutral clouds sky mid away clear share           ref 0.657    comp 0.360    miss -25.7%
+Z neutral clouds sky mid toward sun clear share     ref 0.608    comp 0.848    miss +21.6%
+Z neutral clouds horizon away clear share           ref 0.499    comp 0.958    miss +46.0%
+Z neutral clouds horizon toward sun clear share     ref 1.000    comp 1.000    miss +0.0%
+Z neutral glow   typical 34.5% (4 of 6 keys)
+Z neutral glow   sun clip radius %W                 ref 8.544    comp 2.670    miss -68.8%
+Z neutral glow   glow L(.25W)/L(.09W)               ref -        comp 0.755    not compared (ref hidden)
+Z neutral glow   glow L(.44W)/L(.09W)               ref -        comp 0.625    not compared (ref hidden)
+Z neutral glow   sky low toward sun L/sky           ref 1.090    comp 1.130    miss +3.7%
+Z neutral glow   sky mid toward sun L/sky           ref 1.194    comp 1.187    miss -0.6%
+Z neutral glow   sky brightness                     ref 0.805    comp 0.759    miss -5.6%
+Z match_all sky    typical 11.8% (16 of 18 keys)
+Z match_all sky    sky brightness                     ref 0.805    comp 0.761    miss -5.5%
+Z match_all sky    sky low toward sun L/sky           ref 1.090    comp 1.169    miss +7.3%
+Z match_all sky    sky mid toward sun L/sky           ref 1.194    comp 1.259    miss +5.4%
+Z match_all sky    sky mid away L/sky                 ref 1.106    comp 0.928    miss -16.1%
+Z match_all sky    horizon toward sun L/sky           ref 0.992    comp 1.068    miss +7.6%
+Z match_all sky    horizon away L/sky                 ref 0.881    comp 0.969    miss +10.0%
+Z match_all sky    sky low toward sun R/B             ref 2.680    comp 2.352    miss -12.2%
+Z match_all sky    sky low away R/B                   ref 3.002    comp 2.557    miss -14.8%
+Z match_all sky    sky mid toward sun R/B             ref 1.247    comp 1.504    miss +20.6%
+Z match_all sky    sky mid away R/B                   ref 1.548    comp 1.725    miss +11.4%
+Z match_all sky    horizon toward sun R/B             ref 4.795    comp 3.529    miss -26.4%
+Z match_all sky    horizon away R/B                   ref 3.146    comp 3.200    miss +1.7%
+Z match_all sky    sky low toward sun G/M             ref 1.070    comp 1.072    miss +0.2%
+Z match_all sky    sky low away G/M                   ref 0.978    comp 0.943    miss -3.6%
+Z match_all sky    sky mid toward sun G/M             ref 1.018    comp 1.075    miss +5.5%
+Z match_all sky    sky mid away G/M                   ref 1.019    comp 0.972    miss -4.6%
+Z match_all sky    glow L(.25W)/L(.09W)               ref -        comp 0.718    not compared (ref hidden)
+Z match_all sky    glow L(.44W)/L(.09W)               ref -        comp 0.592    not compared (ref hidden)
+Z match_all haze   typical 11.0% (16 of 16 keys)
+Z match_all haze   far toward sun contrast            ref 0.195    comp 0.191    miss -2.1%
+Z match_all haze   far away contrast                  ref 0.308    comp 0.346    miss +12.2%
+Z match_all haze   mid toward sun contrast            ref 0.181    comp 0.222    miss +22.8%
+Z match_all haze   mid away contrast                  ref 0.250    comp 0.275    miss +9.7%
+Z match_all haze   far toward sun L/sky               ref 0.776    comp 0.768    miss -1.0%
+Z match_all haze   far away L/sky                     ref 0.624    comp 0.571    miss -8.5%
+Z match_all haze   mid toward sun L/sky               ref 0.685    comp 0.746    miss +9.0%
+Z match_all haze   mid away L/sky                     ref 0.501    comp 0.556    miss +11.1%
+Z match_all haze   far toward sun R/B                 ref 3.273    comp 3.392    miss +3.6%
+Z match_all haze   far away R/B                       ref 2.125    comp 1.948    miss -8.3%
+Z match_all haze   mid toward sun R/B                 ref 2.973    comp 2.720    miss -8.5%
+Z match_all haze   mid away R/B                       ref 1.433    comp 1.610    miss +12.4%
+Z match_all haze   glow L/sky far                     ref -        comp -        miss +8.2%
+Z match_all haze   glow L/sky mid                     ref -        comp -        miss -1.9%
+Z match_all haze   glow R/B far                       ref -        comp -        miss +13.1%
+Z match_all haze   glow R/B mid                       ref -        comp -        miss -18.6%
+Z match_all clouds typical 56.6% (10 of 10 keys)
+Z match_all clouds cloud cover                        ref 0.389    comp 0.088    miss -68.5%
+Z match_all clouds cloud dark L/sky                   ref 0.259    comp 0.414    miss +59.7%
+Z match_all clouds cloud lit L/sky                    ref 0.802    comp 1.630    miss +103.4%
+Z match_all clouds cloud thin share                   ref 0.439    comp 0.908    miss +95.8%
+Z match_all clouds sky low away clear share           ref 0.694    comp 0.376    miss -26.6%
+Z match_all clouds sky low toward sun clear share     ref 0.760    comp 0.800    miss +3.2%
+Z match_all clouds sky mid away clear share           ref 0.657    comp 0.355    miss -26.1%
+Z match_all clouds sky mid toward sun clear share     ref 0.608    comp 0.803    miss +17.5%
+Z match_all clouds horizon away clear share           ref 0.499    comp 0.963    miss +46.4%
+Z match_all clouds horizon toward sun clear share     ref 1.000    comp 1.000    miss +0.0%
+Z match_all glow   typical 10.5% (4 of 6 keys)
+Z match_all glow   sun clip radius %W                 ref 8.544    comp 6.993    miss -18.1%
+Z match_all glow   glow L(.25W)/L(.09W)               ref -        comp 0.718    not compared (ref hidden)
+Z match_all glow   glow L(.44W)/L(.09W)               ref -        comp 0.592    not compared (ref hidden)
+Z match_all glow   sky low toward sun L/sky           ref 1.090    comp 1.169    miss +7.3%
+Z match_all glow   sky mid toward sun L/sky           ref 1.194    comp 1.259    miss +5.4%
+Z match_all glow   sky brightness                     ref 0.805    comp 0.761    miss -5.5%
+Z r27 sky    typical 14.5% (16 of 18 keys)
+Z r27 sky    sky brightness                     ref 0.805    comp 0.778    miss -3.3%
+Z r27 sky    sky low toward sun L/sky           ref 1.090    comp 1.101    miss +1.1%
+Z r27 sky    sky mid toward sun L/sky           ref 1.194    comp 1.156    miss -3.1%
+Z r27 sky    sky mid away L/sky                 ref 1.106    comp 0.921    miss -16.8%
+Z r27 sky    horizon toward sun L/sky           ref 0.992    comp 1.029    miss +3.8%
+Z r27 sky    horizon away L/sky                 ref 0.882    comp 0.951    miss +7.9%
+Z r27 sky    sky low toward sun R/B             ref 2.680    comp 2.666    miss -0.5%
+Z r27 sky    sky low away R/B                   ref 3.002    comp 2.453    miss -18.3%
+Z r27 sky    sky mid toward sun R/B             ref 1.247    comp 1.782    miss +42.9%
+Z r27 sky    sky mid away R/B                   ref 1.548    comp 1.631    miss +5.4%
+Z r27 sky    horizon toward sun R/B             ref 4.795    comp 3.547    miss -26.0%
+Z r27 sky    horizon away R/B                   ref 3.147    comp 3.003    miss -4.6%
+Z r27 sky    sky low toward sun G/M             ref 1.070    comp 0.985    miss -8.0%
+Z r27 sky    sky low away G/M                   ref 0.978    comp 0.949    miss -3.0%
+Z r27 sky    sky mid toward sun G/M             ref 1.018    comp 1.035    miss +1.6%
+Z r27 sky    sky mid away G/M                   ref 1.019    comp 0.976    miss -4.2%
+Z r27 sky    glow L(.25W)/L(.09W)               ref -        comp 0.809    not compared (ref hidden)
+Z r27 sky    glow L(.44W)/L(.09W)               ref -        comp 0.646    not compared (ref hidden)
+Z r27 haze   typical 13.5% (16 of 16 keys)
+Z r27 haze   far toward sun contrast            ref 0.195    comp 0.193    miss -0.8%
+Z r27 haze   far away contrast                  ref 0.308    comp 0.363    miss +17.9%
+Z r27 haze   mid toward sun contrast            ref 0.181    comp 0.227    miss +25.5%
+Z r27 haze   mid away contrast                  ref 0.252    comp 0.283    miss +12.2%
+Z r27 haze   far toward sun L/sky               ref 0.776    comp 0.713    miss -8.1%
+Z r27 haze   far away L/sky                     ref 0.624    comp 0.541    miss -13.3%
+Z r27 haze   mid toward sun L/sky               ref 0.685    comp 0.706    miss +3.1%
+Z r27 haze   mid away L/sky                     ref 0.501    comp 0.535    miss +6.9%
+Z r27 haze   far toward sun R/B                 ref 3.272    comp 3.038    miss -7.2%
+Z r27 haze   far away R/B                       ref 2.126    comp 1.707    miss -19.7%
+Z r27 haze   mid toward sun R/B                 ref 2.973    comp 2.391    miss -19.6%
+Z r27 haze   mid away R/B                       ref 1.433    comp 1.433    miss +0.0%
+Z r27 haze   glow L/sky far                     ref -        comp -        miss +6.0%
+Z r27 haze   glow L/sky mid                     ref -        comp -        miss -3.5%
+Z r27 haze   glow R/B far                       ref -        comp -        miss +15.7%
+Z r27 haze   glow R/B mid                       ref -        comp -        miss -19.6%
+Z r27 clouds typical 101.1% (10 of 10 keys)
+Z r27 clouds cloud cover                        ref 0.391    comp 0.132    miss -58.7%
+Z r27 clouds cloud dark L/sky                   ref 0.259    comp 0.600    miss +131.3%
+Z r27 clouds cloud lit L/sky                    ref 0.783    comp 2.811    miss +258.8%
+Z r27 clouds cloud thin share                   ref 0.437    comp 0.944    miss +104.1%
+Z r27 clouds sky low away clear share           ref 0.693    comp 0.631    miss -5.1%
+Z r27 clouds sky low toward sun clear share     ref 0.760    comp 0.910    miss +11.9%
+Z r27 clouds sky mid away clear share           ref 0.657    comp 0.438    miss -19.0%
+Z r27 clouds sky mid toward sun clear share     ref 0.609    comp 0.897    miss +25.9%
+Z r27 clouds horizon away clear share           ref 0.499    comp 1.000    miss +50.2%
+Z r27 clouds horizon toward sun clear share     ref 1.000    comp 1.000    miss +0.0%
+Z r27 glow   typical 34.4% (4 of 6 keys)
+Z r27 glow   sun clip radius %W                 ref 8.531    comp 2.670    miss -68.7%
+Z r27 glow   glow L(.25W)/L(.09W)               ref -        comp 0.809    not compared (ref hidden)
+Z r27 glow   glow L(.44W)/L(.09W)               ref -        comp 0.646    not compared (ref hidden)
+Z r27 glow   sky low toward sun L/sky           ref 1.090    comp 1.101    miss +1.1%
+Z r27 glow   sky mid toward sun L/sky           ref 1.194    comp 1.156    miss -3.1%
+Z r27 glow   sky brightness                     ref 0.805    comp 0.778    miss -3.3%
+
+A2 match all: 142.9 s
+A2 step base pass 1: 7 renders, 38.0 s, budget 32.50783791542053, why: budget
+A2 step haze pass 1: 9 renders, 16.2 s, budget 45.0, why: renders
+A2 step glow pass 1: 9 renders, 14.4 s, budget 45.0, why: renders
+A2 step base pass 2: 7 renders, 34.2 s, budget 45.0, why: renders
+A2 sliders after match all: {"sky": {"easy_exposure": -0.036, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.085, "easy_glow": 1.0, "easy_halo": 0.0}, "haze": {"easy_haze": 1.135, "easy_exposure": 0.0, "easy_warmth": -0.028, "easy_glow": 1.0}, "clouds": {"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}, "glow": {"core": 0.203, "core_size": 1.5, "bloom": 0.157, "bloom_size": 8.0}}
+  match clouds: skipped, no time left
+  match sky: skipped, no time left
+  Overall typical miss 33% -> 28%.
