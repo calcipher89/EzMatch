@@ -6,6 +6,15 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.10.0: match all under a cloud deck. 'sky brightness' and every L/sky key are read against the
+first zone both pictures show clear (sky low away, sky mid away, horizon away, horizon toward
+sun; clipped zones not compared), so a deck over the low sky no longer takes out the sky, haze
+and glow brightness keys, and the sky-and-haze stage runs on it. A key a try hides counts as a
+miss (it used to count as matched, and the search walked into it); a slider whose probe moves
+nothing by 1% is left alone, and a step cut to its largest size must gain 2%. Match clouds also
+compares each sky zone's clear share (where the cloud is, not only how much), and gets a short
+second pass after sky and haze have moved.
+
 v0.9.0: hazy sunset skies. A warm horizon band that fades away from the sun no longer reads as
 cloud: the clear-sky colour now changes with azimuth along each height above the horizon, and a
 chroma deficit under 4% of the sky's brightness counts as clear sky (a nearly grey hazy sky read

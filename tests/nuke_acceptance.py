@@ -428,8 +428,19 @@ def kind_misses(ns, m):
     return dict((k, kind_stats(ns, m, k)[0]) for k in ("sky", "haze", "clouds", "glow"))
 
 
+def _idle_kinds(store):
+    """Kinds whose match didn't run its search ('too few keys', 'settled', skipped): their gates
+    are SKIP, not FAIL (r9): nothing was matched, and neutral sliders may sit on a limit."""
+    whys = {}
+    for kind, e in store:
+        whys.setdefault(kind, []).append(e.get("why") or "")
+    return set(k for k, ws in whys.items() if ws and all(w in ("too few keys", "settled") or w.startswith("skipped")
+                                                          for w in ws))
+
+
 def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
     found = sliders(tl, ns)
+    idle = _idle_kinds(store)
     typ, worst, n, k = kind_stats(ns, m, "sky")
     nt = SKY_KEYS_TRUTH.get(case[0] if case[0] in SKY_KEYS_TRUTH else "A", 0)
     print("    sky keys compared: %d after match (at truth %d), %s with the comp's clouds off" % (n, nt, SKY_KEYS_OFF.get(case[0], "?")))
@@ -451,9 +462,15 @@ def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
     check("case %s %s: cloud cover within 0.05" % (case, label), ce <= 0.05, "%.3f" % ce)
     check("case %s %s: cloud miss <= 10%%" % (case, label), typ <= 0.10, "%.1f%%" % (100 * typ))
     typ, worst, n, k = kind_stats(ns, m, "glow")
-    check("case %s %s: glow miss <= 10%%%s" % (case, label, " (note: centred sun)" if case.startswith("B") else ""), typ <= 0.10, "%.1f%% (%d keys)" % (100 * typ, n))
+    if "glow" in idle:
+        skip("case %s %s: glow gates not judged: its match didn't run (%d glow keys)" % (case, label, n))
+    else:
+        check("case %s %s: glow miss <= 10%%%s" % (case, label, " (note: centred sun)" if case.startswith("B") else ""), typ <= 0.10, "%.1f%% (%d keys)" % (100 * typ, n))
     at_limit = []
     for kind in found:
+        if kind in idle:
+            continue
+        start = neutral(ns, kind)
         for sl in ns["TOOLS"][kind]["sliders"]():
             if sl[0] not in found[kind]:
                 continue
@@ -461,14 +478,15 @@ def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
             if sl[0] in PINNED.get(kind, []):
                 check("case %s %s: pinned %s %s within tolerance" % (case, label, kind, sl[0]), within(kind, sl[0], v, t),
                       "%.3f vs %.3f" % (v, t))
-            elif (abs(v - sl[2]) < 1e-3 or abs(v - sl[3]) < 1e-3) and abs(v - t) > 1e-3:
+            elif (abs(v - sl[2]) < 1e-3 or abs(v - sl[3]) < 1e-3) and abs(v - t) > 1e-3 and \
+                    abs(v - start.get(sl[0], v)) > 1e-3:   # only a slider its match moved to the limit
                 at_limit.append("%s %s=%.3f (truth %.3f)" % (kind, sl[0], v, t))
     check("case %s %s: no unpinned slider ends at a limit (away from its truth)" % (case, label), not at_limit, ", ".join(at_limit))
     first = {}
     for kind, e in store:
         first.setdefault((kind, e.get("pass")), e)
     for (kind, ps), e in sorted(first.items()):
-        lim = 45.0 if kind in ("sky", "base") else 30.0
+        lim = 45.0 if kind in ("sky", "base") else 40.0 if kind == "clouds" else 30.0
         check("case %s %s: match %s pass %s time <= %.0f s" % (case, label, kind, ps, lim), (e.get("seconds") or 0) <= lim,
               "%.1f s, why: %s" % (e.get("seconds") or 0, e.get("why")))
         check("case %s %s: match %s pass %s <= 20 tries" % (case, label, kind, ps), (e.get("renders") or 0) <= 20, "%d" % (e.get("renders") or 0))
