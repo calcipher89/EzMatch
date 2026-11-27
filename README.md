@@ -13,6 +13,9 @@ a 2% misfit as cloud). When cloud hides the sky (fewer than 4 sky keys, or none 
 away from the sun), match all skips the sky-and-haze stage and matches them one after the
 other, as in 0.6, instead of letting the haze alone explain a whiter sky. The sky and glow steps
 read the comp with its clouds on again: with the clouds off a sunset sky can blow out to white.
+Under a deck that hides the low sky away from the sun, sky exposure and the sun glow are not
+matched and haze goes by colour and contrast only. Press match all once; pressing it again can
+move the haze.
 
 v0.8.0: **match all** solves sky and haze together first. The depth haze veils the sky and the
 atmos lights the haze, so matched one after the other the sky took the haze's share (and its
