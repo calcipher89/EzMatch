@@ -15,8 +15,14 @@ Case B: the same with another camera and sun (the sun moves in frame).
 Case C: case A's scene and reference saved as a look; the reference unplugged; match to look.
 --diagnose (or ACCEPT_DIAGNOSE=1): no matching; with the truth sliders on, the miss per match kind
 at full quality and with the draft hooks, the keys the draft moves, and a sky / glow try's time split.
-Pass: sky and haze numbers within 10% of the reference (rms), each match under 30 s, match all
-twice gives the same sliders (within 0.02). Prints found vs truth per slider and the times.
+Pass (planner r6): detect regions (clouds on) puts the comp horizon within 1% of the frame height
+of the land's; after match all, sky and haze typical miss <= 5% with every compared key within 10%
+(zones not compared because of cloud don't count), cloud cover within 0.05 and cloud miss <= 10%,
+glow miss <= 10%; sliders: sky exposure and warmth within 0.1, haze amount within 15%, haze warmth
+within 0.1, cloud cover within 0.05, any other slider fails only at a limit; match all twice from
+neutral agrees within 0.02 and once more from the matched state moves nothing over 0.05; haze,
+clouds, glow <= 30 s each, sky <= 45 s ('time per match' 45 for sky), <= 20 tries a match, match all
+< 150 s. Per-kind numbers come from the node's match_log.
 """
 import json
 import math
@@ -249,15 +255,24 @@ def setup_case(case):
     ref = nuke.nodes.Read(file=ref_path, name="Reference")
     m.setInput(1, ref)
     clouds = tl.get("clouds", ([None], None))[0][0]
-    if clouds is not None and os.environ.get("ACCEPT_HANDLES", "terrain") == "terrain":
-        # The comp's depth holds the clouds' depth too (EzCloudGen writes it), so a skyline found
-        # from depth follows the cloud deck. Find the handles with the clouds off: the depth is the
-        # terrain's alone (the artist's 'check the handles' step).
+    # The land's real horizon: detect regions with the clouds off (the depth is the terrain's
+    # alone). Then detect regions as an artist would, with the clouds on (0.6: land only), and
+    # check it against that.
+    truth_h = None
+    if clouds is not None:
         clouds["disable"].setValue(True)
         ns["detect_regions"]()
+        truth_h = (m["comp_horizon_l"].getValue(1), m["comp_horizon_r"].getValue(1))
         clouds["disable"].setValue(False)
-    else:
-        ns["detect_regions"]()
+    ns["detect_regions"]()
+    if truth_h is not None:
+        err = max(abs(m["comp_horizon_l"].getValue(1) - truth_h[0]), abs(m["comp_horizon_r"].getValue(1) - truth_h[1])) / H
+        check("case %s: horizon from detect (clouds on) within 1%% of height" % case, err <= 0.01,
+              "%.2f%% (clouds on %.1f / %.1f px, land %.1f / %.1f px)" % (100 * err, m["comp_horizon_l"].getValue(1),
+                                                                          m["comp_horizon_r"].getValue(1), truth_h[0], truth_h[1]))
+        if os.environ.get("ACCEPT_HANDLES") == "terrain":
+            m["comp_horizon_l"].setValue([m["comp_horizon_l"].getValue(0), truth_h[0]])
+            m["comp_horizon_r"].setValue([m["comp_horizon_r"].getValue(0), truth_h[1]])
     for k in ("horizon_l", "horizon_r", "sun"):
         m["ref_" + k].setValue([m["comp_" + k].getValue(0), m["comp_" + k].getValue(1)])
     m["ref_sun_in_frame"].setValue(m["comp_sun_in_frame"].value())
@@ -277,41 +292,136 @@ def report_found(tl, ns, label):
     return found
 
 
+# ---- Planner r6 criteria ------------------------------------------------------------------
+LIMITS = {}
+
+
+def _pct(r):
+    return abs(math.exp(r) - 1.0)
+
+
+def kind_stats(ns, m, kind):
+    """(typical miss, worst key miss, n compared, worst key) against the reference or look."""
+    last = json.loads(m["last_measure"].value() or "{}")
+    look = ns["_saved_look"](m)
+    target = look["target"] if look is not None else last.get("ref", {})
+    keys = ns["TOOLS"][kind]["keys"]()
+    res = [(k, r) for k, r in zip(keys, ns["residuals"](target, last.get("comp", {}), keys)) if r is not None]
+    if not res:
+        return float("nan"), float("nan"), 0, ""
+    typ = math.sqrt(sum(_pct(r) ** 2 for _, r in res) / len(res))
+    k, r = max(res, key=lambda kr: abs(kr[1]))
+    return typ, _pct(r), len(res), k
+
+
+def cover_err(m):
+    last = json.loads(m["last_measure"].value() or "{}")
+    a, b = last.get("ref", {}).get("cloud cover"), last.get("comp", {}).get("cloud cover")
+    return abs(a - b) if isinstance(a, float) and isinstance(b, float) else float("nan")
+
+
+def hook_log(ns, store):
+    orig = ns["_log"]
+
+    def log(n, kind, entry):
+        store.append((kind, dict(entry)))
+        return orig(n, kind, entry)
+    ns["_log"] = log
+
+
+def print_log(store, label):
+    for kind, e in store:
+        tries = e.get("renders") or 0
+        print("    %s %-6s pass %s: miss %.3f -> %.3f, %d renders in %.1f s (%.2f s a try)" % (
+            label, kind, e.get("pass"), e.get("before") or float("nan"), e.get("after") or float("nan"),
+            tries, e.get("seconds") or 0, (e.get("seconds") or 0) / max(tries, 1)))
+
+
+def criteria(case, label, ns, m, tl, store, took_all=None):
+    found = sliders(tl, ns)
+    for kind in ("sky", "haze"):
+        typ, worst, n, k = kind_stats(ns, m, kind)
+        check("case %s %s: %s typical miss <= 5%%" % (case, label, kind), typ <= 0.05, "%.1f%% (%d keys)" % (100 * typ, n))
+        check("case %s %s: %s every compared key within 10%%" % (case, label, kind), worst <= 0.10, "worst %s %.1f%%" % (k, 100 * worst))
+    ce = cover_err(m)
+    typ, worst, n, k = kind_stats(ns, m, "clouds")
+    check("case %s %s: cloud cover within 0.05" % (case, label), ce <= 0.05, "%.3f" % ce)
+    check("case %s %s: cloud miss <= 10%%" % (case, label), typ <= 0.10, "%.1f%%" % (100 * typ))
+    typ, worst, n, k = kind_stats(ns, m, "glow")
+    check("case %s %s: glow miss <= 10%%%s" % (case, label, " (note: centred sun)" if case == "B" else ""), typ <= 0.10, "%.1f%% (%d keys)" % (100 * typ, n))
+    s, h, c = found.get("sky", {}), found.get("haze", {}), found.get("clouds", {})
+    t = TRUTH
+    check("case %s %s: sky exposure within 0.1" % (case, label), abs(s.get("easy_exposure", 9) - t["sky"]["easy_exposure"]) <= 0.1, "%.3f vs %.2f" % (s.get("easy_exposure", float("nan")), t["sky"]["easy_exposure"]))
+    check("case %s %s: sky warmth within 0.1" % (case, label), abs(s.get("easy_warmth", 9) - t["sky"]["easy_warmth"]) <= 0.1, "%.3f vs %.2f" % (s.get("easy_warmth", float("nan")), t["sky"]["easy_warmth"]))
+    check("case %s %s: haze amount within 15%%" % (case, label), abs(h.get("easy_haze", 99) / t["haze"]["easy_haze"] - 1) <= 0.15, "%.3f vs %.2f" % (h.get("easy_haze", float("nan")), t["haze"]["easy_haze"]))
+    check("case %s %s: haze warmth within 0.1" % (case, label), abs(h.get("easy_warmth", 9) - t["haze"]["easy_warmth"]) <= 0.1, "%.3f vs %.2f" % (h.get("easy_warmth", float("nan")), t["haze"]["easy_warmth"]))
+    check("case %s %s: cloud cover slider within 0.05" % (case, label), abs(c.get("easy_cover", 9) - t["clouds"]["easy_cover"]) <= 0.05, "%.3f vs %.2f" % (c.get("easy_cover", float("nan")), t["clouds"]["easy_cover"]))
+    at_limit = []
+    checked = {("sky", "easy_exposure"), ("sky", "easy_warmth"), ("haze", "easy_haze"), ("haze", "easy_warmth"), ("clouds", "easy_cover")}
+    for kind in found:
+        for sl in ns["TOOLS"][kind]["sliders"]():
+            if (kind, sl[0]) in checked or sl[0] not in found[kind]:
+                continue
+            v = found[kind][sl[0]]
+            if abs(v - sl[2]) < 1e-3 or abs(v - sl[3]) < 1e-3:
+                at_limit.append("%s %s=%.3f" % (kind, sl[0], v))
+    check("case %s %s: no other slider ends at a limit" % (case, label), not at_limit, ", ".join(at_limit))
+    first = {}
+    for kind, e in store:
+        first.setdefault((kind, e.get("pass")), e)
+    for (kind, ps), e in sorted(first.items()):
+        lim = 45.0 if kind == "sky" else 30.0
+        check("case %s %s: match %s pass %s time <= %.0f s" % (case, label, kind, ps, lim), (e.get("seconds") or 0) <= lim, "%.1f s" % (e.get("seconds") or 0))
+        check("case %s %s: match %s pass %s <= 20 tries" % (case, label, kind, ps), (e.get("renders") or 0) <= 20, "%d" % (e.get("renders") or 0))
+    if took_all is not None:
+        check("case %s %s: match all < 150 s (second pass included)" % (case, label), took_all < 150, "%.1f s" % took_all)
+    return found
+
+
 def run_case(case):
     final, m, ns, tl, msgs = setup_case(case)
-    sky_keys, haze_keys = list(ns["SKY_RESIDUALS"]), list(ns["HAZE_RESIDUALS"])
-    print("case %s start miss: sky %.3f haze %.3f" % (case, rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)))
-    times = {}
+    m["match_budget"].setValue(45)
+    store = []
+    hook_log(ns, store)
     for kind in ("sky", "haze", "clouds", "glow"):
-        if kind not in tl:
-            continue
-        t = time.time()
-        try:
-            ns["match_" + kind]()
-        except Exception:
-            traceback.print_exc()
-        times[kind] = time.time() - t
-        print("  match %s: %.1f s | %s" % (kind, times[kind], m["status"].value()))
-        check("case %s: match %s under 30 s" % (case, kind), times[kind] < 30, "%.1f s" % times[kind])
+        print("  start %-6s typical miss %.1f%%" % (kind, 100 * kind_stats(ns, m, kind)[0]))
+    # In order (one by one).
+    for kind in ("sky", "haze", "clouds", "glow"):
+        if kind in tl:
+            m["match_budget"].setValue(45 if kind == "sky" else 30)
+            try:
+                ns["match_" + kind]()
+            except Exception:
+                traceback.print_exc()
+    print_log(store, "in order")
     report_found(tl, ns, "in order")
-    sky, haze = rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)
-    check("case %s: sky within 10%% (in order)" % case, sky <= 0.10, "rms %.3f" % sky)
-    check("case %s: haze within 10%% (in order)" % case, haze <= 0.10, "rms %.3f" % haze)
     write(final, "case%s_in_order" % case)
+    # Match all, twice from neutral.
+    m["match_budget"].setValue(45)
     runs = []
     for i in range(2):
         set_neutral(ns, tl)
         m["match_undo"].setValue("")
+        del store[:]
         t = time.time()
         text = ns["match_all"]()
         took = time.time() - t
-        print("  match all #%d: %.1f s\n%s" % (i + 1, took, text))
+        print("  match all #%d: %.1f s" % (i + 1, took))
+        print_log(store, "all #%d" % (i + 1))
         runs.append(report_found(tl, ns, "all #%d" % (i + 1)))
-        sky, haze = rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)
-        check("case %s: sky within 10%% (match all #%d)" % (case, i + 1), sky <= 0.10, "rms %.3f" % sky)
-        check("case %s: haze within 10%% (match all #%d)" % (case, i + 1), haze <= 0.10, "rms %.3f" % haze)
+        if i == 0:
+            criteria(case, "match all #1", ns, m, tl, list(store), took)
     diff = max(abs(runs[0][k][s] - runs[1][k][s]) for k in runs[0] for s in runs[0][k])
-    check("case %s: match all twice, same sliders (0.02)" % case, diff <= 0.02, "max diff %.4f" % diff)
+    check("case %s: match all twice from neutral, sliders within 0.02" % case, diff <= 0.02, "max diff %.4f" % diff)
+    # Again from the matched state.
+    del store[:]
+    t = time.time()
+    ns["match_all"]()
+    print("  match all from matched: %.1f s" % (time.time() - t))
+    print_log(store, "again")
+    again = report_found(tl, ns, "again")
+    move = max(abs(again[k][s] - runs[1][k][s]) for k in again for s in again[k])
+    check("case %s: match all from the matched state moves no slider over 0.05" % case, move <= 0.05, "max move %.4f" % move)
     write(final, "case%s_match_all" % case)
     return final, m, ns, tl
 
@@ -326,15 +436,16 @@ def case_look():
     ns["refresh_looks"]()
     m["looks"].setValue("Node: Acceptance A")
     ns["load_look"]()
+    m["match_budget"].setValue(45)
+    store = []
+    hook_log(ns, store)
     t = time.time()
-    text = ns["match_look"]()
+    ns["match_look"]()
     took = time.time() - t
-    print("  match to look: %.1f s\n%s" % (took, text))
+    print("  match to look: %.1f s" % took)
+    print_log(store, "look")
     report_found(tl, ns, "look")
-    sky_keys, haze_keys = list(ns["SKY_RESIDUALS"]), list(ns["HAZE_RESIDUALS"])
-    sky, haze = rms_miss(ns, m, sky_keys), rms_miss(ns, m, haze_keys)
-    check("case C (look, no ref): sky within 10%", sky <= 0.10, "rms %.3f" % sky)
-    check("case C (look, no ref): haze within 10%", haze <= 0.10, "rms %.3f" % haze)
+    criteria("C", "match to look", ns, m, tl, list(store), took)
     write(final, "caseC_look")
 
 
