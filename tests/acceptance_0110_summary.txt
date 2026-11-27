@@ -1,0 +1,357 @@
+EzMatch 0.11.0 (e8c24a1) acceptance, NukeX 15.1v3 GPU, 2026-11-27. Numbers only. Criteria as 686d006 (+ planner r12 NEUTRAL dump and HIDDEN_KEYS-off rerun).
+Acceptance 1 (synthetic demo scene): cases A, B, D. Log: tests/out/acceptance/acceptance_0110.log.
+======== case A
+PASS  case A: horizon from detect (clouds on) within 1% of height  0.00% (clouds on 268.0 / 268.0 px, land 268.0 / 268.0 px)
+case A at truth: sky keys compared 7 (n_truth)
+PASS  case A truth: cloud cover, comp clouds on vs reference, within 0.05  comp 0.5794819183931017 ref 0.5769381082609557
+PASS  case A truth: each sky zone's clear share within 0.15 (ref/comp)  6 zones, worst 0.015
+  start sky    typical miss nan%
+  start haze   typical miss 36.8%
+  start clouds typical miss 42.4%
+  start glow   typical miss 52.6%
+  NEUTRAL A proxy -> C:/Users/jeffb/.nuke/plugins/EzMatch/tests/out/acceptance/proxy_A_comp_neutral.json
+  NEUTRAL A sky brightness                     ref shown comp hidden  clear share comp None ref None
+  NEUTRAL A sky low toward sun L/sky           ref shown comp hidden  clear share comp 0.11 ref 0.29
+  NEUTRAL A sky mid toward sun L/sky           ref hidden comp hidden  clear share comp 0.51 ref 0.15
+  NEUTRAL A sky mid away L/sky                 ref hidden comp hidden  clear share comp 0.36 ref 0.06
+  NEUTRAL A horizon toward sun L/sky           ref shown comp hidden  clear share comp 0.00 ref 1.00
+  NEUTRAL A horizon away L/sky                 ref hidden comp hidden  clear share comp 0.00 ref 0.33
+  NEUTRAL A sky low toward sun R/B             ref shown comp hidden  clear share comp 0.11 ref 0.29
+  NEUTRAL A sky low away R/B                   ref hidden comp hidden  clear share comp 0.06 ref 0.04
+  NEUTRAL A sky mid toward sun R/B             ref hidden comp hidden  clear share comp 0.51 ref 0.15
+  NEUTRAL A sky mid away R/B                   ref hidden comp hidden  clear share comp 0.36 ref 0.06
+  NEUTRAL A horizon toward sun R/B             ref shown comp hidden  clear share comp 0.00 ref 1.00
+  NEUTRAL A horizon away R/B                   ref shown comp hidden  clear share comp 0.00 ref 0.33
+  NEUTRAL A sky low toward sun G/M             ref shown comp hidden  clear share comp 0.11 ref 0.29
+  NEUTRAL A sky low away G/M                   ref hidden comp hidden  clear share comp 0.06 ref 0.04
+  NEUTRAL A sky mid toward sun G/M             ref hidden comp hidden  clear share comp 0.51 ref 0.15
+  NEUTRAL A sky mid away G/M                   ref hidden comp hidden  clear share comp 0.36 ref 0.06
+  NEUTRAL A glow L(.25W)/L(.09W)               ref hidden comp hidden  clear share comp None ref None
+  NEUTRAL A glow L(.44W)/L(.09W)               ref hidden comp hidden  clear share comp None ref None
+  match all #1: 99.6 s
+    all #1 clouds pass 1: miss 0.525 -> 0.327, 16 renders in 28.7 s (1.79 s a try), budget 45.0 s, why: renders
+    all #1 sky    pass 1: miss 0.400 -> 0.400, 11 renders in 40.7 s (3.70 s a try), budget 45.0 s, why: no response
+    all #1 haze   pass 1: miss 0.297 -> 0.098, 8 renders in 16.5 s (2.06 s a try), budget 45.0 s, why: renders
+    all #1 glow   pass 1: miss 0.504 -> 0.504, 1 renders in 5.4 s (5.40 s a try), budget 45.0 s, why: too few keys
+  all #1 sky    easy_exposure 0.000 (truth 0.25), easy_glow 1.000 (truth 1.0), easy_halo 0.000 (truth 0.0), easy_haze 1.000 (truth 1.0), easy_sky 1.000 (truth 1.0), easy_warmth 0.000 (truth -0.15)
+  all #1 haze   easy_exposure 0.024 (truth 0.0), easy_glow 1.247 (truth 1.0), easy_haze 1.167 (truth 1.4), easy_warmth -0.093 (truth 0.15)
+  all #1 clouds easy_cover 0.000 (truth 0.1), easy_lit 0.000 (truth 0.3), easy_softness 0.000 (truth 0.0), easy_underside 0.000 (truth 0.0)
+  all #1 glow   bloom 0.000 (truth 0.3), bloom_size 8.000 (truth 8.0), core 0.000 (truth 0.3), core_size 1.500 (truth 1.5)
+    sky keys compared: 0 after match (at truth 7), 5 with the comp's clouds off
+FAIL  case A match all #1: sky keys compared after >= at truth - 1 (6)  0 keys
+FAIL  case A match all #1: haze typical miss <= 5%  10.1% (8 keys)
+FAIL  case A match all #1: haze every compared key within 10%  worst far toward sun R/B 19.0%
+FAIL  case A match all #1: cloud cover within 0.05  0.064
+FAIL  case A match all #1: cloud miss <= 10% (cover, dark L/sky, lit L/sky, thin share)  38.5% (4 keys, worst cloud lit L/sky 55.8%)
+INFO  case A match all #1: cloud clear-share keys  typical 48.6% (3 keys), worst horizon toward sun clear share 66.7%
+SKIP  case A match all #1: glow gates not judged: its match didn't run (1 glow keys)  
+INFO  case A match all #1: pinned haze easy_warmth within tolerance: no  -0.093 vs 0.150
+INFO  case A match all #1: pinned clouds easy_cover within tolerance: yes  0.000 vs 0.100
+INFO  case A match all #1: pinned clouds easy_softness within tolerance: yes  0.000 vs 0.000
+INFO  case A match all #1: pinned clouds easy_lit within tolerance: no  0.000 vs 0.300
+PASS  case A match all #1: no slider moved to a limit (away from its truth)  
+FAIL  case A match all #1: no kind's miss above its neutral start by over 1 point  glow 52.6% -> 65.6%
+PASS  case A match all #1: match clouds pass 1 time <= 40 s  28.7 s, why: renders
+PASS  case A match all #1: match glow pass 1 time <= 30 s  5.4 s, why: too few keys
+PASS  case A match all #1: match haze pass 1 time <= 30 s  16.5 s, why: renders
+PASS  case A match all #1: match sky pass 1 time <= 45 s  40.7 s, why: no response
+PASS  case A match all #1: match all < 180 s (second pass included)  99.6 s
+  match all #2: 99.4 s
+    all #2 clouds pass 1: miss 0.525 -> 0.327, 16 renders in 28.8 s (1.80 s a try), budget 45.0 s, why: renders
+    all #2 sky    pass 1: miss 0.400 -> 0.400, 11 renders in 40.6 s (3.69 s a try), budget 45.0 s, why: no response
+    all #2 haze   pass 1: miss 0.297 -> 0.098, 8 renders in 16.4 s (2.05 s a try), budget 45.0 s, why: renders
+    all #2 glow   pass 1: miss 0.504 -> 0.504, 1 renders in 5.3 s (5.31 s a try), budget 45.0 s, why: too few keys
+PASS  case A: match all twice from neutral, sliders within 0.02  max diff 0.0000
+  match all from matched: 75.3 s
+    again clouds pass 1: miss 0.535 -> 0.340, 13 renders in 22.8 s (1.76 s a try), budget 45.0 s, why: renders
+    again sky    pass 1: miss 0.400 -> 0.400, 4 renders in 17.0 s (4.26 s a try), budget 45.0 s, why: budget
+    again haze   pass 1: miss 0.099 -> 0.099, 8 renders in 18.8 s (2.35 s a try), budget 45.0 s, why: renders
+    again glow   pass 1: miss 0.504 -> 0.504, 1 renders in 6.3 s (6.34 s a try), budget 45.0 s, why: too few keys
+INFO  case A: match all from the matched state moves no pinned slider over 0.05: yes  max move 0.0000
+PASS  case A: a re-run raises no kind's miss by over 1 point  sky nan% -> nan%; haze 10.1% -> 10.1%; clouds 43.1% -> 43.1%; glow 65.6% -> 65.6%
+  match all HIDDEN_KEYS off: 63.4 s
+    hidden off clouds pass 1: miss 0.525 -> 0.327, 16 renders in 29.0 s (1.81 s a try), budget 45.0 s, why: renders
+    hidden off sky    pass 1: miss nan -> nan, 1 renders in 3.8 s (3.76 s a try), budget 45.0 s, why: too few keys
+    hidden off haze   pass 1: miss 0.297 -> 0.098, 8 renders in 16.9 s (2.11 s a try), budget 45.0 s, why: renders
+    hidden off glow   pass 1: miss 0.504 -> 0.504, 1 renders in 5.4 s (5.36 s a try), budget 45.0 s, why: too few keys
+  hidden off sky    easy_exposure 0.000 (truth 0.25), easy_glow 1.000 (truth 1.0), easy_halo 0.000 (truth 0.0), easy_haze 1.000 (truth 1.0), easy_sky 1.000 (truth 1.0), easy_warmth 0.000 (truth -0.15)
+  hidden off haze   easy_exposure 0.024 (truth 0.0), easy_glow 1.247 (truth 1.0), easy_haze 1.167 (truth 1.4), easy_warmth -0.093 (truth 0.15)
+  hidden off clouds easy_cover 0.000 (truth 0.1), easy_lit 0.000 (truth 0.3), easy_softness 0.000 (truth 0.0), easy_underside 0.000 (truth 0.0)
+  hidden off glow   bloom 0.000 (truth 0.3), bloom_size 8.000 (truth 8.0), core 0.000 (truth 0.3), core_size 1.500 (truth 1.5)
+    sky keys compared: 0 after match (at truth 7), 5 with the comp's clouds off
+FAIL  case A match all HIDDEN_KEYS off: sky keys compared after >= at truth - 1 (6)  0 keys
+FAIL  case A match all HIDDEN_KEYS off: haze typical miss <= 5%  10.1% (8 keys)
+FAIL  case A match all HIDDEN_KEYS off: haze every compared key within 10%  worst far toward sun R/B 19.0%
+FAIL  case A match all HIDDEN_KEYS off: cloud cover within 0.05  0.064
+FAIL  case A match all HIDDEN_KEYS off: cloud miss <= 10% (cover, dark L/sky, lit L/sky, thin share)  38.5% (4 keys, worst cloud lit L/sky 55.8%)
+INFO  case A match all HIDDEN_KEYS off: cloud clear-share keys  typical 48.6% (3 keys), worst horizon toward sun clear share 66.7%
+SKIP  case A match all HIDDEN_KEYS off: glow gates not judged: its match didn't run (1 glow keys)  
+INFO  case A match all HIDDEN_KEYS off: pinned haze easy_warmth within tolerance: no  -0.093 vs 0.150
+INFO  case A match all HIDDEN_KEYS off: pinned clouds easy_cover within tolerance: yes  0.000 vs 0.100
+INFO  case A match all HIDDEN_KEYS off: pinned clouds easy_softness within tolerance: yes  0.000 vs 0.000
+INFO  case A match all HIDDEN_KEYS off: pinned clouds easy_lit within tolerance: no  0.000 vs 0.300
+PASS  case A match all HIDDEN_KEYS off: no slider moved to a limit (away from its truth)  
+FAIL  case A match all HIDDEN_KEYS off: no kind's miss above its neutral start by over 1 point  glow 52.6% -> 65.6%
+PASS  case A match all HIDDEN_KEYS off: match clouds pass 1 time <= 40 s  29.0 s, why: renders
+PASS  case A match all HIDDEN_KEYS off: match glow pass 1 time <= 30 s  5.4 s, why: too few keys
+PASS  case A match all HIDDEN_KEYS off: match haze pass 1 time <= 30 s  16.9 s, why: renders
+PASS  case A match all HIDDEN_KEYS off: match sky pass 1 time <= 45 s  3.8 s, why: too few keys
+PASS  case A match all HIDDEN_KEYS off: match all < 180 s (second pass included)  63.4 s
+======== case B
+PASS  case B: horizon from detect (clouds on) within 1% of height  0.00% (clouds on 236.0 / 236.0 px, land 236.0 / 236.0 px)
+case B at truth: sky keys compared 6 (n_truth)
+PASS  case B truth: cloud cover, comp clouds on vs reference, within 0.05  comp 0.5446447221778861 ref 0.5503418438339532
+PASS  case B truth: each sky zone's clear share within 0.15 (ref/comp)  6 zones, worst 0.067
+  start sky    typical miss 4.4%
+  start haze   typical miss 50.4%
+  start clouds typical miss 39.9%
+  start glow   typical miss 7.7%
+  NEUTRAL B proxy -> C:/Users/jeffb/.nuke/plugins/EzMatch/tests/out/acceptance/proxy_B_comp_neutral.json
+  NEUTRAL B sky brightness                     ref shown comp hidden  clear share comp None ref None
+  NEUTRAL B sky low toward sun L/sky           ref hidden comp hidden  clear share comp 0.13 ref 0.13
+  NEUTRAL B sky mid toward sun L/sky           ref hidden comp hidden  clear share comp 0.74 ref 0.54
+  NEUTRAL B sky mid away L/sky                 ref hidden comp hidden  clear share comp 0.33 ref 0.02
+  NEUTRAL B horizon toward sun L/sky           ref shown comp hidden  clear share comp 0.00 ref 0.75
+  NEUTRAL B horizon away L/sky                 ref hidden comp hidden  clear share comp 0.00 ref 0.75
+  NEUTRAL B sky low toward sun R/B             ref hidden comp hidden  clear share comp 0.13 ref 0.13
+  NEUTRAL B sky low away R/B                   ref hidden comp hidden  clear share comp 0.09 ref 0.00
+  NEUTRAL B sky mid toward sun R/B             ref shown comp -0.032  clear share comp 0.74 ref 0.54
+  NEUTRAL B sky mid away R/B                   ref hidden comp hidden  clear share comp 0.33 ref 0.02
+  NEUTRAL B horizon toward sun R/B             ref shown comp hidden  clear share comp 0.00 ref 0.75
+  NEUTRAL B horizon away R/B                   ref shown comp hidden  clear share comp 0.00 ref 0.75
+  NEUTRAL B sky low toward sun G/M             ref hidden comp hidden  clear share comp 0.13 ref 0.13
+  NEUTRAL B sky low away G/M                   ref hidden comp hidden  clear share comp 0.09 ref 0.00
+  NEUTRAL B sky mid toward sun G/M             ref shown comp +0.052  clear share comp 0.74 ref 0.54
+  NEUTRAL B sky mid away G/M                   ref hidden comp hidden  clear share comp 0.33 ref 0.02
+  NEUTRAL B glow L(.25W)/L(.09W)               ref hidden comp hidden  clear share comp None ref None
+  NEUTRAL B glow L(.44W)/L(.09W)               ref hidden comp hidden  clear share comp None ref None
+  match all #1: 79.5 s
+    all #1 clouds pass 1: miss 0.531 -> 0.342, 14 renders in 26.5 s (1.89 s a try), budget 45.0 s, why: renders
+    all #1 sky    pass 1: miss 0.328 -> 0.328, 4 renders in 17.3 s (4.32 s a try), budget 45.0 s, why: budget
+    all #1 haze   pass 1: miss 0.376 -> 0.328, 8 renders in 19.2 s (2.40 s a try), budget 45.0 s, why: renders
+    all #1 glow   pass 1: miss 0.247 -> 0.247, 1 renders in 5.5 s (5.48 s a try), budget 45.0 s, why: too few keys
+  all #1 sky    easy_exposure 0.000 (truth 0.25), easy_glow 1.000 (truth 1.0), easy_halo 0.000 (truth 0.0), easy_haze 1.000 (truth 1.0), easy_sky 1.000 (truth 1.0), easy_warmth 0.000 (truth -0.15)
+  all #1 haze   easy_exposure 0.443 (truth 0.0), easy_glow 1.058 (truth 1.0), easy_haze 1.625 (truth 1.4), easy_warmth -0.044 (truth 0.15)
+  all #1 clouds easy_cover 0.000 (truth 0.1), easy_lit 0.000 (truth 0.3), easy_softness 0.000 (truth 0.0), easy_underside 0.000 (truth 0.0)
+  all #1 glow   bloom 0.000 (truth 0.3), bloom_size 8.000 (truth 8.0), core 0.000 (truth 0.3), core_size 1.500 (truth 1.5)
+    sky keys compared: 2 after match (at truth 6), 5 with the comp's clouds off
+FAIL  case B match all #1: sky keys compared after >= at truth - 1 (5)  2 keys
+FAIL  case B match all #1: sky typical miss <= 5%  12.6% (2 keys)
+FAIL  case B match all #1: sky every compared key within 10%  worst sky mid toward sun R/B 17.7%
+FAIL  case B match all #1: haze typical miss <= 5%  12.9% (7 keys)
+FAIL  case B match all #1: haze every compared key within 10%  worst mid away contrast 23.4%
+FAIL  case B match all #1: cloud cover within 0.05  0.148
+FAIL  case B match all #1: cloud miss <= 10% (cover, dark L/sky, lit L/sky, thin share)  24.6% (4 keys, worst cloud thin share 41.1%)
+INFO  case B match all #1: cloud clear-share keys  typical 49.8% (3 keys), worst horizon toward sun clear share 60.0%
+SKIP  case B match all #1: glow gates not judged: its match didn't run (1 glow keys)  
+INFO  case B match all #1: pinned clouds easy_cover within tolerance: yes  0.000 vs 0.100
+INFO  case B match all #1: pinned clouds easy_softness within tolerance: yes  0.000 vs 0.000
+INFO  case B match all #1: pinned clouds easy_underside within tolerance: yes  0.000 vs 0.000
+INFO  case B match all #1: pinned clouds easy_lit within tolerance: no  0.000 vs 0.300
+PASS  case B match all #1: no slider moved to a limit (away from its truth)  
+FAIL  case B match all #1: no kind's miss above its neutral start by over 1 point  sky 4.4% -> 12.6%, glow 7.7% -> 28.0%
+PASS  case B match all #1: match clouds pass 1 time <= 40 s  26.5 s, why: renders
+PASS  case B match all #1: match glow pass 1 time <= 30 s  5.5 s, why: too few keys
+PASS  case B match all #1: match haze pass 1 time <= 30 s  19.2 s, why: renders
+PASS  case B match all #1: match sky pass 1 time <= 45 s  17.3 s, why: budget
+PASS  case B match all #1: match all < 180 s (second pass included)  79.5 s
+  match all #2: 79.8 s
+    all #2 clouds pass 1: miss 0.531 -> 0.342, 14 renders in 26.7 s (1.91 s a try), budget 45.0 s, why: renders
+    all #2 sky    pass 1: miss 0.328 -> 0.328, 4 renders in 17.2 s (4.31 s a try), budget 45.0 s, why: budget
+    all #2 haze   pass 1: miss 0.376 -> 0.328, 8 renders in 19.3 s (2.41 s a try), budget 45.0 s, why: renders
+    all #2 glow   pass 1: miss 0.247 -> 0.247, 1 renders in 5.4 s (5.41 s a try), budget 45.0 s, why: too few keys
+PASS  case B: match all twice from neutral, sliders within 0.02  max diff 0.0000
+  match all from matched: 94.2 s
+    again clouds pass 1: miss 0.522 -> 0.303, 14 renders in 25.4 s (1.81 s a try), budget 45.0 s, why: renders
+    again sky    pass 1: miss 0.367 -> 0.278, 6 renders in 26.7 s (4.46 s a try), budget 45.0 s, why: budget
+    again haze   pass 1: miss 0.111 -> 0.111, 8 renders in 22.0 s (2.75 s a try), budget 45.0 s, why: renders
+    again glow   pass 1: miss 0.170 -> 0.170, 1 renders in 8.0 s (8.05 s a try), budget 45.0 s, why: too few keys
+INFO  case B: match all from the matched state moves no pinned slider over 0.05: no  max move 0.2520
+FAIL  case B: a re-run raises no kind's miss by over 1 point  sky +5.5
+  match all HIDDEN_KEYS off: 70.4 s
+    hidden off clouds pass 1: miss 0.531 -> 0.342, 14 renders in 26.7 s (1.91 s a try), budget 45.0 s, why: renders
+    hidden off sky    pass 1: miss 0.043 -> 0.043, 1 renders in 6.2 s (6.16 s a try), budget 45.0 s, why: settled
+    hidden off haze   pass 1: miss 0.376 -> 0.328, 8 renders in 19.3 s (2.41 s a try), budget 45.0 s, why: renders
+    hidden off glow   pass 1: miss 0.247 -> 0.247, 1 renders in 5.5 s (5.47 s a try), budget 45.0 s, why: too few keys
+  hidden off sky    easy_exposure 0.000 (truth 0.25), easy_glow 1.000 (truth 1.0), easy_halo 0.000 (truth 0.0), easy_haze 1.000 (truth 1.0), easy_sky 1.000 (truth 1.0), easy_warmth 0.000 (truth -0.15)
+  hidden off haze   easy_exposure 0.443 (truth 0.0), easy_glow 1.058 (truth 1.0), easy_haze 1.625 (truth 1.4), easy_warmth -0.044 (truth 0.15)
+  hidden off clouds easy_cover 0.000 (truth 0.1), easy_lit 0.000 (truth 0.3), easy_softness 0.000 (truth 0.0), easy_underside 0.000 (truth 0.0)
+  hidden off glow   bloom 0.000 (truth 0.3), bloom_size 8.000 (truth 8.0), core 0.000 (truth 0.3), core_size 1.500 (truth 1.5)
+    sky keys compared: 2 after match (at truth 6), 5 with the comp's clouds off
+FAIL  case B match all HIDDEN_KEYS off: sky keys compared after >= at truth - 1 (5)  2 keys
+FAIL  case B match all HIDDEN_KEYS off: sky typical miss <= 5%  12.6% (2 keys)
+FAIL  case B match all HIDDEN_KEYS off: sky every compared key within 10%  worst sky mid toward sun R/B 17.7%
+FAIL  case B match all HIDDEN_KEYS off: haze typical miss <= 5%  12.9% (7 keys)
+FAIL  case B match all HIDDEN_KEYS off: haze every compared key within 10%  worst mid away contrast 23.4%
+FAIL  case B match all HIDDEN_KEYS off: cloud cover within 0.05  0.148
+FAIL  case B match all HIDDEN_KEYS off: cloud miss <= 10% (cover, dark L/sky, lit L/sky, thin share)  24.6% (4 keys, worst cloud thin share 41.1%)
+INFO  case B match all HIDDEN_KEYS off: cloud clear-share keys  typical 49.8% (3 keys), worst horizon toward sun clear share 60.0%
+SKIP  case B match all HIDDEN_KEYS off: glow gates not judged: its match didn't run (1 glow keys)  
+INFO  case B match all HIDDEN_KEYS off: pinned clouds easy_cover within tolerance: yes  0.000 vs 0.100
+INFO  case B match all HIDDEN_KEYS off: pinned clouds easy_softness within tolerance: yes  0.000 vs 0.000
+INFO  case B match all HIDDEN_KEYS off: pinned clouds easy_underside within tolerance: yes  0.000 vs 0.000
+INFO  case B match all HIDDEN_KEYS off: pinned clouds easy_lit within tolerance: no  0.000 vs 0.300
+PASS  case B match all HIDDEN_KEYS off: no slider moved to a limit (away from its truth)  
+FAIL  case B match all HIDDEN_KEYS off: no kind's miss above its neutral start by over 1 point  sky 4.4% -> 12.6%, glow 7.7% -> 28.0%
+PASS  case B match all HIDDEN_KEYS off: match clouds pass 1 time <= 40 s  26.7 s, why: renders
+PASS  case B match all HIDDEN_KEYS off: match glow pass 1 time <= 30 s  5.5 s, why: too few keys
+PASS  case B match all HIDDEN_KEYS off: match haze pass 1 time <= 30 s  19.3 s, why: renders
+PASS  case B match all HIDDEN_KEYS off: match sky pass 1 time <= 45 s  6.2 s, why: settled
+PASS  case B match all HIDDEN_KEYS off: match all < 180 s (second pass included)  70.4 s
+======== case D
+PASS  case D: horizon from detect (clouds on) within 1% of height  0.00% (clouds on 268.0 / 268.0 px, land 268.0 / 268.0 px)
+case D at truth: sky keys compared 15 (n_truth)
+PASS  case D truth: cloud cover, comp clouds on vs reference, within 0.05  comp 0.4792850203852342 ref 0.47817639653622296
+PASS  case D truth: each sky zone's clear share within 0.15 (ref/comp)  6 zones, worst 0.005
+  start sky    typical miss 23.3%
+  start haze   typical miss 54.5%
+  start clouds typical miss 40.7%
+  start glow   typical miss 23.9%
+  match all #1: 122.3 s
+    all #1 base   pass 1: miss 0.457 -> 0.137, 9 renders in 31.5 s (3.50 s a try), budget 45.0 s, why: renders
+    all #1 clouds pass 1: miss 0.620 -> 0.467, 14 renders in 24.5 s (1.75 s a try), budget 45.0 s, why: renders
+    all #1 sky    pass 1: miss 0.035 -> 0.035, 1 renders in 4.4 s (4.39 s a try), budget 45.0 s, why: settled
+    all #1 haze   pass 1: miss 0.150 -> 0.115, 8 renders in 15.7 s (1.96 s a try), budget 45.0 s, why: renders
+    all #1 glow   pass 1: miss 0.126 -> 0.036, 10 renders in 13.2 s (1.32 s a try), budget 45.0 s, why: renders
+    all #1 base   pass 2: miss 0.144 -> 0.025, 7 renders in 22.6 s (3.22 s a try), budget 45.0 s, why: renders
+  all #1 sky    easy_exposure 0.242 (truth 0.25), easy_glow 1.000 (truth 1.0), easy_halo 0.000 (truth 0.0), easy_haze 1.000 (truth 1.0), easy_sky 1.000 (truth 1.0), easy_warmth -0.117 (truth -0.15)
+  all #1 haze   easy_exposure -0.451 (truth 0.0), easy_glow 1.305 (truth 1.0), easy_haze 1.524 (truth 1.4), easy_warmth 0.010 (truth 0.15)
+  all #1 clouds easy_cover -0.053 (truth -0.05), easy_lit 0.121 (truth 0.3), easy_softness -0.044 (truth 0.0), easy_underside -0.123 (truth 0.0)
+  all #1 glow   bloom 0.171 (truth 0.3), bloom_size 8.000 (truth 8.0), core 0.247 (truth 0.3), core_size 1.500 (truth 1.5)
+    sky keys compared: 15 after match (at truth 15), 15 with the comp's clouds off
+PASS  case D match all #1: sky keys compared after >= at truth - 1 (14)  15 keys
+PASS  case D match all #1: sky typical miss <= 5%  3.4% (15 keys)
+FAIL  case D match all #1: sky every compared key within 10%  worst horizon away R/B 12.1%
+PASS  case D match all #1: haze typical miss <= 5%  2.1% (10 keys)
+PASS  case D match all #1: haze every compared key within 10%  worst mid away R/B 3.1%
+PASS  case D match all #1: cloud cover within 0.05  0.016
+PASS  case D match all #1: cloud miss <= 10% (cover, dark L/sky, lit L/sky, thin share)  2.6% (4 keys, worst cloud cover 3.1%)
+INFO  case D match all #1: cloud clear-share keys  typical 5.6% (6 keys), worst sky low away clear share 11.4%
+PASS  case D match all #1: glow miss <= 10%  1.1% (4 keys)
+INFO  case D match all #1: pinned haze easy_warmth within tolerance: no  0.010 vs 0.150
+INFO  case D match all #1: pinned clouds easy_cover within tolerance: yes  -0.053 vs -0.050
+INFO  case D match all #1: pinned clouds easy_softness within tolerance: yes  -0.044 vs 0.000
+PASS  case D match all #1: no slider moved to a limit (away from its truth)  
+PASS  case D match all #1: no kind's miss above its neutral start by over 1 point  sky 23.3% -> 3.4%; haze 54.5% -> 2.1%; clouds 40.7% -> 4.7%; glow 23.9% -> 1.1%
+PASS  case D match all #1: match base pass 1 time <= 45 s  31.5 s, why: renders
+PASS  case D match all #1: match base pass 2 time <= 45 s  22.6 s, why: renders
+PASS  case D match all #1: match clouds pass 1 time <= 40 s  24.5 s, why: renders
+PASS  case D match all #1: match glow pass 1 time <= 30 s  13.2 s, why: renders
+PASS  case D match all #1: match haze pass 1 time <= 30 s  15.7 s, why: renders
+PASS  case D match all #1: match sky pass 1 time <= 45 s  4.4 s, why: settled
+PASS  case D match all #1: match all < 180 s (second pass included)  122.3 s
+  match all #2: 124.4 s
+    all #2 base   pass 1: miss 0.457 -> 0.137, 9 renders in 31.6 s (3.51 s a try), budget 45.0 s, why: renders
+    all #2 clouds pass 1: miss 0.620 -> 0.467, 14 renders in 24.4 s (1.74 s a try), budget 45.0 s, why: renders
+    all #2 sky    pass 1: miss 0.035 -> 0.035, 1 renders in 4.5 s (4.52 s a try), budget 45.0 s, why: settled
+    all #2 haze   pass 1: miss 0.150 -> 0.115, 8 renders in 15.6 s (1.95 s a try), budget 45.0 s, why: renders
+    all #2 glow   pass 1: miss 0.126 -> 0.036, 10 renders in 13.1 s (1.31 s a try), budget 45.0 s, why: renders
+    all #2 base   pass 2: miss 0.144 -> 0.025, 7 renders in 22.5 s (3.21 s a try), budget 45.0 s, why: renders
+PASS  case D: match all twice from neutral, sliders within 0.02  max diff 0.0000
+  match all from matched: 46.5 s
+    again base   pass 1: miss 0.020 -> 0.020, 1 renders in 2.7 s (2.71 s a try), budget 45.0 s, why: settled
+    again clouds pass 1: miss 0.049 -> 0.046, 17 renders in 25.9 s (1.52 s a try), budget 45.0 s, why: renders
+    again sky    pass 1: miss 0.015 -> 0.015, 1 renders in 4.4 s (4.39 s a try), budget 45.0 s, why: settled
+    again haze   pass 1: miss 0.021 -> 0.021, 1 renders in 2.7 s (2.75 s a try), budget 45.0 s, why: settled
+    again glow   pass 1: miss 0.016 -> 0.016, 1 renders in 2.8 s (2.77 s a try), budget 45.0 s, why: settled
+INFO  case D: match all from the matched state moves no pinned slider over 0.05: yes  max move 0.0000
+PASS  case D: a re-run raises no kind's miss by over 1 point  sky 3.4% -> 3.4%; haze 2.1% -> 2.1%; clouds 4.7% -> 4.7%; glow 1.1% -> 1.1%
+  match all #1 message: EzMatch: match all (100 s)
+  match sky and haze together: skipped: the sky is hidden (cloud), sky and haze are matched one after the other
+  match clouds: EzCloudGen (Layer 1): 16 renders in 29 s (1.8 s a try)
+  Put back: it made the picture's numbers worse overall (typical miss 34% -> 35%).
+  match sky: Sky (+2 more): 11 renders in 41 s (3.7 s a try)
+  match haze: EzDepthHaze: 8 renders in 16 s (2.1 s a try)
+  match sun glow: EzSunGlow: 1 renders in 5 s (5.4 s a try)
+  Overall typical miss 34% -> 31%.
+  match all again message: EzMatch: match all (75 s)
+  match sky and haze together: skipped: the sky is hidden (cloud), sky and haze are matched one after the other
+  match clouds: EzCloudGen (Layer 1): 13 renders in 23 s (1.8 s a try)
+  Put back: it made the picture's numbers worse overall (typical miss 31% -> 35%).
+  match sky: Sky (+2 more): 4 renders in 17 s (4.3 s a try)
+  match haze: EzDepthHaze: 8 renders in 19 s (2.3 s a try)
+  match sun glow: EzSunGlow: 1 renders in 6 s (6.3 s a try)
+  The picture didn't get closer overall (typical miss 31% -> 31%): every slider is put back.
+  match all HIDDEN_KEYS off message: EzMatch: match all (63 s)
+  match sky and haze together: skipped: the sky is hidden (cloud), sky and haze are matched one after the other
+  match clouds: EzCloudGen (Layer 1): 16 renders in 29 s (1.8 s a try)
+  Put back: it made the picture's numbers worse overall (typical miss 34% -> 35%).
+  match sky: Sky (+2 more): 1 renders in 4 s (3.8 s a try)
+  match haze: EzDepthHaze: 8 renders in 17 s (2.1 s a try)
+  match sun glow: EzSunGlow: 1 renders in 5 s (5.4 s a try)
+  Overall typical miss 34% -> 31%.
+  match all #1 message: EzMatch: match all (80 s)
+  match sky and haze together: skipped: the sky is hidden (cloud), sky and haze are matched one after the other
+  match clouds: EzCloudGen (Layer 1): 14 renders in 27 s (1.9 s a try)
+  Put back: it made the picture's numbers worse overall (typical miss 36% -> 38%).
+  match sky: Sky (+2 more): 4 renders in 17 s (4.3 s a try)
+  match haze: EzDepthHaze: 8 renders in 19 s (2.4 s a try)
+  match sun glow: EzSunGlow: 1 renders in 5 s (5.5 s a try)
+  Overall typical miss 36% -> 30%.
+  match all again message: EzMatch: match all (94 s)
+  match sky and haze together: skipped: the sky is hidden (cloud), sky and haze are matched one after the other
+  match clouds: EzCloudGen (Layer 1): 14 renders in 25 s (1.8 s a try)
+  match sky: Sky (+2 more): 6 renders in 27 s (4.5 s a try)
+  match haze: EzDepthHaze: 8 renders in 22 s (2.8 s a try)
+  match sun glow: EzSunGlow: 1 renders in 8 s (8.0 s a try)
+  Overall typical miss 30% -> 26%.
+  match all HIDDEN_KEYS off message: EzMatch: match all (70 s)
+  match sky and haze together: skipped: the sky is hidden (cloud), sky and haze are matched one after the other
+  match clouds: EzCloudGen (Layer 1): 14 renders in 27 s (1.9 s a try)
+  Put back: it made the picture's numbers worse overall (typical miss 36% -> 38%).
+  match sky: Sky (+2 more): 1 renders in 6 s (6.2 s a try)
+  match haze: EzDepthHaze: 8 renders in 19 s (2.4 s a try)
+  match sun glow: EzSunGlow: 1 renders in 5 s (5.5 s a try)
+  Overall typical miss 36% -> 30%.
+  match all #1 message: EzMatch: match all (122 s)
+  match sky and haze together: Sky + EzDepthHaze: 9 renders in 31 s (3.5 s a try)
+  match clouds: EzCloudGen (Layer 1): 14 renders in 24 s (1.7 s a try)
+  match sky: Sky (+2 more): 1 renders in 4 s (4.4 s a try)
+  match haze: EzDepthHaze: 8 renders in 16 s (2.0 s a try)
+  match sun glow: EzSunGlow: 10 renders in 13 s (1.3 s a try)
+  match sky and haze together, second pass: Sky + EzDepthHaze: 7 renders in 23 s (3.2 s a try)
+  Overall typical miss 40% -> 4%.
+  match all again message: EzMatch: match all (47 s)
+  match sky and haze together: Sky + EzDepthHaze: 1 renders in 3 s (2.7 s a try)
+  match clouds: EzCloudGen (Layer 1): 17 renders in 26 s (1.5 s a try)
+  match sky: Sky (+2 more): 1 renders in 4 s (4.4 s a try)
+  match haze: EzDepthHaze: 1 renders in 3 s (2.7 s a try)
+  match sun glow: EzSunGlow: 1 renders in 3 s (2.8 s a try)
+  The picture didn't get closer overall (typical miss 4% -> 5%): every slider is put back.
+
+Acceptance 2 (Rocky sunset, picture only): rocky_sunset_looks_draft.nk + EzSunGlow at neutral, 960x540. Reference: Jeff's photo (not in this repo).
+ROCKY neutral misses: sky 14.5%, haze 12.9%, clouds 59.5%, glow 34.5%; sky keys compared 16 (photo shows 16)
+ROCKY match all #1: 162.7 s
+ROCKY step #1 base pass 1: 7 renders, 38.0 s, budget 45.0, why: budget
+ROCKY step #1 clouds pass 1: 10 renders, 43.5 s, budget 44.599442243576036, why: budget
+ROCKY step #1 sky pass 1: 5 renders, 40.7 s, budget 38.73351788520813, why: budget
+ROCKY step #1 glow pass 1: 2 renders, 20.6 s, budget 39.04376721382141, why: budget
+ROCKY after #1 misses: sky 15.1%, haze 11.2%, clouds 58.7%, glow 35.7%; sky keys compared 16 (photo shows 16)
+ROCKY sliders after #1: {"sky": {"easy_exposure": -0.036, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.085, "easy_glow": 1.0, "easy_halo": 0.0}, "haze": {"easy_haze": 1.135, "easy_exposure": 0.0, "easy_warmth": -0.028, "easy_glow": 1.0}, "clouds": {"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}, "glow": {"core": 0.0, "core_size": 1.5, "bloom": 0.0, "bloom_size": 8.0}}
+ROCKY match all #2: 159.8 s
+ROCKY step #2 base pass 1: 7 renders, 34.3 s, budget 45.62788009643555, why: budget
+ROCKY step #2 clouds pass 1: 3 renders, 21.8 s, budget 45.0, why: budget
+ROCKY step #2 sky pass 1: 5 renders, 38.2 s, budget 45.0, why: budget
+ROCKY step #2 haze pass 1: 9 renders, 31.2 s, budget 45.0, why: renders
+ROCKY step #2 glow pass 1: 9 renders, 25.4 s, budget 35.81131410598755, why: renders
+ROCKY after #2 misses: sky 11.8%, haze 11.0%, clouds 56.6%, glow 10.5%; sky keys compared 16 (photo shows 16)
+ROCKY sliders after #2: {"sky": {"easy_exposure": -0.036, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.085, "easy_glow": 1.0, "easy_halo": 0.0}, "haze": {"easy_haze": 1.135, "easy_exposure": 0.0, "easy_warmth": -0.028, "easy_glow": 1.0}, "clouds": {"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}, "glow": {"core": 0.203, "core_size": 1.5, "bloom": 0.157, "bloom_size": 8.0}}
+PASS  rocky: sky keys compared after >= photo's keys - 1 (15)  16 (photo 16, neutral 16)
+FAIL  rocky: no kind worse than at neutral (over 1 point)  glow 34.5% -> 35.7%
+PASS  rocky: nothing moved to a limit  
+PASS  rocky: match all < 180 s  162.7 s
+PASS  rocky: second press raises no miss by over 1 point  
+  ROCKY match all #1 message: EzMatch: match all (163 s)
+  match sky and haze together: Atmos + EzDepthHaze: 7 renders in 38 s (5.4 s a try)
+  match clouds: EzCloudGen (Layer 1): 10 renders in 43 s (4.3 s a try)
+  match sky: Atmos (+3 more): 5 renders in 41 s (8.1 s a try)
+  match haze: skipped, no time left (needs 25 s, 16 s kept for the steps after)
+  match sun glow: EzSunGlow: 2 renders in 21 s (10.3 s a try)
+  Overall typical miss 33% -> 32%.
+  ROCKY match all #2 message: EzMatch: match all (160 s)
+  match sky and haze together: Atmos + EzDepthHaze: 7 renders in 34 s (4.9 s a try)
+  match clouds: EzCloudGen (Layer 1): 3 renders in 22 s (7.3 s a try)
+  match sky: Atmos (+3 more): 5 renders in 38 s (7.6 s a try)
+  match haze: EzDepthHaze: 9 renders in 31 s (3.5 s a try)
+  match sun glow: EzSunGlow: 9 renders in 25 s (2.8 s a try)
+  Overall typical miss 32% -> 28%.

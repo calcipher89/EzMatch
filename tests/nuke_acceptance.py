@@ -416,9 +416,9 @@ def hook_log(ns, store):
 def print_log(store, label):
     for kind, e in store:
         tries = e.get("renders") or 0
-        print("    %s %-6s pass %s: miss %.3f -> %.3f, %d renders in %.1f s (%.2f s a try), why: %s" % (
+        print("    %s %-6s pass %s: miss %.3f -> %.3f, %d renders in %.1f s (%.2f s a try), budget %s, why: %s" % (
             label, kind, e.get("pass"), e.get("before") or float("nan"), e.get("after") or float("nan"),
-            tries, e.get("seconds") or 0, (e.get("seconds") or 0) / max(tries, 1), e.get("why")))
+            tries, e.get("seconds") or 0, (e.get("seconds") or 0) / max(tries, 1), "%.1f s" % e["budget"] if isinstance(e.get("budget"), (int, float)) else "-", e.get("why")))
 
 
 # Which driven sliders the picture pins down (from --diagnose's PINNED table, at truth: a probe
