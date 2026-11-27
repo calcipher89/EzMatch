@@ -10,6 +10,8 @@ works top-down on the proxy, so everything goes through to_proxy() / from_proxy(
 """
 import json
 import math
+import os
+import re
 import time
 
 import nuke
@@ -181,11 +183,10 @@ def measure():
     n = _group()
     t0 = time.time()
     with n:
-        res = {}
-        for which in (REF, COMP):
-            img = read_proxy(n, which)
-            sky, sun = handles(n, which, img)
-            res[which] = analyse(img, bands(n), sky=sky, sun=sun)
+        res = {REF: {"desc": _ref_desc(n)}}
+        img = read_proxy(n, COMP)
+        sky, sun = handles(n, COMP, img)
+        res[COMP] = analyse(img, bands(n), sky=sky, sun=sun)
         t_read = time.time() - t0
         rows = compare(res[REF]["desc"], res[COMP]["desc"])
     n["readout"].setValue(_html(rows, int(n["readout_rows"].value())))
@@ -194,6 +195,27 @@ def measure():
     n["status"].setValue("%d zones off, measured in %.1f s" % (misses, time.time() - t0))
     print("EzMatch measure: read both proxies + analysed in %.2f s; %d misses" % (t_read, misses))
     print(format_rows(rows, 20))
+
+
+def _saved_look(n):
+    """The loaded look when 'target' is Saved look, else None."""
+    if n.knob("target") is None or n["target"].value() != "Saved look":
+        return None
+    text = n["look_target"].value() if n.knob("look_target") is not None else ""
+    if not text:
+        raise ValueError("'target' is Saved look but no look is loaded: pick one and press load look.")
+    return look_unpack(text)
+
+
+def _ref_desc(n):
+    """What the comp is matched to: the loaded look's numbers, or the reference input measured
+    through its handles."""
+    look = _saved_look(n)
+    if look is not None:
+        return look["target"]
+    img = read_proxy(n, REF)
+    sky, sun = handles(n, REF, img)
+    return analyse(img, bands(n), sky=sky, sun=sun)["desc"]
 
 
 def knob_changed():
@@ -207,6 +229,19 @@ def knob_changed():
 
 
 # ---- Match: move another ezTool's Easy sliders until its zones match --------------------------
+def _upstream_all(start):
+    """Every node at or above start (through every input), nearest first."""
+    seen, todo, out = set(), [start], []
+    while todo:
+        node = todo.pop(0)
+        if node is None or node.fullName() in seen:
+            continue
+        seen.add(node.fullName())
+        out.append(node)
+        todo.extend(node.input(i) for i in range(node.inputs()))
+    return out
+
+
 def _upstream(start, test):
     """The nearest node at or above start (through every input) that passes test."""
     seen, todo = set(), [start]
@@ -313,17 +348,50 @@ def _set(nodes, apis, values):
             api["apply_easy"](h)
 
 
-def _match(kind):
-    """Moves one tool's Easy sliders together until its zones match the reference. Each try
-    re-renders the comp (up to 30 tries); Esc cancels. 'undo match' puts them back."""
+def _undo_list(n):
+    """The undo snapshots, oldest first (an older node kept a single one)."""
+    try:
+        snap = json.loads(n["match_undo"].value() or "[]")
+    except ValueError:
+        snap = []
+    return [snap] if isinstance(snap, dict) else snap
+
+
+def _log(n, kind, entry):
+    """Keeps what each match did (the latest per kind), for a saved look's card."""
+    if n.knob("match_log") is None:
+        return
+    try:
+        d = json.loads(n["match_log"].value() or "{}")
+    except ValueError:
+        d = {}
+    d[kind] = entry
+    n["match_log"].setValue(json.dumps(_json_safe(d)))
+
+
+def _match(kind, quiet=False, chain=False):
+    """Moves one tool's Easy sliders together until its zones match the reference (or the loaded
+    look). Each try re-renders the comp (up to 30 tries); Esc cancels. 'undo match' puts them
+    back. quiet: no message box, the summary is returned. chain: keep earlier undo snapshots
+    (match all), so 'undo match' puts every match back."""
     t = TOOLS[kind]
     title = "EzMatch: match " + TITLES[kind]
     n = _group()
     try:
         nodes = find_tool(n, kind)
+        look = _saved_look(n)
     except ValueError as e:
+        if quiet:
+            return "skipped: " + str(e)
         nuke.message(title + "\n\n" + str(e))
-        return
+        return None
+    if kind == "clouds" and look is not None:
+        cc = look["target"].get("cloud cover")
+        if cc is None or cc != cc:
+            msg = "skipped: the look's sky was too grey to read clouds."
+            if not quiet:
+                nuke.message(title + "\n\n" + msg)
+            return msg
     apis = [_api(h) for h in nodes]
     sliders = t["sliders"]()
     names = [s_[0] for s_ in sliders]
@@ -334,8 +402,19 @@ def _match(kind):
     lead = nodes[0]
     # EzCloudGen: draft quality at Quarter resolution while it tries, put back after.
     hooks = [(h, api) for h, api in zip(nodes, apis) if api is not None and "match_begin" in api]
+    # Every other tool in the comp chain with a draft hook drafts too: EzCloudGen lit by the
+    # atmos re-renders on every sky try, and at full quality it was most of each try's time.
+    # The match ends with one full-quality measure.
+    driven = set(h.fullName() for h in nodes)
+    for h in _upstream_all(n.input(0)):
+        if h.fullName() not in driven and h.knob("tool_code") is not None:
+            api = _api(h)
+            if api is not None and "match_begin" in api:
+                hooks.append((h, api))
     snapshot = dict((k, lead[k].value()) for k in names)
-    n["match_undo"].setValue(json.dumps({"nodes": [h.fullName() for h in nodes], "sliders": snapshot}))
+    undo_list = _undo_list(n) if chain else []
+    undo_list.append({"nodes": [h.fullName() for h in nodes], "sliders": snapshot})
+    n["match_undo"].setValue(json.dumps(undo_list))
     t0 = time.time()
     task = nuke.ProgressTask(title) if nuke.GUI else None
     count = [0]
@@ -344,9 +423,7 @@ def _match(kind):
         pass
 
     with n:
-        img = read_proxy(n, REF)
-        sky, sun = handles(n, REF, img)
-        ref = analyse(img, bands(n), sky=sky, sun=sun)["desc"]
+        ref = _ref_desc(n)
 
         def set_and_measure(values):
             if task is not None:
@@ -388,7 +465,7 @@ def _match(kind):
                 del task
     if rows is None:
         n["status"].setValue("%s cancelled: sliders put back" % title[9:])
-        return
+        return "cancelled: sliders put back"
     lines = ["%-11s %6.2f -> %6.2f" % (t["words"].get(k, k), a, b) for k, a, b in rows]
     before, after = sm["rms before"], sm["rms after"]
     if after > 0.9 * before:
@@ -405,9 +482,17 @@ def _match(kind):
     who = lead.name() + (" (%s)" % lead["easy_layer"].value() if kind == "clouds" else "") + (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else "")
     msg = ("%s: %d renders in %.0f s\n\n" % (who, count[0], time.time() - t0) + "\n".join(lines) +
            "\n\n" + verdict + "\n\n'undo match' puts the sliders back.")
+    kept = after <= 0.9 * before
+    _log(n, kind, {"before": before, "after": after if kept else before, "node": lead.name(),
+                   "rows": [[k, a, b] for k, a, b in rows] if kept else [],
+                   "left": [k for k, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
+                            if v is not None and abs(v) > 0.1]})
     measure()
     n["status"].setValue("%s on %s: miss %.0f%% -> %.0f%%" % (title[9:], lead.name(), 100 * before, 100 * min(after, before)))
+    if quiet:
+        return msg
     nuke.message(title + "\n\n" + msg)
+    return msg
 
 
 def match_haze():
@@ -427,18 +512,284 @@ def match_clouds():
 
 
 def undo_match():
-    """Puts the sliders the last match moved back where they were."""
+    """Puts the sliders the last match (or every match of 'match all') moved back, last first."""
     n = _group()
-    try:
-        snap = json.loads(n["match_undo"].value() or "{}")
-    except ValueError:
-        snap = {}
-    names = snap.get("nodes") or ([snap["node"]] if snap.get("node") else [])
-    nodes = [h for h in (nuke.toNode(x) for x in names) if h is not None]
-    if not nodes:
+    done = []
+    for snap in reversed(_undo_list(n)):
+        names = snap.get("nodes") or ([snap["node"]] if snap.get("node") else [])
+        nodes = [h for h in (nuke.toNode(x) for x in names) if h is not None]
+        if nodes:
+            _set(nodes, [_api(h) for h in nodes], snap["sliders"])
+            done.append(nodes[0].name())
+    if not done:
         nuke.message("EzMatch: nothing to undo.")
         return
-    _set(nodes, [_api(h) for h in nodes], snap["sliders"])
     n["match_undo"].setValue("")
     measure()
-    n["status"].setValue("sliders on %s put back" % nodes[0].name())
+    n["status"].setValue("sliders on %s put back" % ", ".join(reversed(done)))
+
+
+# ---- Match all, and looks -----------------------------------------------------------------
+MATCH_ORDER = ("sky", "haze", "clouds", "glow")
+
+
+def match_all():
+    """Every match in order (sky, haze, clouds, sun glow), skipping tools that aren't there.
+    'undo match' puts all of them back."""
+    n = _group()
+    n["match_undo"].setValue("")
+    t0 = time.time()
+    out = []
+    for kind in MATCH_ORDER:
+        res = _match(kind, quiet=True, chain=True)
+        out.append("match %s: %s" % (TITLES[kind], res if res else "skipped"))
+        if res and res.startswith("cancelled"):
+            break
+    text = "EzMatch: match all (%.0f s)\n\n" % (time.time() - t0) + "\n\n".join(out)
+    nuke.message(text + "\n\n'undo match' puts every slider back.")
+    return text
+
+
+def match_look():
+    """'match to look': match every tool to the loaded look's numbers (no reference needed)."""
+    n = _group()
+    if not n["look_target"].value():
+        nuke.message("EzMatch: load a look first (pick it in 'looks', press load look).")
+        return None
+    n["target"].setValue("Saved look")
+    return match_all()
+
+
+LOOK_DIRS = {"User": {"env": "EZLOOKS_USER", "path": "~/.nuke/ezlooks"},
+             "Studio": {"env": "EZLOOKS_STUDIO", "path": "[getenv JOB]/ezlooks"}}
+
+
+def look_dir(n, where):
+    """The User or Studio looks folder: its environment variable when set, else the node's
+    folder knob, else the default."""
+    d = os.environ.get(LOOK_DIRS[where]["env"])
+    knob = n.knob(where.lower() + "_looks_dir")
+    if not d and knob is not None:
+        d = knob.value()
+    d = (d or LOOK_DIRS[where]["path"]).strip()
+    # $VAR and ${VAR} are environment variables; an unset one stays as $VAR (reported below).
+    d = re.sub(r"\$\{?(\w+)\}?", lambda m: os.environ.get(m.group(1), "$" + m.group(1)), d)
+    if "[" in d:
+        # Tcl, such as [getenv JOB]; its error names an unset variable as $JOB.
+        try:
+            d = nuke.tcl("subst", d)
+        except RuntimeError as e:
+            d = str(e)
+    return os.path.expanduser(d) if d else ""
+
+
+def look_dir_problem(d):
+    """Why a looks folder can't be used, or None."""
+    m = re.search(r"\$\{?(\w+)", d)
+    if m:
+        return "$%s isn't set in Nuke" % m.group(1)
+    if not os.path.isabs(d):
+        return "it isn't a full path"
+    return None
+
+
+def _text(k):
+    """A multi-line text knob's text (its value() would run Tcl)."""
+    return k.getText() if hasattr(k, "getText") else k.value()
+
+
+def _json_knob(n, k, default):
+    try:
+        return json.loads(n[k].value() or "null") or default
+    except ValueError:
+        return default
+
+
+def list_looks(n):
+    """'Built-in: x', 'Node: x', 'User: x', 'Studio: x' for every look there is."""
+    names = ["Built-in: " + k for k in sorted(_json_knob(n, "builtin_looks", {}))]
+    names += ["Node: " + k for k in sorted(_json_knob(n, "node_looks", {}))]
+    for where in ("User", "Studio"):
+        d = look_dir(n, where)
+        if d and not look_dir_problem(d) and os.path.isdir(d):
+            names += ["%s: %s" % (where, f[:-5]) for f in sorted(os.listdir(d)) if f.endswith(".json")]
+    return names
+
+
+def refresh_looks():
+    n = _group()
+    looks = list_looks(n)
+    n["looks"].setValues(looks or ["(no looks)"])
+    return looks
+
+
+def _backup(path):
+    """A dated copy of a look file in the folder's .backup subfolder, before it changes."""
+    if not os.path.isfile(path):
+        return None
+    import shutil
+    folder = os.path.join(os.path.dirname(path), ".backup")
+    if not os.path.isdir(folder):
+        os.makedirs(folder)
+    name = os.path.splitext(os.path.basename(path))[0]
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    copy = os.path.join(folder, "%s_%s.json" % (name, stamp))
+    i = 1
+    while os.path.exists(copy):
+        i += 1
+        copy = os.path.join(folder, "%s_%s_%d.json" % (name, stamp, i))
+    shutil.copy2(path, copy)
+    return copy
+
+
+def _safe(name):
+    return "".join(c if c.isalnum() or c in " _-" else "_" for c in name).strip()
+
+
+def _folder_for_saving(n, where):
+    d = look_dir(n, where)
+    if not d:
+        raise ValueError("no %s looks folder: set '%s looks folder' or $%s"
+                         % (where.lower(), where.lower(), LOOK_DIRS[where]["env"]))
+    problem = look_dir_problem(d)
+    if problem:
+        if problem.startswith("$"):
+            raise ValueError("the %s looks folder needs %s. Set '%s looks folder' to a full path, or $%s."
+                             % (where.lower(), problem, where.lower(), LOOK_DIRS[where]["env"]))
+        raise ValueError("can't save to the %s looks folder '%s': %s" % (where.lower(), d, problem))
+    if not os.path.isdir(d):
+        try:
+            os.makedirs(d)
+        except OSError as e:
+            raise ValueError("can't create the %s looks folder '%s' (%s)" % (where.lower(), d, e.strerror or e))
+    if not os.access(d, os.W_OK):
+        raise ValueError("can't write to the %s looks folder '%s'" % (where.lower(), d))
+    return d
+
+
+def _tool_sliders(n):
+    """The Easy slider values of every tool the matches drive, by kind."""
+    out = {}
+    for kind in MATCH_ORDER:
+        try:
+            nodes = find_tool(n, kind)
+        except ValueError:
+            continue
+        h = nodes[0]
+        names = [s_[0] for s_ in TOOLS[kind]["sliders"]()]
+        out[kind] = {"tool": TOOLS[kind]["tool"], "node": h.name(),
+                     "sliders": dict((k, h[k].value()) for k in names if h.knob(k) is not None)}
+        if kind == "clouds" and h.knob("easy_layer") is not None:
+            out[kind]["easy_layer"] = h["easy_layer"].value()
+    return out
+
+
+def save_look():
+    """Saves the reference's numbers (from the last measure, or the loaded look), the sliders the
+    matches set and a card, as a look in the Node, User or Studio looks."""
+    n = _group()
+    try:
+        name = n["look_name"].value().strip()
+        if not name:
+            raise ValueError("type a look name first")
+        look = _saved_look(n)
+        if look is not None:
+            target = look["target"]
+        else:
+            last = _json_knob(n, "last_measure", {})
+            if not last.get("ref"):
+                raise ValueError("press measure first: a look keeps the reference's numbers")
+            target = dict((k, float("nan") if v is None else v) for k, v in last["ref"].items())
+        matches = _json_knob(n, "match_log", {})
+        left = []
+        for e in matches.values():
+            left += [k for k in e.get("left", []) if k not in left]
+        new = look_pack(name, target, notes=_text(n["look_notes"]), tools=_tool_sliders(n),
+                        card={"matches": matches, "left": left}, saved=time.strftime("%Y-%m-%d %H:%M"),
+                        version=VERSION if "VERSION" in globals() else "")
+        where = n["save_to"].value()
+        if where == "Node":
+            d = _json_knob(n, "node_looks", {})
+            d[name] = new
+            n["node_looks"].setValue(json.dumps(_json_safe(d)))
+            where_text = "this node"
+        else:
+            path = os.path.join(_folder_for_saving(n, where), _safe(name) + ".json")
+            _backup(path)
+            with open(path, "w") as f:
+                f.write(look_dumps(new))
+            where_text = path
+    except ValueError as e:
+        nuke.message("EzMatch: save look\n\n" + str(e))
+        return None
+    refresh_looks()
+    n["status"].setValue("saved look '%s'" % name)
+    return where_text
+
+
+def _picked(n):
+    label = n["looks"].value()
+    if ": " not in label:
+        raise ValueError("pick a look first (press refresh if the menu is empty)")
+    where, name = label.split(": ", 1)
+    return where, name
+
+
+def read_look(n, label=None):
+    """The look a menu entry names ('Built-in: x', 'Node: x', 'User: x', 'Studio: x')."""
+    where, name = label.split(": ", 1) if label else _picked(n)
+    if where in ("Built-in", "Node"):
+        d = _json_knob(n, "builtin_looks" if where == "Built-in" else "node_looks", {})
+        if name not in d:
+            raise ValueError("no %s look '%s'" % (where.lower(), name))
+        return look_unpack(d[name])
+    path = os.path.join(look_dir(n, where), name + ".json")
+    if not os.path.isfile(path):
+        raise ValueError("no look file '%s'" % path)
+    with open(path) as f:
+        return look_unpack(f.read())
+
+
+def load_look():
+    """Makes the picked look the target: the match buttons then match its numbers, with or
+    without a reference plugged in. Its card shows what it is and what it needed."""
+    n = _group()
+    try:
+        look = read_look(n)
+    except ValueError as e:
+        nuke.message("EzMatch: load look\n\n" + str(e))
+        return None
+    n["look_target"].setValue(look_dumps(look))
+    n["target"].setValue("Saved look")
+    n["look_card"].setValue(look_card_text(look).replace("\n", "<br>"))
+    comp = _json_knob(n, "last_measure", {}).get("comp")
+    warn = look_warnings(look, comp)
+    n["status"].setValue("look '%s' loaded%s" % (look.get("name", ""), ("; " + warn[0]) if warn else ""))
+    return look
+
+
+def delete_look():
+    """Deletes the picked Node, User or Studio look (after asking; a file keeps a backup)."""
+    n = _group()
+    try:
+        where, name = _picked(n)
+        if where == "Built-in":
+            raise ValueError("built-in looks come with the node and can't be deleted")
+    except ValueError as e:
+        nuke.message("EzMatch: delete look\n\n" + str(e))
+        return None
+    if nuke.GUI and not nuke.ask("Delete the look '%s: %s'?" % (where, name)):
+        return None
+    if where == "Node":
+        d = _json_knob(n, "node_looks", {})
+        d.pop(name, None)
+        n["node_looks"].setValue(json.dumps(d))
+        copy = None
+    else:
+        path = os.path.join(look_dir(n, where), name + ".json")
+        copy = _backup(path)
+        if os.path.isfile(path):
+            os.remove(path)
+    refresh_looks()
+    n["status"].setValue("deleted look '%s'" % name)
+    return copy
