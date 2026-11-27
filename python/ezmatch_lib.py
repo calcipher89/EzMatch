@@ -894,22 +894,31 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
     if J is None:
         frozen = [False] * k
     J_measured = [J is not None]
-    while renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
+    why = None
+    if m == 0:
+        why = "no keys"
+    while m and renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
         # The budget ends the search once a step has been tried, and before a costly re-measure.
         if ((J is not None and renders[0] > k + 2) or (J is None and J_measured[0])) and stop():
             log("stopping: the time budget is spent")
             stopped[0] = True
+            why = "budget"
             break
         if renders[0] - best_at >= stall:
             log("stopping: no real gain in the last %d renders" % stall)
+            why = "stall"
             break
         if J is None:
             if J_measured[0] and renders[0] + k >= max_renders:
+                why = "renders"
                 break   # no renders left to measure it again and step
             J_measured[0] = True
             J = jacobian(u, e)
             fresh = True
             frozen = [max([abs(x) for x in J[j]] or [0.0]) < 1e-6 for j in range(k)]
+        if all(frozen):
+            why = "no response"
+            break
         jtj = [[sum(J[a][i] * J[b][i] for i in range(m)) / m for b in range(k)] for a in range(k)]
         jte = [sum(J[a][i] * e[i] for i in range(m)) / m for a in range(k)]
         A = [[jtj[a][b] + (lam * jtj[a][a] + pw(a) if a == b else 0.0) for b in range(k)] for a in range(k)]
@@ -927,6 +936,9 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
         u1 = [max(l_, min(h_, a + b)) for a, b, l_, h_ in zip(u, step, lo, hi)]
         du = [a - b for a, b in zip(u1, u)]
         if max(abs(x) for x in du) < 1e-4:
+            pushed = [j for j in range(k) if not frozen[j] and abs(step[j]) > 1e-4 and
+                      (u[j] <= lo[j] + 1e-6 or u[j] >= hi[j] - 1e-6)]
+            why = "at a limit: " + ", ".join(names[j] for j in pushed) if pushed else "converged"
             break
         e1 = run(u1)
         c1 = cost(e1, u1)
@@ -950,9 +962,18 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
         else:
             lam *= 4.0
             if fresh and lam > 10:
+                why = "no better step"
                 break
             if not fresh:
                 J = None   # measure it again where we are
+    if why is None:
+        why = "converged" if max([abs(x) for x in e] or [0]) < tol else "renders"
+    if why == "converged" or why == "renders" or why == "stall":
+        # A slider the search ran into its end is worth naming whatever stopped it.
+        ends = [n for j, n in enumerate(names) if not frozen[j] and (u[j] <= lo[j] + 1e-6 or u[j] >= hi[j] - 1e-6)
+                and abs(u[j] - start[j]) > 1e-6]
+        if ends and why != "converged":
+            why += "; at a limit: " + ", ".join(ends)
     final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
     renders[0] += 1
     final = vec(residuals(ref, final_comp, keys))
@@ -960,7 +981,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
     summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
                "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
                "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final,
-               "budget": stopped[0],
+               "budget": stopped[0], "why": why,
                "jac": {"names": names, "keys": [keys[i] for i in use], "u": list(u), "J": J} if J else None}
     return rows, final_comp, summary
 

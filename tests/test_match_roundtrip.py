@@ -72,6 +72,32 @@ def run_case(truth, start=None, ref_img=None, quiet=True):
                          log=None if quiet else print)
 
 
+def why_cases():
+    """The solver says why it stopped: on toy responses, one per reason."""
+    good = True
+
+    def solve(resp, ref, keys=("k",), sliders=(("a", "lin", -0.5, 0.5, 0.05, 0.3),), **kw):
+        st = dict((s_[0], 0.0) for s_ in sliders)
+
+        def sm(v):
+            if v:
+                st.update(v)
+            return resp(st)
+        return L.solve_joint(ref, list(sliders), list(keys), lambda n: st[n], sm, **kw)[2]["why"]
+
+    for label, why, want in (
+            ("converged", solve(lambda s: {"k": 1.0 + s["a"]}, {"k": 1.2}), "converged"),
+            ("at a limit", solve(lambda s: {"k": 1.0 + s["a"]}, {"k": 2.0}), "at a limit"),
+            ("no response", solve(lambda s: {"k": 1.0}, {"k": 2.0}), "no response"),
+            ("no keys", solve(lambda s: {"k": float("nan")}, {"k": 2.0}), "no keys"),
+            ("budget", solve(lambda s: {"k": 1.0 + 0.3 * s["a"] ** 3 + 0.05 * s["a"]}, {"k": 1.03}, tol=1e-9,
+                             stop=lambda: True), "budget")):
+        hit = why.startswith(want)
+        good &= hit
+        print("  why it stopped: %-12s -> %-28s %s" % (label, why, "PASS" if hit else "FAIL"))
+    return good
+
+
 def main():
     ok = True
     cases = [{"easy_haze": 1.8, "easy_exposure": 0.4, "easy_warmth": 0.3, "easy_glow": 1.5},
@@ -105,6 +131,7 @@ def main():
     ok &= good
     print("unreachable reference: " + "  ".join("%s %.2f" % (n[5:], b) for n, a, b in rows) +
           "   rms %.3f -> %.3f  %s" % (sm["rms before"], sm["rms after"], "PASS" if good else "FAIL"))
+    ok &= why_cases()
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

@@ -431,6 +431,21 @@ def _has_glow(n):
         return False
 
 
+def _why_words(why, t):
+    """The solver's reason for stopping, in words."""
+    why = why or ""
+    if why == "no keys":
+        return "none of its zones could be compared (hidden by cloud, or the sun out of frame)"
+    if why == "no response":
+        return "moving them changes none of its zones"
+    if why.startswith("at a limit") or "; at a limit" in why:
+        names = why.split("at a limit: ", 1)[1].split(", ")
+        return "it wants %s past the end of the slider" % ", ".join(t["words"].get(x, x) for x in names)
+    return {"budget": "the time per match ran out", "stall": "the last tries brought no real gain",
+            "no better step": "no step it tried was better", "renders": "it used all its renders",
+            "converged": "it is as close as these sliders get"}.get(why, why or "no gain")
+
+
 _LAST = {}   # each kind's typical miss after its last match (match all's second pass reads it)
 
 
@@ -558,21 +573,24 @@ def _match(kind, quiet=False, chain=False, second=False):
     if not kept:
         # Not worth it: put the look back as it was.
         _set(nodes, apis, snapshot)
-        verdict = ("These sliders can't bring the %s closer (typical miss %.0f%%). The difference is probably "
-                   "another node or the scene: see the readout." % (t["zones"], 100 * before))
+        verdict = ("These sliders can't bring the %s closer (typical miss %.0f%%): %s. The difference is "
+                   "probably another node or the scene: see the readout."
+                   % (t["zones"], 100 * before, _why_words(sm.get("why"), t)))
     else:
         worst = sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1]))[:3]
         verdict = "Typical miss in the %s: %.0f%% -> %.0f%%." % (t["zones"], 100 * before, 100 * after)
         if after > 0.05:
             verdict += ("\nStill off: " + ", ".join("%s %+.0f%%" % (k, 100 * (math.exp(v) - 1)) for k, v in worst) +
                         ".\nThe rest is probably outside these sliders.")
+    if kept and after > 0.05 and sm.get("why") not in (None, "converged", "budget"):
+        verdict += "\nStopped: %s." % _why_words(sm.get("why"), t)
     if sm.get("budget"):
         verdict += "\nStopped by 'time per match' (%.0f s): raise it to let the match go further." % budget
     who = lead.name() + (" (%s)" % lead["easy_layer"].value() if kind == "clouds" else "") + (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else "")
     took = time.time() - t0
     msg = ("%s: %d renders in %.0f s (%.1f s a try)\n\n" % (who, count[0], took, took / max(count[0], 1)) +
            "\n".join(lines) + "\n\n" + verdict + "\n\n'undo match' puts the sliders back.")
-    _log(n, kind, {"before": before, "after": after if kept else before, "node": lead.name(),
+    _log(n, kind, {"before": before, "after": after if kept else before, "node": lead.name(), "why": sm.get("why"),
                    "rows": [[k, a, b] for k, a, b in rows] if kept else [],
                    "renders": count[0], "seconds": took, "pass": 2 if second else 1,
                    "left": [k for k, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
