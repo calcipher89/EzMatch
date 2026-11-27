@@ -163,7 +163,7 @@ The **Looks** section saves a matched shot so the next one can start from it.
   card. Then **measure** compares the comp with the look's numbers, and **match to look** runs
   match all against them. The sliders are found again for this shot; the look's own slider values
   are on its card as a starting point. The status line warns when the look's sun sits elsewhere
-  in frame, or when its sky was too grey to read clouds (match clouds is then skipped).
+  in frame (height or side), or when its sky was too grey to read clouds (match clouds is then skipped).
 - Set **target** back to Reference input to match the plugged-in reference again. The
   Reference, Split and Difference views still show the ref input.
 

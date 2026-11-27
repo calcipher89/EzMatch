@@ -896,6 +896,10 @@ def look_warnings(look, comp=None):
         elif a_in and abs(a - b) > 0.05:
             w.append("the sun sits %.2f of the frame %s here than in the look: sky and haze toward the sun "
                      "will differ" % (abs(a - b), "higher" if b > a else "lower"))
+        x, y = t.get("sun x"), comp.get("sun x")
+        if a_in and b_in and x is not None and y is not None and x == x and y == y and abs(x - y) > 0.1:
+            w.append("the sun sits %.2f of the width further %s here than in the look: the sides toward and "
+                     "away from the sun are framed differently" % (abs(x - y), "right" if y > x else "left"))
     cc = t.get("cloud cover")
     if cc is None or cc != cc:
         w.append("the look's sky was too grey to read clouds: match clouds is skipped")

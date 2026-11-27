@@ -10,7 +10,7 @@
   "sun in frame": false,
   "sun x": 0.9458333333333333
  },
- "name": "Demo clear day",
+ "name": "Demo fair weather cumulus",
  "notes": "Measured from EzCloudGen's demo 'FairWeather' setup (our own synthetic render, 1920x1080), EzCloudGen 0.53.",
  "saved": "2026-11-26 18:04",
  "target": {
