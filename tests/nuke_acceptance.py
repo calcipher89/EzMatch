@@ -48,6 +48,19 @@ TRUTH = {"sky": {"easy_exposure": 0.25, "easy_warmth": -0.15},
          "glow": {"bloom": 0.3, "core": 0.3}}
 CASES = {"A": {"yaw": 0.0, "pitch": 0.0, "sun": [-0.3, 0.15, -1.0]},
          "B": {"yaw": -5.0, "pitch": 2.0, "sun": [0.12, 0.2, -1.0]}}
+# Case D (r9): case A's camera and sun under a lighter deck (about 30% of the sky hidden), so the
+# low sky away from the sun is clear and the full sky and slider gates apply.
+CASES["D"] = dict(CASES["A"])
+TRUTH_BASE = json.loads(json.dumps(TRUTH))
+TRUTH_BY_CASE = {"D": {"clouds": {"easy_cover": -0.05}}}   # about a quarter of the sky hidden; low sky away ~half clear
+
+
+def use_truth(case):
+    """TRUTH for this case: the shared table with the case's overrides (in place)."""
+    TRUTH.clear()
+    TRUTH.update(json.loads(json.dumps(TRUTH_BASE)))
+    for kind, vals in TRUTH_BY_CASE.get(case[0], {}).items():
+        TRUTH.setdefault(kind, {}).update(vals)
 RESULTS = []
 
 
@@ -233,6 +246,7 @@ def rms_miss(ns, m, keys):
 
 
 def setup_case(case):
+    use_truth(case)
     final, cam = build(case)
     msgs = []
     m = paste(ROOT.replace("\\", "/") + "/groups/EzMatch_group.nk", "EzMatch1")
@@ -401,7 +415,11 @@ def print_log(store, label):
 # From --diagnose (2026-11-27, EzMatch 83af7d4, EzCloudGen 0.54.0, EzAtmosScatter 1.2.1, NukeX 15.1 GPU):
 # case A pins only the cloud cover (5.3% rms unexplained); in case B no slider is pinned (every
 # probe is explained to under 0.2% by the others). Case C is case A's scene.
-PINNED_BY_CASE = {"A": {"clouds": ["easy_cover"]}, "B": {}}
+# r9 (EzMatch 0.10.0, --diagnose 2026-11-27): per kind, on the kind's own compared keys, fitted by
+# the kind's other sliders; sky (B) and glow (all) have no more compared keys than sliders.
+PINNED_BY_CASE = {"A": {"haze": ["easy_warmth"], "clouds": ["easy_cover", "easy_softness", "easy_lit"]},
+                  "B": {"clouds": ["easy_cover", "easy_softness", "easy_underside", "easy_lit"]},
+                  "D": {"haze": ["easy_warmth"], "clouds": ["easy_cover", "easy_softness"]}}
 PINNED = {}
 
 
@@ -858,6 +876,29 @@ def diagnose_more(case, final, m, ns, tl):
             pinned.setdefault(kind, []).append(name)
         print("    %-6s %-15s %.3f -> %.3f  response rms %.4f  unexplained %.4f  %s  (largest: %s %+.1f%%)" % (
             kind, name, v0, v1, own, un, "PINNED" if pin else "-", big[0], 100 * (math.exp(big[1]) - 1)))
+    print("  PINNED (all sliders, all keys) = %r" % pinned)
+    # Per kind (r9): each slider's probe on its own kind's keys compared at truth, fitted by that
+    # kind's other sliders; a kind with no more compared keys than sliders is unpinned.
+    print("  PINNED per kind (own kind's compared keys; unexplained by the kind's other sliders):")
+    pinned = {}
+    for kind in ("sky", "haze", "clouds", "glow"):
+        kv = [v for v in vecs if v[0] == kind]
+        if not kv:
+            continue
+        kk = ns["TOOLS"][kind]["keys"]()
+        idx = [keys.index(k_) for k_, r in zip(kk, ns["residuals"](ref, comp, kk)) if r is not None and k_ in keys]
+        if len(idx) <= len(kv):
+            print("    %-6s unpinned: %d compared keys <= %d sliders" % (kind, len(idx), len(kv)))
+            continue
+        for i, (_, name, v0, v1, vec) in enumerate(kv):
+            sub = [vec[j] for j in idx]
+            un = _lstsq_unexplained(sub, [[o[4][j] for j in idx] for jj, o in enumerate(kv) if jj != i])
+            own = math.sqrt(sum(x * x for x in sub) / len(sub))
+            pin = un >= 0.02
+            if pin:
+                pinned.setdefault(kind, []).append(name)
+            print("    %-6s %-15s %d keys  response rms %.4f  unexplained %.4f  %s" % (
+                kind, name, len(idx), own, un, "PINNED" if pin else "-"))
     print("  PINNED = %r" % pinned)
     # Glow: keys compared at truth, each probe's largest response on the glow keys.
     gk = ns["TOOLS"]["glow"]["keys"]() if "glow" in tl else []
@@ -880,7 +921,7 @@ def diagnose_more(case, final, m, ns, tl):
 
 
 def diagnose():
-    for case in os.environ.get("ACCEPT_CASES", "A,B").split(","):
+    for case in os.environ.get("ACCEPT_CASES", "A,B,D").split(","):
         if case in CASES:
             try:
                 diagnose_case(case)
