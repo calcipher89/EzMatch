@@ -895,7 +895,8 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
         frozen = [False] * k
     J_measured = [J is not None]
     while renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
-        if J is not None and renders[0] > k + 2 and stop():
+        # The budget ends the search once a step has been tried, and before a costly re-measure.
+        if ((J is not None and renders[0] > k + 2) or (J is None and J_measured[0])) and stop():
             log("stopping: the time budget is spent")
             stopped[0] = True
             break

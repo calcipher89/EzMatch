@@ -107,7 +107,7 @@ def comp_skyline_from_depth(n, img):
     are bridged). Scanning up from the bottom, cloud in the sky with its own depth (EzCloudGen
     writes it into depth.Z) is never taken for land; where the comp has a cloud alpha
     ('cloud alpha', EzCloudGen's cloud.alpha), cloud over 0.5 in front of a peak ends the land too.
-    None when the comp has no depth."""
+    None when the comp has no depth, or its depth has no land at the bottom of the frame."""
     c = n.node("comp")
     chans = c.channels()
     chan = n["depth_channel"].value()
@@ -117,7 +117,7 @@ def comp_skyline_from_depth(n, img):
     ca = ca if ca and ca in chans else None
     W, H = _full_size(n)
     sky_depth = n["sky_depth"].value()
-    rows = []
+    rows, bare = [], 0
     for x in range(img.w):
         X = (x + 0.5) / img.w * W
         top, gap = None, 0
@@ -134,6 +134,11 @@ def comp_skyline_from_depth(n, img):
                 if gap > 2:
                     break
         rows.append(float(top) if top is not None else img.h - 1.0)
+        bare += top is None
+    if bare > 0.5 * img.w:
+        # Most columns have no land at the frame bottom: the depth holds no land (EzCloudGen's
+        # depth out carries only its clouds unless the bg depth is copied back). Use the picture.
+        return None
     return rows
 
 
@@ -426,6 +431,9 @@ def _has_glow(n):
         return False
 
 
+_LAST = {}   # each kind's typical miss after its last match (match all's second pass reads it)
+
+
 def _match(kind, quiet=False, chain=False, second=False):
     """Moves one tool's Easy sliders together until its zones match the reference (or the loaded
     look). Each try re-renders the comp, within 'time per match'; Esc cancels. 'undo match' puts
@@ -569,6 +577,7 @@ def _match(kind, quiet=False, chain=False, second=False):
                    "renders": count[0], "seconds": took, "pass": 2 if second else 1,
                    "left": [k for k, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
                             if v is not None and abs(v) > 0.1]})
+    _LAST[kind] = after if kept else before
     measure()
     n["status"].setValue("%s on %s: miss %.0f%% -> %.0f%%" % (title[9:], lead.name(), 100 * before, 100 * min(after, before)))
     if quiet:
@@ -622,6 +631,7 @@ def match_all():
     'undo match' puts all of them back."""
     n = _group()
     n["match_undo"].setValue("")
+    _LAST.clear()
     t0 = time.time()
     out = []
     stopped = False
@@ -636,8 +646,8 @@ def match_all():
     for kind in SECOND_PASS:
         if stopped:
             break
-        last = _json_knob(n, "match_log", {}).get(kind) or {}
-        if last.get("after") is None or last["after"] <= 0.05:
+        last = _LAST.get(kind)
+        if last is None or last <= 0.05:
             continue
         res = _match(kind, quiet=True, chain=True, second=True)
         out.append("match %s, second pass: %s" % (TITLES[kind], res))
