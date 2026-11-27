@@ -568,6 +568,9 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
 
     t0 = time.time()
     budget = _budget(n)
+    if stage.get("budget") is not None:
+        budget = stage["budget"]   # match all's share of its run budget
+    try_time = [None]   # the first try's time: the reads after the search cost about two more
     task = nuke.ProgressTask(title) if nuke.GUI else None
     count = [0]
     corr = [None]
@@ -611,6 +614,9 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                 count[0] += 1
                 t_try = time.time()
                 d = read_desc()
+                if try_time[0] is None:
+                    try_time[0] = time.time() - t_try
+                    _TRY_TIME[0] = try_time[0]
                 if count[0] == 1 and nuke.GUI:
                     took = time.time() - t_try
                     if took > 10 and not nuke.ask(
@@ -637,7 +643,7 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                                            max_renders=stage.get("max_renders", 8 if second else 20),
                                            prior=prior[0], prior_end=prior[1], hold=hold,
                                            jac=_jac_store(n, label, read=True) if second else None,
-                                           stop=lambda: time.time() - t0 > budget,
+                                           stop=lambda: time.time() - t0 + 2 * (try_time[0] or 0.0) > budget,
                                            settled=SETTLED, min_keys=stage.get("min_keys", 1),
                                            guard_keys=stage.get("guard"),
                                            log=lambda s_: print("EzMatch " + s_))
@@ -698,7 +704,7 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
            "\n".join(lines) + "\n\n" + verdict + "\n\n'undo match' puts the sliders back.")
     _log(n, label, {"before": before, "after": after if kept else before, "node": lead.name(), "why": sm.get("why"),
                     "rows": [[k_, a_, b_] for k_, a_, b_ in rows] if kept else [],
-                    "renders": count[0], "seconds": took, "pass": 2 if second else 1, "clouds off": bool(off),
+                    "renders": count[0], "seconds": took, "budget": budget, "pass": 2 if second else 1, "clouds off": bool(off),
                     "left": [k_ for k_, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
                              if v is not None and abs(v) > 0.1]})
     _LAST[label] = after if kept else before
@@ -776,6 +782,10 @@ def _all_steps():
 TITLES["base"] = "sky and haze together"
 
 
+RUN_BUDGET = 165.0   # match all's whole run, seconds (its limit is 3 minutes)
+_TRY_TIME = [None]   # the last try's render + read time, for match all's run budget
+
+
 def _picture_miss(n):
     """Typical miss of the comp against the reference (or loaded look) over every kind's keys the
     reference shows; a key the comp doesn't show counts at LOST_KEY. None when there's nothing."""
@@ -812,14 +822,37 @@ def match_all():
     stopped = False
     base_skipped = False
     start_miss = _picture_miss(n)
-    for label, kind, stage in _all_steps():
+    def present(kind):
+        kinds = [p_[0] for p_ in BASE_PARTS] if kind == "base" else [kind]
+        found = 0
+        for k_ in kinds:
+            try:
+                find_tool(n, k_)
+                found += 1
+            except Exception:
+                pass
+        return found > 0
+    # Only the steps whose tools are there share the run budget (the rest report themselves).
+    steps = _all_steps()
+    live = [present(k_) for _, k_, _ in steps]
+    for i_, (label, kind, stage) in enumerate(steps):
+        # One run budget: each step gets its share of what's left (or 'time per match' if less),
+        # and a step with too little time for its probes and a step is skipped.
+        left = RUN_BUDGET - (time.time() - t0)
+        share = left / float(max(1, sum(live[i_:])))
+        n_sl = len(stage.get("names") or []) or sum(len(p_[1]) for p_ in stage.get("parts", [])) or 4
+        per_try = _TRY_TIME[0] or 4.0
+        least = (n_sl + 3) * per_try   # start, a probe per slider, one step, the final read
+        if live[i_] and share < least:
+            out.append("match %s: skipped, no time left" % TITLES.get(label, label))
+            continue
+        # 'time per match', or the least a step needs on a slow scene if the run has it to give
+        stage = dict(stage, budget=max(min(_budget(n), share), least))
         if base_skipped and stage.get("hold"):
-            # No base stage: the sky and haze rest steps move every slider (the 0.6 order), but
-            # the sky's own haze is held (with the depth haze free, the sky took its share), and
-            # the sky gets the renders for all six.
+            # No base stage: the sky and haze rest steps move every slider (the 0.6 order).
+            # (0.10.0 held the sky's haze and gave the sky 16 renders here: 58-62 s steps that
+            # ended neutral on the demo deck; planner r11 put back the 0.9.0 lines.)
             stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
-            if kind == "sky":
-                stage.update(hold=("easy_haze",), prior=SKY_PRIOR, max_renders=16)
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
         if label == "base" and res and res.startswith("skipped"):
             base_skipped = True

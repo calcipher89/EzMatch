@@ -13,6 +13,8 @@ numbers aren't closer overall at the end, every slider goes back. The sky-and-ha
 needs 4 sky keys from 2 zones (0.10.0 ran it on one zone under a deck). The clouds' second pass
 is gone, and the base's second pass runs only when it helps and there's time. A clipped zone gives
 no contrast key, and a key a match hides counts at its penalised miss in the result.
+Match all keeps to one 165 s budget: each step gets its share of what's left (at least what
+its probes and one step need on a slow scene), and a step with no time left is skipped and named.
 
 v0.10.0: match all under a cloud deck. 'sky brightness' and every L/sky key are read against the
 first zone both pictures show clear (sky low away, sky mid away, horizon away, horizon toward
