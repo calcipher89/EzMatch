@@ -14,6 +14,7 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 tests/test_match_glue.py                   # match haze / undo through the stored code
     python3 tests/test_match_sun_sky.py                # match sky / match sun glow round trips
     python3 tests/test_match_clouds.py                 # cloud statistics + match clouds round trips
+    python3 tests/test_looks.py                        # looks: save/load/match to look, folders, match all
     EZCLOUDGEN_ROOT=... python3 tests/kernel_match_clouds.py  # match clouds on real EzCloudGen kernel renders (CPU, g++)
     python3 python/build_sunglow.py                   # writes groups/EzSunGlow_group.nk + gizmos/EzSunGlow.gizmo
 

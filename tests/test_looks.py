@@ -1,0 +1,171 @@
+"""Looks without Nuke: save, load, 'match to look' and the looks folders, through the node's
+stored code against the stand-ins of test_match_glue.py.
+
+    python3 tests/test_looks.py
+
+Pass:
+- a look packs and unpacks unchanged; NaN survives as null; a newer look format is refused;
+- match haze against a saved look (reference unplugged) ends within 1% (miss) of the match
+  against the reference image itself, and its sliders within 0.05;
+- save to Node, load: the target is the saved numbers; with no reference, measure still runs;
+- match all skips the tools that aren't there and 'undo match' puts every slider back exactly;
+- folders: an unset variable gives a plain message and writes nothing; saving over a look leaves
+  a copy in .backup; the User look lists, loads and deletes; every looks/*.json loads.
+"""
+import json
+import os
+import sys
+import tempfile
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "python"))
+import ezmatch_lib as L  # noqa: E402
+import test_match_glue as G  # noqa: E402
+from test_nuke_glue import Knob  # noqa: E402
+
+SLIDERS = ("easy_haze", "easy_exposure", "easy_warmth", "easy_glow")
+
+
+class Menu(Knob):
+    def setValues(self, values):
+        self.values = list(values)
+        if self.v not in self.values:
+            self.v = self.values[0]
+
+
+def group():
+    g = G.Group()
+    for k, v in (("target", "Reference input"), ("look_target", ""), ("look_name", ""), ("look_notes", ""),
+                 ("save_to", "Node"), ("look_card", ""), ("node_looks", ""), ("builtin_looks", "{}"),
+                 ("match_log", ""), ("user_looks_dir", "~/.nuke/ezlooks"),
+                 ("studio_looks_dir", "[getenv JOB]/ezlooks")):
+        g.knobs[k] = Knob(v)
+    g.knobs["looks"] = Menu("(press refresh)")
+    return g
+
+
+def tcl(cmd, text):
+    import re
+    m = re.search(r"\[getenv (\w+)\]", text)
+    if m and m.group(1) not in os.environ:
+        raise RuntimeError('can\'t read "env(%s)": no such variable ($%s)' % (m.group(1), m.group(1)))
+    return re.sub(r"\[getenv (\w+)\]", lambda mm: os.environ[mm.group(1)], text)
+
+
+def code(g, msgs):
+    fake = types.SimpleNamespace(thisNode=lambda: g, message=msgs.append, GUI=False, Undo=G.Undo, tcl=tcl,
+                                 ask=lambda *a: True,
+                                 toNode=lambda name: g.haze if name == "EzDepthHaze1" else None)
+    ns = {"nuke": fake, "__name__": "ezmatch"}
+    exec(g["ezmatch_code"].value(), ns)
+    return ns
+
+
+def check(what, good, info=""):
+    print("%-62s %s %s" % (what, info, "ok" if good else "FAIL"))
+    return good
+
+
+def same(a, b, tol=1e-9):
+    for k in set(a) | set(b):
+        x, y = a.get(k), b.get(k)
+        if (x is None or x != x) and (y is None or y != y):
+            continue
+        if x is None or y is None or abs(x - y) > tol:
+            return False
+    return True
+
+
+def main():
+    ok = True
+    # Pack / unpack.
+    t = {"sky brightness": 0.5, "sun height": float("nan"), "cloud cover": 0.3}
+    lk = L.look_unpack(L.look_dumps(L.look_pack("x", t, notes="n")))
+    ok &= check("pack -> unpack keeps the numbers (NaN as null)", same(lk["target"], t) and lk["notes"] == "n")
+    try:
+        L.look_unpack(json.dumps(dict(L.look_pack("x", t), ezlook=L.LOOK_VERSION + 1)))
+        refused = False
+    except ValueError:
+        refused = True
+    ok &= check("a newer look format is refused", refused)
+
+    # Match haze against the image, then against a look saved from it with the reference unplugged.
+    g = group()
+    msgs = []
+    ns = code(g, msgs)
+    ns["measure"]()
+    ns["match_haze"]()
+    first = json.loads(g["match_log"].value())["haze"]
+    found = dict((k, g.haze[k].value()) for k in SLIDERS)
+    g.knobs["look_name"].setValue("synthetic")
+    ns["save_look"]()
+    ok &= check("save to Node", "synthetic" in json.loads(g["node_looks"].value()), g["status"].value())
+    ns["undo_match"]()
+    ok &= check("undo match puts the sliders back",
+                [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
+    ns["refresh_looks"]()
+    g.knobs["looks"].setValue("Node: synthetic")
+    ns["load_look"]()
+    ref = json.loads(g["last_measure"].value())["ref"]
+    ok &= check("load: target is Saved look, numbers as measured", g["target"].value() == "Saved look" and
+                same(ns["_ref_desc"](g), dict((k, float("nan") if v is None else v) for k, v in ref.items())))
+    del g.nodes["ProxyRef"]   # no reference from here on
+    ns["measure"]()
+    ok &= check("measure runs with no reference", "zones off" in g["status"].value(), g["status"].value())
+    ns["match_haze"]()
+    second = json.loads(g["match_log"].value())["haze"]
+    again = dict((k, g.haze[k].value()) for k in SLIDERS)
+    ok &= check("match to the look ends where the image match did",
+                abs(second["after"] - first["after"]) < 0.01 and all(abs(again[k] - found[k]) < 0.05 for k in SLIDERS),
+                "miss %.3f vs %.3f" % (second["after"], first["after"]))
+    ok &= check("the card has the match", "match haze" in ns["look_card_text"](ns["read_look"](g, "Node: synthetic")))
+
+    # Match all: sky, clouds and glow aren't there; undo puts everything back.
+    ns["undo_match"]()
+    text = ns["match_all"]()
+    moved = [g.haze[k].value() for k in SLIDERS] != [1.0, 0.0, 0.0, 1.0]
+    ok &= check("match all: haze moved, the missing tools skipped",
+                moved and text.count("skipped") == 3, "")
+    ns["undo_match"]()
+    ok &= check("undo after match all puts every slider back",
+                [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
+
+    # Folders.
+    tmp = tempfile.mkdtemp()
+    os.environ["EZLOOKS_USER"] = os.path.join(tmp, "user")
+    os.environ.pop("JOB", None)
+    g.knobs["save_to"].setValue("Studio")
+    msgs[:] = []
+    ns["save_look"]()
+    ok &= check("studio folder with $JOB unset: plain message, nothing written",
+                msgs and "$JOB isn't set" in msgs[-1] and not os.path.exists(os.path.join(tmp, "ezlooks")),
+                (msgs[-1].splitlines()[-1] if msgs else ""))
+    g.knobs["save_to"].setValue("User")
+    ns["save_look"]()
+    ns["save_look"]()
+    backups = os.listdir(os.path.join(tmp, "user", ".backup"))
+    ok &= check("save twice to User leaves a backup", len(backups) == 1, str(backups))
+    looks = ns["refresh_looks"]()
+    ok &= check("the User look lists", "User: synthetic" in looks, str(looks))
+    g.knobs["looks"].setValue("User: synthetic")
+    ok &= check("the User look loads", ns["load_look"]() is not None)
+    ns["delete_look"]()
+    ok &= check("delete removes it from the list", "User: synthetic" not in ns["list_looks"](g))
+
+    # The built-in looks that ship.
+    folder = os.path.join(HERE, "..", "looks")
+    files = [f for f in sorted(os.listdir(folder)) if f.endswith(".json")] if os.path.isdir(folder) else []
+    good = True
+    for f in files:
+        with open(os.path.join(folder, f)) as fh:
+            look = L.look_unpack(fh.read())
+        good &= all(look["target"].get(k) == look["target"].get(k) for k in ("sky brightness",))
+    ok &= check("every looks/*.json loads (%d)" % len(files), good)
+    print("PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

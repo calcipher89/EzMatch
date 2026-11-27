@@ -6,6 +6,10 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.5.0: **looks** and **match all**. A look is what a matched shot leaves behind: the
+reference's numbers (no pictures), the Easy sliders the matches found and a card in words. Load
+one and the match buttons match its numbers, with no reference plugged in (see Looks below).
+
 v0.4.0: measure and compare, and four match buttons: **match sky** (EzAtmosScatter 1.2's Easy
 sliders), **match haze** (EzDepthHaze's), **match clouds** (EzCloudGen 0.51's) and **match sun
 glow** (EzSunGlow's). Also in this repo: **EzSunGlow 0.1**, the camera's glare round a bright sun
@@ -138,6 +142,30 @@ through exactly. The **Glow only** view shows just what it adds.
 | Side by Side | comp left half, reference right half |
 | Difference | red where the comp is brighter than the reference, blue where darker, full strength at 2 stops |
 | Regions | the zones being compared, tinted, with the horizon line and rings round the sun at 0.09, 0.25 and 0.44 of the width |
+
+### Looks
+
+The **Looks** section saves a matched shot so the next one can start from it.
+
+- **match all** runs match sky, match haze, match clouds and match sun glow in that order,
+  skipping the tools that aren't there. **undo match** puts every slider back.
+- **save look**: measure (and match) first, type a **look name**, pick **save to** and press it.
+  A look keeps the reference's numbers from the last measure, every driven tool's Easy sliders,
+  what each match did (miss before and after, the sliders it moved most) and what it couldn't
+  fix, plus your **notes**. No pixels are kept, so a look from a sensitive plate is only numbers.
+- **save to**: Node (inside this node, so it travels with the script), User (**user looks
+  folder**, default `~/.nuke/ezlooks`, or `$EZLOOKS_USER`) or Studio (**studio looks folder**,
+  default `[getenv JOB]/ezlooks`, or `$EZLOOKS_STUDIO`). Saving over a look keeps a dated copy
+  in the folder's `.backup`.
+- **looks** lists Built-in (`looks/*.json` in this repo, measured from our own renders only),
+  Node, User and Studio looks; **refresh** lists them again.
+- **load look** makes the picked look the target (**target** becomes Saved look) and shows its
+  card. Then **measure** compares the comp with the look's numbers, and **match to look** runs
+  match all against them. The sliders are found again for this shot; the look's own slider values
+  are on its card as a starting point. The status line warns when the look's sun sits elsewhere
+  in frame, or when its sky was too grey to read clouds (match clouds is then skipped).
+- Set **target** back to Reference input to match the plugged-in reference again. The
+  Reference, Split and Difference views still show the ref input.
 
 ### What it measures
 

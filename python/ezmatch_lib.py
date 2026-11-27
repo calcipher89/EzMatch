@@ -799,3 +799,104 @@ the last steps can close the gap. Returns (rows, comp, summary)."""
                "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
                "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final}
     return rows, final_comp, summary
+
+
+# ----------------------------------------------------------------------------- looks
+# A look is what a matched shot leaves behind: the reference's descriptor (numbers only, no
+# pixels), the Easy slider values the matches found, and a card in words. A stored target
+# stands in for the reference image, so the match buttons can run with no reference plugged in.
+LOOK_VERSION = 1
+
+
+def _json_safe(v):
+    """NaN and inf as None (JSON has no NaN), recursively."""
+    if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+        return None
+    if isinstance(v, dict):
+        return dict((k, _json_safe(x)) for k, x in v.items())
+    if isinstance(v, (list, tuple)):
+        return [_json_safe(x) for x in v]
+    return v
+
+
+def look_pack(name, target, notes="", tools=None, card=None, saved="", version=""):
+    """A look as a plain dict, ready for json.dumps."""
+    frame = {"sun height": target.get("sun height"), "sun x": target.get("sun x"),
+             "sun in frame": target.get("sun height") == target.get("sun height")}
+    return _json_safe({"ezlook": LOOK_VERSION, "name": name, "notes": notes, "saved": saved,
+                       "ezmatch": version, "target": dict(target), "frame": frame,
+                       "tools": tools or {}, "card": card or {}})
+
+
+def look_dumps(look):
+    import json
+    return json.dumps(_json_safe(look), indent=1, sort_keys=True)
+
+
+def look_unpack(text):
+    """A look from its JSON text (or dict). The target's missing numbers come back as NaN, as
+    describe() leaves them. Unknown keys are kept; a newer look format is refused."""
+    import json
+    look = json.loads(text) if isinstance(text, str) else dict(text)
+    if not isinstance(look, dict) or "ezlook" not in look or not isinstance(look.get("target"), dict):
+        raise ValueError("this isn't an EzMatch look")
+    if int(look["ezlook"]) > LOOK_VERSION:
+        raise ValueError("this look was saved by a newer EzMatch (look format %s); update EzMatch to load it"
+                         % look["ezlook"])
+    look["target"] = dict((k, float("nan") if v is None else v) for k, v in look["target"].items())
+    look.setdefault("tools", {})
+    look.setdefault("card", {})
+    look.setdefault("notes", "")
+    return look
+
+
+def look_card_text(look):
+    """The look's card in words: what it is, what the matches did, what they left."""
+    out = [look.get("name") or "(unnamed look)"]
+    if look.get("notes"):
+        out.append(look["notes"])
+    t = look.get("target", {})
+    sh = t.get("sun height")
+    if sh is not None and sh == sh:
+        out.append("Sun %.2f of the frame above the horizon." % sh)
+    else:
+        out.append("Sun out of frame.")
+    cc = t.get("cloud cover")
+    if cc is not None and cc == cc:
+        out.append("Cloud cover %.0f%%." % (100 * cc))
+    for kind, e in sorted(look.get("card", {}).get("matches", {}).items()):
+        moved = sorted(e.get("rows", []), key=lambda r: -abs(r[2] - r[1]))[:3]
+        out.append("match %s: miss %.0f%% -> %.0f%%%s" % (
+            kind, 100 * e.get("before", 0), 100 * e.get("after", 0),
+            (" (" + ", ".join("%s %+.2f" % (r[0].replace("easy_", ""), r[2] - r[1]) for r in moved) + ")") if moved else ""))
+    left = look.get("card", {}).get("left") or []
+    if left:
+        out.append("Left over: " + ", ".join(left[:3]) + " (another node or the scene).")
+    tools = look.get("tools", {})
+    for kind in sorted(tools):
+        sl = tools[kind].get("sliders", {})
+        if sl:
+            out.append("%s %s: %s" % (kind, tools[kind].get("node", ""),
+                                      ", ".join("%s %.2f" % (k.replace("easy_", ""), v) for k, v in sorted(sl.items())
+                                                if v is not None)))
+    return "\n".join(out)
+
+
+def look_warnings(look, comp=None):
+    """Why a look may not carry over to this comp: different sun height, sun in frame or not,
+    clouds not comparable."""
+    t = look.get("target", {})
+    w = []
+    if comp:
+        a, b = t.get("sun height"), comp.get("sun height")
+        a_in, b_in = a is not None and a == a, b is not None and b == b
+        if a_in != b_in:
+            w.append("the look has the sun %s frame and this comp %s: the glow and sky-by-the-sun numbers "
+                     "won't carry over" % ("in" if a_in else "out of", "in" if b_in else "out of"))
+        elif a_in and abs(a - b) > 0.05:
+            w.append("the sun sits %.2f of the frame %s here than in the look: sky and haze toward the sun "
+                     "will differ" % (abs(a - b), "higher" if b > a else "lower"))
+    cc = t.get("cloud cover")
+    if cc is None or cc != cc:
+        w.append("the look's sky was too grey to read clouds: match clouds is skipped")
+    return w

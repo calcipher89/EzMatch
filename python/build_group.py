@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")
@@ -43,7 +43,21 @@ def code():
         if name == "ezmatch_nuke.py":
             src = src.replace("import nuke\n", "", 1)
         parts.append("# ---- %s\n%s" % (name, src))
-    return "\n\n".join(parts)
+    return "VERSION = %r\n\n" % VERSION + "\n\n".join(parts)
+
+
+def builtin_looks():
+    """looks/*.json (measured from our own renders only), as one JSON object by name."""
+    import json
+    folder = os.path.join(ROOT, "looks")
+    out = {}
+    if os.path.isdir(folder):
+        for f in sorted(os.listdir(folder)):
+            if f.endswith(".json"):
+                with open(os.path.join(folder, f)) as fh:
+                    look = json.load(fh)
+                out[look["name"]] = look
+    return json.dumps(out, sort_keys=True)
 
 
 def button(func):
@@ -129,7 +143,50 @@ def knob_lines():
     add('addUserKnob {1 clouds_node l "clouds node" t %s -STARTLINE}'
         % q("The EzCloudGen to drive. Empty: the nearest one above the comp input. Pick the layer to move "
             "with its 'easy layer' menu."))
+    add('addUserKnob {22 match_all_btn l "match all" t %s T %s +STARTLINE}'
+        % (q("Runs match sky, match haze, match clouds and match sun glow in that order, skipping the tools "
+             "that aren't there. 'undo match' puts every slider back."), q(button("match_all"))))
     add('addUserKnob {1 match_undo +INVISIBLE}')
+    add('addUserKnob {1 match_log +INVISIBLE}')
+
+    add('addUserKnob {26 looks_div l Looks}')
+    add('addUserKnob {4 target t %s M {"Reference input" "Saved look"}}'
+        % q("What the comp is measured and matched against: the reference plugged into ref, or the numbers "
+            "of a loaded look (no reference needed)."))
+    add('addUserKnob {4 looks t %s -STARTLINE M {"(press refresh)"}}'
+        % q("Looks to start from: Built-in (come with the node), Node (saved in this node, so in the script), "
+            "User (your folder) and Studio (the show's folder). A look is a matched shot's numbers and "
+            "sliders: no pictures."))
+    add('addUserKnob {22 refresh_looks_btn l refresh t %s T %s -STARTLINE}'
+        % (q("Lists the looks again."), q(button("refresh_looks"))))
+    add('addUserKnob {22 load_look_btn l "load look" t %s T %s +STARTLINE}'
+        % (q("Makes the picked look the target ('target' becomes Saved look) and shows its card. Then measure "
+             "or match as usual, or press match to look."), q(button("load_look"))))
+    add('addUserKnob {22 match_look_btn l "match to look" t %s T %s -STARTLINE}'
+        % (q("Matches every tool to the loaded look (match all against its numbers). The sliders are re-found "
+             "for this shot; the look's own slider values are on its card."), q(button("match_look"))))
+    add('addUserKnob {22 delete_look_btn l "delete look" t %s T %s -STARTLINE}'
+        % (q("Deletes the picked Node, User or Studio look (a file keeps a copy in .backup)."),
+           q(button("delete_look"))))
+    add('addUserKnob {26 look_card l "" +STARTLINE T "no look loaded"}')
+    add('addUserKnob {1 look_name l "look name" t %s}'
+        % q("The name to save the look under."))
+    add('addUserKnob {4 save_to l "save to" t %s -STARTLINE M {Node User Studio}}'
+        % q("Node: inside this node (goes with the script). User: your looks folder. Studio: the show's."))
+    add('addUserKnob {22 save_look_btn l "save look" t %s T %s -STARTLINE}'
+        % (q("Saves the reference's numbers (from the last measure, or the loaded look), the sliders the "
+             "matches set and what they left over. Measure and match first."), q(button("save_look"))))
+    add('addUserKnob {43 look_notes l notes t %s}' % q("Notes kept on the look's card."))
+    add('addUserKnob {1 user_looks_dir l "user looks folder" t %s}'
+        % q("Your looks folder. $EZLOOKS_USER wins when set."))
+    add('user_looks_dir ~/.nuke/ezlooks')
+    add('addUserKnob {1 studio_looks_dir l "studio looks folder" t %s}'
+        % q("The show's looks folder; [getenv JOB] and $VAR work. $EZLOOKS_STUDIO wins when set."))
+    add('studio_looks_dir %s' % q("[getenv JOB]/ezlooks"))
+    add('addUserKnob {1 look_target +INVISIBLE}')
+    add('addUserKnob {1 node_looks +INVISIBLE}')
+    add('addUserKnob {1 builtin_looks +INVISIBLE}')
+    add('builtin_looks %s' % q(builtin_looks()))
     add('addUserKnob {26 regions_div l Regions}')
     add('addUserKnob {4 edit_regions l "handles for" t %s M {Reference Comp}}'
         % q("Which image's handles show in the viewer. Look at the matching Regions view while you drag them."))
