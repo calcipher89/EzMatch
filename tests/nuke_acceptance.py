@@ -662,9 +662,76 @@ def _lstsq_unexplained(target, others):
     return math.sqrt(sum(x * x for x in res) / len(res))
 
 
+def ezdump(case, m, ns, tl):
+    """Planner r8 step 0: for the reference and the comp with clouds on and off, at truth, what
+    cloud_stats sees: a header line and 8x8 blocks of q (100 (b-r)/(b+r) of the block's median
+    linear r, b), s (1000 (b+r)) and o (99 x mean opacity of its judged pixels), plus each proxy as
+    JSON (tests/out/acceptance/proxy_CASE_IMAGE.json)."""
+    clouds = tl["clouds"][0][0] if "clouds" in tl else None
+    lines = []
+    for image, which, off in (("ref", "ref", False), ("comp_clouds_on", "comp", False), ("comp_clouds_off", "comp", True)):
+        try:
+            if off and clouds is not None:
+                clouds["disable"].setValue(True)
+            with m:
+                img = ns["read_proxy"](m, which)
+                sky, sun = ns["handles"](m, which, img)
+                grid = {}
+                cs = ns["cloud_stats"](img, sky, sun, grid_out=grid)
+        finally:
+            if off and clouds is not None:
+                clouds["disable"].setValue(False)
+        w, h = img.w, img.h
+        lin = ns["_lin"]
+        skypx = []
+        for x in range(w):
+            top = sky["rows"][x] - 0.01 * h
+            for y in range(0, int(max(0, top))):
+                skypx.append((x, y))
+        sky_set = set(skypx)
+        chroma = []
+        for x, y in skypx:
+            c = img.at(x, y)
+            r, b = lin(c[0]), lin(c[2])
+            chroma.append((b - r) / (b + r + 1e-4))
+        sign = (1 if ns["pct"](chroma, 90) >= -ns["pct"](chroma, 10) else -1) if chroma else 0
+        head = "EZDUMP %s %s w %d h %d sun_x %.4f sun_y %s in_frame %d skyline_left %.2f skyline_right %.2f cover %s judged %d sky_px %d sign %+d" % (
+            case, image, w, h, sun["x"], ("%.4f" % sun["y"]) if sun.get("y") is not None else "None", 1 if sun["in_frame"] else 0,
+            sky["rows"][0], sky["rows"][-1], ("%.4f" % cs.get("cloud cover")) if isinstance(cs.get("cloud cover"), float) else cs.get("cloud cover"),
+            len(grid), len(skypx), sign)
+        lines.append(head)
+        for by in range(0, (h + 7) // 8):
+            cells = []
+            for bx in range(0, (w + 7) // 8):
+                pix = [(x, y) for y in range(by * 8, min(h, by * 8 + 8)) for x in range(bx * 8, min(w, bx * 8 + 8)) if (x, y) in sky_set]
+                if len(pix) < 16:
+                    cells.append(".")
+                    continue
+                rs = sorted(lin(img.at(x, y)[0]) for x, y in pix)
+                bs = sorted(lin(img.at(x, y)[2]) for x, y in pix)
+                r, b = rs[len(rs) // 2], bs[len(bs) // 2]
+                q = int(round(100 * (b - r) / (b + r))) if b + r > 0 else 0
+                sv = int(round(1000 * (b + r)))
+                ops = [grid[p_] for p_ in pix if p_ in grid]
+                o = ("%d" % int(round(99 * sum(ops) / len(ops)))) if ops else "--"
+                cells.append("%d/%d/%s%s" % (q, sv, o, "*" if len(ops) < 0.5 * len(pix) else ""))
+            lines.append("EZDUMP %s %s %d %s" % (case, image, by, " ".join(cells)))
+        out = os.path.join(OUT, "proxy_%s_%s.json" % (case, image)).replace("\\", "/")
+        with open(out, "w") as f:
+            json.dump({"w": w, "h": h, "sky_rows": list(sky["rows"]), "sun": dict((k, v) for k, v in sun.items()),
+                       "px": [[int(round(10000 * v)) for v in img.at(x, y)] for y in range(h) for x in range(w)]}, f)
+    for l in lines:
+        print(l)
+    with open(os.path.join(OUT, "ezdump_%s.txt" % case), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def diagnose_more(case, final, m, ns, tl):
     """Clear shares, phantom cover, clouds-off truth miss, the glow probes and the PINNED table."""
     _set_truth(ns, tl)
+    ezdump(case, m, ns, tl)
+    if os.environ.get("EZDUMP_ONLY"):
+        return
     ref, comp = _measure_descs(ns, m)
     print("  clear share per sky zone at truth (ref / comp):")
     for k in sorted(set(ref) | set(comp)):
