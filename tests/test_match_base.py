@@ -160,33 +160,17 @@ def main():
     good = move <= 0.05
     ok &= good
     print("again from there: largest slider move %.3f  %s" % (move, "PASS" if good else "FAIL"))
-    # Cloud hides the low and mid sky away from the sun (their keys gone, L/sky and sky brightness
-    # unreadable as stored): the base runs on the 'horizon away' anchor (match all's guard), and
-    # still finds the four sliders the picture pins there.
+    # Cloud hides the low and mid sky away from the sun: what's left of the sky keys comes from
+    # 'horizon away' alone, too little to pin two sky sliders, so match all skips the base
+    # (0.10.0 ran it on two keys of one zone: sky exposure 0.81 on the demo deck).
     DECK[0] = True
     ref = describe(TRUTH)
     seen = L.base_sky_keys(ref)
-    print("deck over the away sky: anchor %s, base sky keys %s" % (L.common_anchor(ref, ref), seen))
-    good = seen is not None
-    if good:
-        st.clear()
-        st.update(TRUTH)
-        pin = L.pinned_sliders(ref, list(L.BASE_RESIDUALS), dict(TRUTH), sm, tol)
-        base = dict(START)
-        flow_base(ref, base)
-        off = {"sky.easy_exposure": abs(base["sky.easy_exposure"] - TRUTH["sky.easy_exposure"]) / 0.1,
-               "sky.easy_warmth": abs(base["sky.easy_warmth"] - TRUTH["sky.easy_warmth"]) / 0.1,
-               "haze.easy_haze": abs(base["haze.easy_haze"] / TRUTH["haze.easy_haze"] - 1) / 0.15,
-               "haze.easy_warmth": abs(base["haze.easy_warmth"] - TRUTH["haze.easy_warmth"]) / 0.1}
-        good = all(off[k] <= 1 for k in off if pin[k] >= 0.02)
-        print("  pinned: " + "  ".join("%s %.3f" % (k.replace("easy_", ""), v) for k, v in pin.items()))
-        again = dict(base)
-        flow_base(ref, again)
-        move = max(abs(again[k] - base[k]) for k in base)
-        good &= move <= 0.05
-        print("  base on the fallback anchor: %s  rms %.3f  again moves %.3f" % (show("deck", base), rms(ref, base), move))
+    good = seen is None
     ok &= good
-    print("  %s" % ("PASS" if good else "FAIL"))
+    print("deck over the away sky: anchor %s, base %s  %s" % (L.common_anchor(ref, ref),
+          "skipped" if seen is None else "runs on %s" % seen, "PASS" if good else "FAIL"))
+    DECK[0] = False
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

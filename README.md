@@ -6,6 +6,16 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.10.1: match all matches the picture, not the settings. A step that would hide sky the
+reference shows is refused; a slider the picture can't pin stays near where it was (the haze
+amount in the sky-and-haze stage, the clouds' softness, underside and lit); and if the picture's
+numbers aren't closer overall at the end, every slider goes back. The sky-and-haze stage again
+needs 4 sky keys from 2 zones (0.10.0 ran it on one zone under a deck). The clouds' second pass
+is gone, and the base's second pass runs only when it helps and there's time. A clipped zone gives
+no contrast key, and a key a match hides counts at its penalised miss in the result.
+Match all keeps to one 165 s budget: each step gets its share of what's left (at least what
+its probes and one step need on a slow scene), and a step with no time left is skipped and named.
+
 v0.10.0: match all under a cloud deck. 'sky brightness' and every L/sky key are read against the
 first zone both pictures show clear (sky low away, sky mid away, horizon away, horizon toward
 sun; clipped zones not compared), so a deck over the low sky no longer takes out the sky, haze

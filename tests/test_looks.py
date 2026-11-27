@@ -132,6 +132,28 @@ def main():
     ok &= check("undo after match all puts every slider back",
                 [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
 
+    # Match all's time on a slow scene: a fake clock at 5.5 s a comp read (Rocky's try time).
+    clock = [0.0]
+    real_time = ns["time"]
+    ns["time"] = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s_: None)
+    orig_read = ns["read_proxy"]
+
+    def slow_read(n, which):
+        if which == ns["COMP"]:
+            clock[0] += 5.5
+        return orig_read(n, which)
+    ns["read_proxy"] = slow_read
+    try:
+        ns["match_all"]()
+    finally:
+        ns["read_proxy"] = orig_read
+        ns["time"] = real_time
+    log = json.loads(g["match_log"].value())
+    secs = [e.get("seconds") or 0 for e in log.values()]
+    ok &= check("match all at 5.5 s a try: under 180 s, no step over its budget + a try",
+                clock[0] < 180 and all((e.get("seconds") or 0) <= (e.get("budget") or 30) + 5.5 for e in log.values()), "%.0f s, steps %s" % (clock[0], [(k_, round(e.get("seconds") or 0), round(e.get("budget") or 0), e.get("renders"), e.get("why")) for k_, e in log.items()]))
+    ns["undo_match"]()
+
     # Folders.
     tmp = tempfile.mkdtemp()
     os.environ["EZLOOKS_USER"] = os.path.join(tmp, "user")
