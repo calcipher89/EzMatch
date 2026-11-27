@@ -784,29 +784,6 @@ TITLES["base"] = "sky and haze together"
 
 RUN_BUDGET = 165.0   # match all's whole run, seconds (its limit is 3 minutes)
 _TRY_TIME = [None]   # the last try's render + read time, for match all's run budget
-BASE_SKIPPED_CAP = 45.0   # seconds: a sky or haze rest step when the base was skipped
-
-
-def _step_least(stage, per_try):
-    """The least time a match all step needs: its start, a probe per slider, one step, the read."""
-    n_sl = len(stage.get("names") or []) or sum(len(p_[1]) for p_ in stage.get("parts", [])) or 4
-    return (n_sl + 3) * per_try
-
-
-def _step_share(left, leasts):
-    """This step's share of the time left, given the least each live step still to run needs
-    (this one first; 0 for a step whose tool isn't there). Every live step gets its least and the
-    spare goes in proportion; when the leasts don't all fit, the earlier steps run on their least
-    and the later ones are skipped. None: too little left for this step."""
-    need = [x for x in leasts if x > 0]
-    if not need or leasts[0] <= 0:
-        return left
-    if left < leasts[0]:
-        return None
-    total = sum(need)
-    if left <= total:
-        return leasts[0]
-    return leasts[0] + (left - total) * leasts[0] / total
 
 
 def _picture_miss(n):
@@ -858,35 +835,24 @@ def match_all():
     # Only the steps whose tools are there share the run budget (the rest report themselves).
     steps = _all_steps()
     live = [present(k_) for _, k_, _ in steps]
-    per_try = _TRY_TIME[0] or 4.0
     for i_, (label, kind, stage) in enumerate(steps):
-        # One run budget: each live step left first gets the least it needs (start, a probe per
-        # slider, one step, the final read); what's spare is shared in proportion to those. A
-        # step is skipped only when what's left can't fit its own least (6e6926a split it
-        # equally, so on a 5.4 s-a-try scene clouds and sky were skipped with 127 s unused).
-        per_try = _TRY_TIME[0] or per_try
-        leasts = [_step_least(st_, per_try) if live[j_] else 0.0 for j_, (_, _, st_) in enumerate(steps)]
+        # One run budget: each step gets its share of what's left (or 'time per match' if less),
+        # and a step with too little time for its probes and a step is skipped.
         left = RUN_BUDGET - (time.time() - t0)
-        if not live[i_]:
-            share, least = left, leasts[i_]
-        else:
-            share, least = _step_share(left, leasts[i_:]), leasts[i_]
-            if share is None:
-                out.append("match %s: skipped, no time left" % TITLES.get(label, label))
-                continue
+        share = left / float(max(1, sum(live[i_:])))
+        n_sl = len(stage.get("names") or []) or sum(len(p_[1]) for p_ in stage.get("parts", [])) or 4
+        per_try = _TRY_TIME[0] or 4.0
+        least = (n_sl + 3) * per_try   # start, a probe per slider, one step, the final read
+        if live[i_] and share < least:
+            out.append("match %s: skipped, no time left" % TITLES.get(label, label))
+            continue
         # 'time per match', or the least a step needs on a slow scene if the run has it to give
-        budget = max(min(_budget(n), share), least)
+        stage = dict(stage, budget=max(min(_budget(n), share), least))
         if base_skipped and stage.get("hold"):
             # No base stage: the sky and haze rest steps move every slider (the 0.6 order).
             # (0.10.0 held the sky's haze and gave the sky 16 renders here: 58-62 s steps that
-            # ended neutral on the demo deck; planner r11 put back the 0.9.0 lines.) The sky's
-            # exposure-and-warmth start gets 4 renders and the step at most BASE_SKIPPED_CAP s
-            # (6e6926a: 15-16 renders, 58-62 s).
+            # ended neutral on the demo deck; planner r11 put back the 0.9.0 lines.)
             stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
-            if kind == "sky":
-                stage["first"] = tuple((a_, b_, min(c_, 4)) for a_, b_, c_ in SKY_FIRST)
-            budget = max(min(budget, BASE_SKIPPED_CAP), least)
-        stage = dict(stage, budget=budget)
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
         if label == "base" and res and res.startswith("skipped"):
             base_skipped = True
