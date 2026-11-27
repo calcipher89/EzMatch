@@ -781,7 +781,7 @@ def _all_steps():
         ("clouds", "clouds", {"max_renders": 16, "hold": ("easy_softness", "easy_underside", "easy_lit"),
                               "prior": CLOUD_PRIOR, "guard": SKY_RESIDUALS}),
         # The rest of each, with the base's sliders held firm.
-        ("sky", "sky", {"names": sky_names, "hold": ("easy_exposure", "easy_warmth", "easy_haze"), "prior": SKY_PRIOR,
+        ("sky", "sky", {"names": sky_names, "hold": ("easy_exposure", "easy_warmth"), "prior": SKY_PRIOR,
                         "max_renders": 10, "first": (), "no_cloud": True}),
         ("haze", "haze", {"names": haze_names, "hold": ("easy_haze", "easy_warmth"), "prior": SKY_PRIOR,
                           "max_renders": 8, "first": ()}),
@@ -883,12 +883,17 @@ def match_all():
     # Only the steps whose tools are there share the run (the rest report themselves).
     steps = _all_steps()
     live = [present(k_) for _, k_, _ in steps]
+    base_ran = False
     for i_, (label, kind, stage) in enumerate(steps):
         if base_skipped and stage.get("hold"):
             # No base stage: the sky and haze rest steps move every slider (the 0.6 order).
             # (0.10.0 held the sky's haze and gave the sky 16 renders here: 58-62 s steps that
             # ended neutral on the demo deck; planner r11 put back the 0.9.0 lines.)
             stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
+        elif label == "sky" and base_ran:
+            # After the base: the sky's rest without the base's two (7 tries, not 9, so it fits
+            # after the haze and glow reserve; planner r15).
+            stage = dict(stage, names=[n_ for n_ in stage["names"] if n_ not in ("easy_exposure", "easy_warmth")])
         if live[i_] and label == "clouds" and start_comp is not None and start_ref is not None:
             # Too few cloud zones to compare, from the start read: no render spent on finding out.
             ck = list(TOOLS["clouds"]["keys"]())
@@ -915,12 +920,20 @@ def match_all():
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
         if label == "base" and res and res.startswith("skipped"):
             base_skipped = True
+        elif label == "base" and live[i_]:
+            base_ran = True
         out.append("match %s: %s" % (TITLES.get(label, label), res if res else "skipped"))
         if res and res.startswith("cancelled"):
             stopped = True
             break
-    # (0.10.1's second pass on sky and haze together is gone: on Rocky it changed nothing in
-    # 34 s, 0.102 -> 0.102; the artist's second press is the second pass.)
+    # A second, short pass on sky and haze together, only when the clouds kept a move (they veil
+    # the sky the base matched: D 0.144 -> 0.025), after the glow and outside the deadline. On the
+    # Rocky photo the clouds don't run and it changed nothing in 34 s, so it's left out there.
+    if not stopped and not base_skipped and base_ran and _MOVED.get("clouds") and \
+            max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
+        label, kind, stage = _all_steps()[0]
+        res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=8))
+        out.append("match %s, second pass: %s" % (TITLES["base"], res))
     # The whole run: the picture's numbers get closer, or every slider goes back.
     if not stopped and start_miss is not None:
         end_miss = _picture_miss(n)

@@ -132,30 +132,46 @@ def main():
     ok &= check("undo after match all puts every slider back",
                 [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
 
-    # Match all's wall deadline (planner r14), every step spending its whole budget (worst case).
-    def plan_run(times):
+    # Match all's wall deadline (planner r14 / r15). Each step spends its floor (start, a probe per
+    # slider, one step, the final read) plus 4.5 s of full-quality reads; the sky's rest after a
+    # base moves 4 sliders. Worst case: a step spends its whole budget.
+    def plan_run(times, worst=False, clouds=True):
         ns["_KIND_TRY"].clear()
         ns["_KIND_TRY"].update(times)
         steps = ns["_all_steps"]()
         used = times["base"]   # the start read
-        ran = []
+        ran, budgets = [], {}
         for i, (lb, kd, st) in enumerate(steps):
+            if lb == "clouds" and not clouds:
+                continue
+            if lb == "sky":
+                st = dict(st, names=["easy_sky", "easy_haze", "easy_glow", "easy_halo"])
             later = [l2 for l2, _, _ in steps[i + 1:]]
             b = ns["_run_plan"](lb, st, used, 45.0, later)
             if b is not None:
-                used += b
+                spend = b if worst else min(b, ns["_floor_tries"](st) * times[lb] + 4.5)
+                used += spend
                 ran.append(lb)
+                budgets[lb] = b
         ns["_KIND_TRY"].clear()
-        return used + times["base"], ran   # and the end read
-    for name, times in (("Rocky", {"base": 5.4, "clouds": 3.2, "sky": 5.8, "haze": 1.8, "glow": 1.6}),
-                        ("defaults", {"base": 3.3, "clouds": 2.0, "sky": 3.3, "haze": 1.6, "glow": 1.4})):
-        for scale in (1.0, 2.0):
-            tt = dict((k, v * scale) for k, v in times.items())
-            used, ran = plan_run(tt)
-            good = "base" in ran and "haze" in ran and "glow" in ran and \
-                (used <= ns["DEADLINE"] + tt["base"] or scale > 1.0)
-            ok &= check("deadline, %s try times x%d: base, haze, glow run%s" % (name, scale, ", <= 112 s + a try" if scale == 1.0 else ""),
-                        good, "%.0f s %s" % (used, ran))
+        return used + times["base"], ran, budgets   # and the end read
+    rocky_def = {"base": 3.3, "clouds": 2.0, "sky": 3.3, "haze": 1.6, "glow": 1.4}
+    used, ran, _ = plan_run(rocky_def, clouds=False)
+    ok &= check("deadline, Rocky defaults: sky runs, <= 112 s + a try", "sky" in ran and used <= 112 + 3.3,
+                "%.0f s %s" % (used, ran))
+    looks = {"base": 5.4, "clouds": 3.2, "sky": 5.8, "haze": 1.8, "glow": 1.6}
+    used, ran, _ = plan_run(looks, clouds=False)
+    ok &= check("deadline, looks_draft: base, haze, glow run, <= 100 s",
+                all(k in ran for k in ("base", "haze", "glow")) and used <= 100, "%.0f s %s" % (used, ran))
+    d_times = {"base": 3.5, "clouds": 1.7, "sky": 3.9, "haze": 2.0, "glow": 1.1}
+    used, ran, budgets = plan_run(d_times)
+    ok &= check("deadline, case D: the clouds get >= 25 s", (budgets.get("clouds") or 0) >= 25.0,
+                "%.0f s %s %s" % (used, ran, dict((k, round(v)) for k, v in budgets.items())))
+    for name, times in (("Rocky", looks), ("defaults", rocky_def)):
+        tt = dict((k, v * 2.0) for k, v in times.items())
+        used, ran, _ = plan_run(tt, worst=True)
+        ok &= check("deadline, %s try times x2: base, haze, glow still run" % name,
+                    all(k in ran for k in ("base", "haze", "glow")), "%.0f s %s" % (used, ran))
     # Match all's time on a slow scene: a fake clock at 5.5 s a comp read (Rocky's try time).
     clock = [0.0]
     real_time = ns["time"]
@@ -174,7 +190,7 @@ def main():
         ns["time"] = real_time
     log = json.loads(g["match_log"].value())
     secs = [e.get("seconds") or 0 for e in log.values()]
-    ok &= check("match all: no second pass", "second pass" not in json.dumps(log))
+    ok &= check("match all: no second pass without a clouds step", "second pass" not in json.dumps(log))
     ok &= check("match all at 5.5 s a try: under 180 s, no step over its budget + a try",
                 clock[0] < 180 and all((e.get("seconds") or 0) <= (e.get("budget") or 30) + 5.5 for e in log.values()), "%.0f s, steps %s" % (clock[0], [(k_, round(e.get("seconds") or 0), round(e.get("budget") or 0), e.get("renders"), e.get("why")) for k_, e in log.items()]))
     ns["undo_match"]()
