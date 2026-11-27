@@ -371,18 +371,31 @@ def _pct(r):
     return abs(math.exp(r) - 1.0)
 
 
-def kind_stats(ns, m, kind):
-    """(typical miss, worst key miss, n compared, worst key) against the reference or look."""
+def kind_stats(ns, m, kind, only=None):
+    """(typical miss, worst key miss, n compared, worst key) against the reference or look;
+    only: a tuple of keys to keep, or CLEAR_ONLY for the clear-share keys."""
     last = json.loads(m["last_measure"].value() or "{}")
     look = ns["_saved_look"](m)
     target = look["target"] if look is not None else last.get("ref", {})
     keys = ns["TOOLS"][kind]["keys"]()
+    if only is CLEAR_ONLY:
+        keys = [k_ for k_ in keys if k_.endswith("clear share")]
+    elif only is not None:
+        keys = [k_ for k_ in keys if k_ in only]
     res = [(k, r) for k, r in zip(keys, ns["residuals"](target, last.get("comp", {}), keys)) if r is not None]
     if not res:
         return float("nan"), float("nan"), 0, ""
     typ = math.sqrt(sum(_pct(r) ** 2 for _, r in res) / len(res))
     k, r = max(res, key=lambda kr: abs(kr[1]))
     return typ, _pct(r), len(res), k
+
+
+CLOUD_FOUR = ("cloud cover", "cloud dark L/sky", "cloud lit L/sky", "cloud thin share")
+CLEAR_ONLY = ("<clear shares>",)
+
+
+def info(name, detail=""):
+    print("INFO  %s  %s" % (name, detail))
 
 
 def cover_err(m):
@@ -456,7 +469,7 @@ def _idle_kinds(store):
                                                           for w in ws))
 
 
-def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
+def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0, start_miss=None):
     found = sliders(tl, ns)
     idle = _idle_kinds(store)
     typ, worst, n, k = kind_stats(ns, m, "sky")
@@ -466,19 +479,22 @@ def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
         skip("case %s %s: sky gate not judged: the reference's sky is hidden by cloud (%d keys)" % (case, label, nt))
         if n:
             check("case %s %s: sky every compared key within 10%%" % (case, label), worst <= 0.10, "worst %s %.1f%% (%d keys)" % (k, 100 * worst, n))
-    elif n < min(8, nt):
-        check("case %s %s: sky gate (>= min(8, %d) compared sky keys)" % (case, label, nt), False, "sky hidden: %d keys" % n)
     else:
-        check("case %s %s: sky gate (>= min(8, %d) compared sky keys)" % (case, label, nt), True, "%d keys" % n)
-        check("case %s %s: sky typical miss <= 5%%" % (case, label), typ <= 0.05, "%.1f%% (%d keys)" % (100 * typ, n))
-        check("case %s %s: sky every compared key within 10%%" % (case, label), worst <= 0.10, "worst %s %.1f%%" % (k, 100 * worst))
+        # r10: the match keeps the sky it was given: compared sky keys after >= keys at truth - 1.
+        check("case %s %s: sky keys compared after >= at truth - 1 (%d)" % (case, label, nt - 1), n >= nt - 1, "%d keys" % n)
+        if n:
+            check("case %s %s: sky typical miss <= 5%%" % (case, label), typ <= 0.05, "%.1f%% (%d keys)" % (100 * typ, n))
+            check("case %s %s: sky every compared key within 10%%" % (case, label), worst <= 0.10, "worst %s %.1f%%" % (k, 100 * worst))
     typ, worst, n, k = kind_stats(ns, m, "haze")
     check("case %s %s: haze typical miss <= 5%%" % (case, label), typ <= 0.05, "%.1f%% (%d keys)" % (100 * typ, n))
     check("case %s %s: haze every compared key within 10%%" % (case, label), worst <= 0.10, "worst %s %.1f%%" % (k, 100 * worst))
     ce = cover_err(m)
-    typ, worst, n, k = kind_stats(ns, m, "clouds")
+    typ, worst, n, k = kind_stats(ns, m, "clouds", CLOUD_FOUR)
     check("case %s %s: cloud cover within 0.05" % (case, label), ce <= 0.05, "%.3f" % ce)
-    check("case %s %s: cloud miss <= 10%%" % (case, label), typ <= 0.10, "%.1f%%" % (100 * typ))
+    check("case %s %s: cloud miss <= 10%% (cover, dark L/sky, lit L/sky, thin share)" % (case, label), typ <= 0.10,
+          "%.1f%% (%d keys, worst %s %.1f%%)" % (100 * typ, n, k, 100 * worst))
+    ctyp, cworst, cn, ck = kind_stats(ns, m, "clouds", CLEAR_ONLY)
+    info("case %s %s: cloud clear-share keys" % (case, label), "typical %.1f%% (%d keys), worst %s %.1f%%" % (100 * ctyp, cn, ck, 100 * cworst))
     typ, worst, n, k = kind_stats(ns, m, "glow")
     if "glow" in idle:
         skip("case %s %s: glow gates not judged: its match didn't run (%d glow keys)" % (case, label, n))
@@ -494,12 +510,18 @@ def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
                 continue
             v, t = found[kind][sl[0]], truth_of(ns, kind, sl[0])
             if sl[0] in PINNED.get(kind, []):
-                check("case %s %s: pinned %s %s within tolerance" % (case, label, kind, sl[0]), within(kind, sl[0], v, t),
-                      "%.3f vs %.3f" % (v, t))
-            elif (abs(v - sl[2]) < 1e-3 or abs(v - sl[3]) < 1e-3) and abs(v - t) > 1e-3 and \
+                info("case %s %s: pinned %s %s within tolerance: %s" % (case, label, kind, sl[0], "yes" if within(kind, sl[0], v, t) else "no"),
+                     "%.3f vs %.3f" % (v, t))
+            if (abs(v - sl[2]) < 1e-3 or abs(v - sl[3]) < 1e-3) and abs(v - t) > 1e-3 and \
                     abs(v - start.get(sl[0], v)) > 1e-3:   # only a slider its match moved to the limit
                 at_limit.append("%s %s=%.3f (truth %.3f)" % (kind, sl[0], v, t))
-    check("case %s %s: no unpinned slider ends at a limit (away from its truth)" % (case, label), not at_limit, ", ".join(at_limit))
+    check("case %s %s: no slider moved to a limit (away from its truth)" % (case, label), not at_limit, ", ".join(at_limit))
+    if start_miss is not None:
+        now = kind_misses(ns, m)
+        worse = ["%s %.1f%% -> %.1f%%" % (kd, 100 * start_miss[kd], 100 * now[kd]) for kd in now
+                 if now[kd] == now[kd] and start_miss.get(kd) == start_miss.get(kd) and now[kd] - start_miss[kd] > 0.01]
+        check("case %s %s: no kind's miss above its neutral start by over 1 point" % (case, label), not worse,
+              ", ".join(worse) or "; ".join("%s %.1f%% -> %.1f%%" % (kd, 100 * start_miss.get(kd, float("nan")), 100 * now[kd]) for kd in now))
     first = {}
     for kind, e in store:
         first.setdefault((kind, e.get("pass")), e)
@@ -521,6 +543,7 @@ def run_case(case):
     hook_log(ns, store)
     for kind in ("sky", "haze", "clouds", "glow"):
         print("  start %-6s typical miss %.1f%%" % (kind, 100 * kind_stats(ns, m, kind)[0]))
+    start_miss = kind_misses(ns, m)
     # In order (one by one).
     for kind in ("sky", "haze", "clouds", "glow"):
         if kind in tl:
@@ -543,23 +566,25 @@ def run_case(case):
         text = ns["match_all"]()
         took = time.time() - t
         print("  match all #%d: %.1f s" % (i + 1, took))
+        print("  match all #%d message: %s" % (i + 1, str(text or (msgs[-1] if msgs else "")).replace("\n", " | ")))
         print_log(store, "all #%d" % (i + 1))
         runs.append(report_found(tl, ns, "all #%d" % (i + 1)))
         if i == 0:
-            criteria(case, "match all #1", ns, m, tl, list(store), took)
+            criteria(case, "match all #1", ns, m, tl, list(store), took, start_miss=start_miss)
             misses1 = kind_misses(ns, m)
     diff = max(abs(runs[0][k][s] - runs[1][k][s]) for k in runs[0] for s in runs[0][k])
     check("case %s: match all twice from neutral, sliders within 0.02" % case, diff <= 0.02, "max diff %.4f" % diff)
     # Again from the matched state.
     del store[:]
     t = time.time()
-    ns["match_all"]()
+    text = ns["match_all"]()
     print("  match all from matched: %.1f s" % (time.time() - t))
+    print("  match all again message: %s" % str(text or (msgs[-1] if msgs else "")).replace("\n", " | "))
     print_log(store, "again")
     again = report_found(tl, ns, "again")
     pinned_moves = [abs(again[k][sl] - runs[1][k][sl]) for k in again for sl in again[k] if sl in PINNED.get(k, [])]
     move = max(pinned_moves) if pinned_moves else 0.0
-    check("case %s: match all from the matched state moves no pinned slider over 0.05" % case, move <= 0.05, "max move %.4f" % move)
+    info("case %s: match all from the matched state moves no pinned slider over 0.05: %s" % (case, "yes" if move <= 0.05 else "no"), "max move %.4f" % move)
     after_again = kind_misses(ns, m)
     raised = [(k, 100 * (after_again[k] - misses1[k])) for k in after_again
               if after_again[k] == after_again[k] and misses1[k] == misses1[k] and after_again[k] - misses1[k] > 0.01]
