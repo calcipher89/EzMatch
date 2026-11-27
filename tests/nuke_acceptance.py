@@ -23,6 +23,10 @@ within 0.1, cloud cover within 0.05, any other slider fails only at a limit; mat
 neutral agrees within 0.02 and once more from the matched state moves nothing over 0.05; haze,
 clouds, glow <= 30 s each, sky <= 45 s ('time per match' 45 for sky), <= 20 tries a match, match all
 < 150 s. Per-kind numbers come from the node's match_log.
+Planner r8: the sky gate needs min(8, n_truth) compared sky keys, n_truth being the keys compared at
+truth (under 4: a SKIP line, and any compared sky key still within 10%); at truth the comp with its
+clouds ON matches the reference's cloud cover within 0.05 and each sky zone's clear share within
+0.15 (clouds-off cover and clear shares are info only).
 """
 import json
 import math
@@ -287,10 +291,52 @@ def setup_case(case):
         SKY_KEYS_OFF[case] = kind_stats(ns, m, "sky")[2]
         clouds["disable"].setValue(False)
         ns["measure"]()
+    truth_checks(case, m, ns, tl, clouds)
     return final, m, ns, tl, msgs
 
 
 SKY_KEYS_OFF = {}
+SKY_KEYS_TRUTH = {}
+
+
+def skip(name, detail=""):
+    print("SKIP  %s  %s" % (name, detail))
+
+
+def _clear_shares(d):
+    return dict((k[:-len(" clear share")], v) for k, v in d.items()
+                if k.endswith("clear share") and isinstance(v, float) and v == v)
+
+
+def truth_checks(case, m, ns, tl, clouds):
+    """At truth (once per case): the sky keys compared (n_truth, for the sky gate), and the comp
+    with its clouds ON against the reference: cloud cover within 0.05, each sky zone's clear share
+    within 0.15. The comp with its clouds off is printed as info only."""
+    if case in SKY_KEYS_TRUTH:
+        return
+    _set_truth(ns, tl)
+    ref, comp = _measure_descs(ns, m)
+    SKY_KEYS_TRUTH[case] = kind_stats(ns, m, "sky")[2]
+    print("case %s at truth: sky keys compared %d (n_truth)" % (case, SKY_KEYS_TRUTH[case]))
+    a, b = ref.get("cloud cover"), comp.get("cloud cover")
+    ok = isinstance(a, float) and isinstance(b, float) and abs(a - b) <= 0.05
+    check("case %s truth: cloud cover, comp clouds on vs reference, within 0.05" % case, ok, "comp %s ref %s" % (b, a))
+    rs, cs = _clear_shares(ref), _clear_shares(comp)
+    zones = sorted(set(rs) & set(cs))
+    bad = ["%s %.2f/%.2f" % (z, rs[z], cs[z]) for z in zones if abs(rs[z] - cs[z]) > 0.15]
+    check("case %s truth: each sky zone's clear share within 0.15 (ref/comp)" % case, zones and not bad,
+          ", ".join(bad) or "%d zones, worst %.3f" % (len(zones), max(abs(rs[z] - cs[z]) for z in zones) if zones else float("nan")))
+    for z in zones:
+        print("    clear share %-28s ref %.2f comp %.2f" % (z, rs[z], cs[z]))
+    if clouds is not None:
+        clouds["disable"].setValue(True)
+        ref_off, comp_off = _measure_descs(ns, m)
+        print("  info: comp clouds off at truth: cloud cover %s (ref %s); clear shares %s" % (
+            comp_off.get("cloud cover"), ref_off.get("cloud cover"),
+            ", ".join("%s %.2f" % kv for kv in sorted(_clear_shares(comp_off).items()))))
+        clouds["disable"].setValue(False)
+    set_neutral(ns, tl)
+    ns["measure"]()
 
 
 def report_found(tl, ns, label):
@@ -385,10 +431,16 @@ def kind_misses(ns, m):
 def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
     found = sliders(tl, ns)
     typ, worst, n, k = kind_stats(ns, m, "sky")
-    print("    sky keys compared: %d with clouds on, %s with the comp's clouds off" % (n, SKY_KEYS_OFF.get(case[0], "?")))
-    if n < 8:
-        check("case %s %s: sky gate (>= 8 compared sky keys)" % (case, label), False, "sky hidden: %d keys" % n)
+    nt = SKY_KEYS_TRUTH.get(case[0] if case[0] in SKY_KEYS_TRUTH else "A", 0)
+    print("    sky keys compared: %d after match (at truth %d), %s with the comp's clouds off" % (n, nt, SKY_KEYS_OFF.get(case[0], "?")))
+    if nt < 4:
+        skip("case %s %s: sky gate not judged: the reference's sky is hidden by cloud (%d keys)" % (case, label, nt))
+        if n:
+            check("case %s %s: sky every compared key within 10%%" % (case, label), worst <= 0.10, "worst %s %.1f%% (%d keys)" % (k, 100 * worst, n))
+    elif n < min(8, nt):
+        check("case %s %s: sky gate (>= min(8, %d) compared sky keys)" % (case, label, nt), False, "sky hidden: %d keys" % n)
     else:
+        check("case %s %s: sky gate (>= min(8, %d) compared sky keys)" % (case, label, nt), True, "%d keys" % n)
         check("case %s %s: sky typical miss <= 5%%" % (case, label), typ <= 0.05, "%.1f%% (%d keys)" % (100 * typ, n))
         check("case %s %s: sky every compared key within 10%%" % (case, label), worst <= 0.10, "worst %s %.1f%%" % (k, 100 * worst))
     typ, worst, n, k = kind_stats(ns, m, "haze")
@@ -744,9 +796,7 @@ def diagnose_more(case, final, m, ns, tl):
         ref_off, comp_off = _measure_descs(ns, m)
         print("  comp clouds off: cloud cover %s (ref %s), sky keys compared %d (clouds on: %d)" % (
             comp_off.get("cloud cover"), ref_off.get("cloud cover"), kind_stats(ns, m, "sky")[2], sky_on))
-        pc = comp_off.get("cloud cover")
-        check("case %s diagnose: phantom cover with the comp's clouds off under 0.07" % case,
-              isinstance(pc, float) and pc == pc and pc < 0.07, "%s (was 0.48 / 0.40 before 0.7.0)" % pc)
+        # Info only (r8): the clouds-off comp's sky clips to white on this scene, so its cover isn't judged.
         _print_misses("truth miss with the comp's clouds off vs the reference", _kind_misses(ns, ref_off, comp_off))
         clouds["disable"].setValue(False)
         ref, comp = _measure_descs(ns, m)
