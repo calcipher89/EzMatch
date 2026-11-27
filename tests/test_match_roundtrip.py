@@ -131,6 +131,23 @@ def hygiene_cases():
     hit = abs(a) <= 0.05
     good &= hit
     print("  flat noisy slope, no full step: a %.2f (%s)  %s" % (a, sm["why"], "PASS" if hit else "FAIL"))
+    # (c) guard keys: k1 wants a = 0.4, but past a = 0.2 two sky keys vanish; guarded, the
+    # search stays where they're still compared (and says why if it got there).
+    st = {"a": 0.0}
+
+    def resp(s_):
+        hid = s_["a"] > 0.2
+        return {"k1": 1.0 + s_["a"], "s1": float("nan") if hid else 1.0, "s2": float("nan") if hid else 1.0}
+
+    def sm(v):
+        if v:
+            st.update(v)
+        return resp(st)
+    L.solve_joint({"k1": 1.4, "s1": 1.0, "s2": 1.0}, sl, ["k1"], lambda n: st[n], sm, max_renders=20,
+                  guard_keys=["s1", "s2"])
+    hit = st["a"] <= 0.21
+    good &= hit
+    print("  a step that would hide sky is refused: a %.2f  %s" % (st["a"], "PASS" if hit else "FAIL"))
     return good
 
 

@@ -639,6 +639,7 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
                                            jac=_jac_store(n, label, read=True) if second else None,
                                            stop=lambda: time.time() - t0 > budget,
                                            settled=SETTLED, min_keys=stage.get("min_keys", 1),
+                                           guard_keys=stage.get("guard"),
                                            log=lambda s_: print("EzMatch " + s_))
             except Cancelled:
                 rows = None
@@ -754,9 +755,14 @@ def _all_steps():
     haze_names = [s_[0] for s_ in HAZE_SLIDERS]
     return [
         # Sky and haze together first: the haze veils the sky and the sky lights the haze.
+        # Match all matches the picture, not the settings: a slider the picture can't pin stays
+        # near where it was (the haze amount in the base, the clouds' shape sliders), and no step
+        # may hide sky the reference shows.
         ("base", "base", {"parts": list(BASE_PARTS), "keys": BASE_RESIDUALS, "prior": BASE_PRIOR,
-                          "max_renders": 12, "first": (), "label": "base"}),
-        ("clouds", "clouds", {"max_renders": 16}),
+                          "max_renders": 12, "first": (), "label": "base", "hold": ("haze.easy_haze",),
+                          "guard": SKY_RESIDUALS}),
+        ("clouds", "clouds", {"max_renders": 16, "hold": ("easy_softness", "easy_underside", "easy_lit"),
+                              "prior": CLOUD_PRIOR, "guard": SKY_RESIDUALS}),
         # The rest of each, with the base's sliders held firm.
         ("sky", "sky", {"names": sky_names, "hold": ("easy_exposure", "easy_warmth"), "prior": SKY_PRIOR,
                         "max_renders": 10, "first": (), "no_cloud": True}),
@@ -768,6 +774,28 @@ def _all_steps():
 
 
 TITLES["base"] = "sky and haze together"
+
+
+def _picture_miss(n):
+    """Typical miss of the comp against the reference (or loaded look) over every kind's keys the
+    reference shows; a key the comp doesn't show counts at LOST_KEY. None when there's nothing."""
+    try:
+        ref = _ref_desc(n)
+        with n:
+            cimg = read_proxy(n, COMP)
+            csky, csun = handles(n, COMP, cimg)
+            comp = analyse(cimg, bands(n), sky=csky, sun=csun, detail=False)["desc"]
+    except Exception:
+        return None
+    keys = []
+    for kind in ("sky", "haze", "clouds", "glow"):
+        for k_ in TOOLS[kind]["keys"]():
+            if k_ not in keys:
+                keys.append(k_)
+    shown = [v for v in residuals(ref, ref, keys)]
+    got = residuals(ref, comp, keys)
+    e = [(g if g is not None else LOST_KEY) for s_, g in zip(shown, got) if s_ is not None]
+    return (sum(x * x for x in e) / len(e)) ** 0.5 if e else None
 
 
 def match_all():
@@ -783,6 +811,7 @@ def match_all():
     out = []
     stopped = False
     base_skipped = False
+    start_miss = _picture_miss(n)
     for label, kind, stage in _all_steps():
         if base_skipped and stage.get("hold"):
             # No base stage: the sky and haze rest steps move every slider (the 0.6 order), but
@@ -798,17 +827,23 @@ def match_all():
         if res and res.startswith("cancelled"):
             stopped = True
             break
-    # Each tool moves the others' zones a little: a second, short pass on sky and haze together.
-    if not stopped and not base_skipped and max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
+    # Each tool moves the others' zones a little: a second, short pass on sky and haze together,
+    # only where the base moved something, still misses, and there's time (0.10.0's second
+    # passes cost ~45 s and ended where they started).
+    if not stopped and not base_skipped and _MOVED.get("base") and time.time() - t0 < 120 and \
+            max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
         label, kind, stage = _all_steps()[0]
         res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=6))
         out.append("match %s, second pass: %s" % (TITLES["base"], res))
-    # The clouds were matched under the sky and haze as they were then: once more, briefly,
-    # where they still miss after sky and haze moved.
-    moved = [k_ for k_ in ("base", "sky", "haze") if _MOVED.get(k_)]
-    if not stopped and moved and (_LAST.get("clouds") or 0.0) > 0.05 and "clouds" in _LAST:
-        res = _match("clouds", quiet=True, chain=True, second=True, stage={"max_renders": 6})
-        out.append("match %s, second pass: %s" % (TITLES.get("clouds", "clouds"), res))
+    # The whole run: the picture's numbers get closer, or every slider goes back.
+    if not stopped and start_miss is not None:
+        end_miss = _picture_miss(n)
+        if end_miss is not None and end_miss >= start_miss:
+            undo_match()
+            out.append("The picture didn't get closer overall (typical miss %.0f%% -> %.0f%%): every slider is "
+                       "put back." % (100 * start_miss, 100 * end_miss))
+        elif end_miss is not None:
+            out.append("Overall typical miss %.0f%% -> %.0f%%." % (100 * start_miss, 100 * end_miss))
     text = "EzMatch: match all (%.0f s)\n\n" % (time.time() - t0) + "\n\n".join(out)
     nuke.message(text + "\n\n'undo match' puts every slider back.")
     return text

@@ -6,7 +6,7 @@ tests/data/demo_sunset_{A,B}_{ref,comp_clouds_on}.json.gz are 240-wide proxies o
 terrain renders (EzCloudGen deck over EzAtmosScatter + EzDepthHaze, NukeX acceptance 1 at truth,
 numbers only). The deck hides 70-76% of the sky and 'sky low away' is 1-3% clear on both sides.
 
-Pass: at truth, case A compares >= 6 sky keys including 'sky brightness', >= 11 haze keys and >= 3
+Pass: at truth, case A compares >= 6 sky keys including 'sky brightness', >= 10 haze keys (no contrast from a clipped zone) and >= 3
 glow keys, all within 6% (the two renders differ by up to 5.5% at truth in 'horizon away R/B':
 the deck's own render noise, a floor no slider can close); case B >= 6, 11 and 2 (its glow zones sit under the deck). The comp's sky darkened by
 a quarter stop (linear) reads 'sky brightness' lower and still compared.
@@ -49,7 +49,7 @@ def darker(img, sky, stops):
 
 def main():
     ok = True
-    want = {"A": (6, 11, 3), "B": (6, 11, 2)}
+    want = {"A": (6, 10, 3), "B": (6, 10, 2)}
     for case in "AB":
         ri, rs, rsun = load(case, "ref")
         ci, cs, csun = load(case, "comp_clouds_on")
@@ -68,11 +68,19 @@ def main():
                 kind, len(got), len(keys), need, 100 * (math.exp(worst) - 1), "ok" if good else "FAIL"))
             if not good:
                 print("      " + ", ".join("%s %+.1f%%" % (k, 100 * (math.exp(v) - 1)) for k, v in got if abs(v) > math.log(1.06)))
-        # match all's base stage runs (its guard: sky brightness and a sky R/B both compared).
+        # match all's base stage is skipped here: its sky keys all come from 'horizon away' (one
+        # zone, 29-35% clear), too few to pin two sky sliders (0.10.0 ran it: exposure 0.81).
         seen = L.base_sky_keys(ref)
-        good = seen is not None
+        good = seen is None
         ok &= good
-        print("  base stage runs on %s  %s" % (seen, "ok" if good else "FAIL"))
+        print("  base stage skipped (sky keys from one zone)  %s" % ("ok" if good else "FAIL: %s" % seen))
+        # A clipped zone gives no contrast key.
+        clipped = [k for k in L.HAZE_RESIDUALS if k.endswith(" contrast") and
+                   max(ref.get(k[:-9] + " raw L") or 0, comp.get(k[:-9] + " raw L") or 0) >= L.ANCHOR_CLIP]
+        r = L.residuals(ref, comp, clipped)
+        good = all(v is None for v in r)
+        ok &= good
+        print("  clipped zones give no contrast key: %s  %s" % (clipped, "ok" if good else "FAIL"))
         dk = desc(darker(ci, cs, -0.25), cs, csun)
         sb = L.residuals(ref, dk, ["sky brightness"])[0]
         good = sb is not None and -0.25 < sb < -0.03

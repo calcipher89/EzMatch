@@ -804,7 +804,7 @@ BASE_RESIDUALS = (["sky brightness", "sky mid away L/sky", "sky low away R/B", "
                   ["%s %s %s" % (z, sd, f) for f in ("contrast", "L/sky", "R/B") for z in ("far", "mid")
                    for sd in ("toward sun", "away")])
 BASE_PRIOR = (0.03, 0.003)
-BASE_MIN_SKY_KEYS = 4   # (0.9) fewer sky keys compared than this: the base is skipped
+BASE_MIN_SKY_KEYS = 4   # fewer sky keys compared than this (or from one zone): the base is skipped
 
 
 def base_sky_keys(ref):
@@ -813,7 +813,11 @@ def base_sky_keys(ref):
     R/B (warmth). A deck can leave just those two, read off 'horizon away'."""
     keys = [k for k in BASE_RESIDUALS if k.startswith("sky") or k.startswith("horizon")]
     seen = [k for k, v in zip(keys, residuals(ref, ref, keys)) if v is not None]
-    if "sky brightness" in seen and [k for k in seen if k.endswith("R/B")]:
+    # (0.10.0 ran it on 'sky brightness' + 'horizon away R/B': one zone 29-35% clear for two
+    # sliders, and the sky took exposure 0.81, warmth +0.37 on the demo deck.)
+    anchor = common_anchor(ref, ref)
+    zones = set(anchor if k == "sky brightness" else k.rsplit(" ", 1)[0] for k in seen)
+    if len(seen) >= BASE_MIN_SKY_KEYS and len(zones) >= 2 and "sky brightness" in seen:
         return seen
     return None
 
@@ -836,7 +840,9 @@ CLOUD_PRIOR = (0.03, 0.003)   # the pull toward the start: firm at first, light 
 CLOUD_FIRST = [(("easy_cover",), ["cloud cover"], 5)]
 # Shares near 0 would make log ratios explode: compare them with this much added to both.
 RES_OFFSET = dict([("cloud cover", 0.05), ("cloud thin share", 0.05), ("cloud streaks", 0.05)] +
-                  # (0.5: a share moves in steps as cloud crosses the clear cut; softer than cover)
+                  # (0.5: a share moves in steps as cloud crosses the clear cut; planner r10's 0.15
+                  # failed test_match_clouds' first round trip at 0.15 and 0.25. Only zones the
+                  # reference compares, see residuals())
                   [("%s clear share" % z, 0.5) for z in ("sky low away", "sky low toward sun", "sky mid away",
                                                           "sky mid toward sun", "horizon away", "horizon toward sun")])
 
@@ -892,6 +898,12 @@ def residuals(ref, comp, keys):
         if z is not None and (k == "sky brightness" or (k.endswith(" L/sky") and not k.startswith("cloud")
                                                          and not k.startswith("glow"))):
             r, c = _anchored(ref, k, z), _anchored(comp, k, z)
+        elif k.endswith(" contrast") and max(ref.get(k[:-9] + " raw L") or 0.0,
+                                             comp.get(k[:-9] + " raw L") or 0.0) >= ANCHOR_CLIP:
+            r, c = None, None   # a clipped zone has no contrast to compare
+        elif k.endswith(" clear share") and (ref.get(k) is None or ref.get(k) != ref.get(k) or
+                                             ref.get(k) < CLEAR_MIN_SHARE):
+            r, c = None, None   # a zone the reference doesn't compare: where its cloud is, is moot
         elif z is not None and k.endswith(" detail") and (k[:-7] + " raw detail") in ref:
             ra, ca = ref.get(z + " raw L"), comp.get(z + " raw L")
             rd, cd = ref.get(k[:-7] + " raw detail"), comp.get(k[:-7] + " raw detail")
@@ -994,6 +1006,7 @@ def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders
 
 
 LOST_KEY = 0.10      # added to the miss of a key a try loses
+GUARD_LOSS = 1       # a try may hide at most this many of the guard keys
 FREEZE_MOVE = 0.01   # a slider whose probe moves no key by this much (log ratio) is left alone
 CLAMPED_GAIN = 0.02  # a step cut to its largest size is kept only if the rms falls this much
 
@@ -1005,7 +1018,7 @@ def _frozen(J, names, spec):
 
 
 def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.03, stall=4, log=None,
-                prior_end=None, stop=None, jac=None, hold=()):
+                prior_end=None, stop=None, jac=None, hold=(), guard_keys=None):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
 
     Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
@@ -1019,7 +1032,10 @@ and halo with the sun out of frame) is left where it is. stop() (a time budget) 
 once the Jacobian has been measured and one step tried. jac: an earlier summary's "jac"
 (same sliders and keys, started within one probe step of here) is used instead of measuring
 the Jacobian again. hold: sliders whose pull stays at 'prior' while the others' eases (glow and
-halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
+halo when an EzSunGlow does the glow). guard_keys: keys (SKY_RESIDUALS) a try mustn't hide: one
+that compares over GUARD_LOSS fewer of them than where the search stands is a failed step, and a
+final measure that does puts the sliders back ("it would hide sky the reference shows").
+Returns (rows, comp, summary)."""
     log = log or (lambda s: None)
     stop = stop or (lambda: False)
     stopped = [False]
@@ -1057,9 +1073,19 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
                     lost_at.setdefault(keys[i], renders[0])
         return out
 
+    def seen(d):
+        if not guard_keys:
+            return 0
+        return len([v for v in residuals(ref, d, list(guard_keys)) if v is not None])
+
+    g_here = [seen(comp0)]
+    g_try = [g_here[0]]
+
     def run(u):
         renders[0] += 1
-        return vec(residuals(ref, set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u))), keys))
+        d = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
+        g_try[0] = seen(d)
+        return vec(residuals(ref, d, keys))
 
     m = len(use)
     pr = [prior]
@@ -1156,12 +1182,14 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
             for i in range(m):
                 J[j][i] += (e1[i] - e[i] - pred[i]) * du[j] / dd
         # A step cut to its largest size on a slope that may be noise: kept only for a real gain.
-        better = c1 < c and (not clamped or c1 ** 0.5 <= (1.0 - CLAMPED_GAIN) * c ** 0.5)
+        better = c1 < c and (not clamped or c1 ** 0.5 <= (1.0 - CLAMPED_GAIN) * c ** 0.5) and \
+            g_try[0] >= g_here[0] - GUARD_LOSS
         if better:
             if c1 < 0.98 * best_c:
                 best_at, best_c = renders[0], c1
             u, e, c = u1, e1, c1
             here[0] = e
+            g_here[0] = g_try[0]
             if prior_end is not None and pr[0] > prior_end:
                 pr[0] = max(prior_end, pr[0] / 2.0)
                 c = cost(e, u)
@@ -1184,15 +1212,20 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
             why += "; at a limit: " + ", ".join(ends)
     final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
     renders[0] += 1
+    if guard_keys and seen(final_comp) < seen(comp0) - GUARD_LOSS and u != start:
+        log("putting the sliders back: the step would hide sky the reference shows")
+        why = "would hide sky"
+        u = list(start)
+        final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
+        renders[0] += 1
     rf = residuals(ref, final_comp, keys)
     final = vec(rf, note=True)
     lost = [keys[i] for i in use if rf[i] is None]
-    kept = [j for j, i in enumerate(use) if rf[i] is not None]
     rows = [(n, to_x(n, a), to_x(n, b)) for n, a, b in zip(names, start, u)]
     summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
-               # over the keys present before and after; the ones it lost are named in "lost"
-               "rms after": (sum(final[j] ** 2 for j in kept) / max(len(kept), 1)) ** 0.5 if kept else
-               (sum(x * x for x in final) / max(m, 1)) ** 0.5,
+               # lost keys count at their penalised miss (hiding the worst zone isn't a gain);
+               # they are also named in "lost"
+               "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
                "lost": lost,
                "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final,
                "budget": stopped[0], "why": why,
