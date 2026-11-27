@@ -15,6 +15,8 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 tests/test_match_sun_sky.py                # match sky / match sun glow round trips
     python3 tests/test_match_clouds.py                 # cloud statistics + match clouds round trips
     python3 tests/test_looks.py                        # looks: save/load/match to look, folders, match all
+    python3 tests/test_regions.py                      # comp horizon from depth with cloud depth in the sky
+    python3 tests/test_clear_sky.py                    # sky keys hold still with cloud painted in
     EZMATCH_SCENE=scene.nk Nuke15.1.exe --nukex -i --gpu -t tests/nuke_looks.py   # looks end to end in NukeX
     EZCLOUDGEN_ROOT=... python3 tests/kernel_match_clouds.py  # match clouds on real EzCloudGen kernel renders (CPU, g++)
     python3 python/build_sunglow.py                   # writes groups/EzSunGlow_group.nk + gizmos/EzSunGlow.gizmo

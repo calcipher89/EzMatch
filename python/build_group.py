@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")
@@ -145,8 +145,14 @@ def knob_lines():
             "with its 'easy layer' menu."))
     add('addUserKnob {22 match_all_btn l "match all" t %s T %s +STARTLINE}'
         % (q("Runs match sky, match haze, match clouds and match sun glow in that order, skipping the tools "
-             "that aren't there. 'undo match' puts every slider back."), q(button("match_all"))))
+             "that aren't there, then matches sky and haze once more where they still miss by over 5% "
+             "(each tool moves the others' zones a little). 'undo match' puts every slider back."),
+           q(button("match_all"))))
+    add('addUserKnob {7 match_budget l "time per match" t %s -STARTLINE R 5 120}'
+        % q("Seconds each match may take. When it runs out the match keeps the best it found and says so."))
+    add('match_budget 30')
     add('addUserKnob {1 match_undo +INVISIBLE}')
+    add('addUserKnob {1 match_jac +INVISIBLE}')
     add('addUserKnob {1 match_log +INVISIBLE}')
 
     add('addUserKnob {26 looks_div l Looks}')
@@ -226,6 +232,10 @@ def knob_lines():
     add('addUserKnob {7 sky_depth l "sky depth" t %s -STARTLINE R 0 1e7}'
         % q("Depth at or beyond which a comp pixel counts as sky."))
     add('sky_depth 1e7')
+    add('addUserKnob {1 cloud_alpha l "cloud alpha" t %s}'
+        % q("The comp's cloud alpha (EzCloudGen breakout: cloud.alpha). Cloud over 0.5 in front of land "
+            "isn't taken for the horizon. Empty or missing: depth alone."))
+    add('cloud_alpha cloud.alpha')
 
     add('addUserKnob {26 version_divider l "" +STARTLINE}')
     add('addUserKnob {26 version T "EzMatch v%s"}' % VERSION)

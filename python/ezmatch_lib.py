@@ -190,20 +190,26 @@ def regions(img, sky, sun, bands=None):
     return out
 
 
-def ring(img, sky, sun, r_frac, width=0.012):
-    """Mean L on a ring of radius r_frac * width round the sun, above the skyline."""
+def ring(img, sky, sun, r_frac, width=0.012, grid=None):
+    """Mean L on a ring of radius r_frac * width round the sun, above the skyline (clear sky
+    only, when the set of cloudy pixels from near_cloud() is given)."""
+    grid = grid or set()
     if not sun["in_frame"]:
         return float("nan")
     w, h = img.w, img.h
     cx, cy = sun["x"] * w, sun["y"] * h
     r, dw = r_frac * w, max(1.0, width * w)
-    vals = []
+    vals, n_sky = [], 0
     y0, y1 = int(max(0, cy - r - dw)), int(min(h, cy + r + dw + 1))
     for y in range(y0, y1):
         for x in range(int(max(0, cx - r - dw)), int(min(w, cx + r + dw + 1))):
             d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5
             if abs(d - r) < dw and y < sky["rows"][x] - 0.01 * h:
-                vals.append(lum(img.at(x, y)))
+                n_sky += 1
+                if (x, y) not in grid:
+                    vals.append(lum(img.at(x, y)))
+    if len(vals) < CLEAR_RING_SHARE * n_sky:
+        return float("nan")   # mostly cloud on this ring: not compared
     return mean(vals)
 
 
@@ -212,8 +218,92 @@ def _lin(v):
     return ((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92
 
 
-def _stats(img, pts, clear_sky=False):
-    cs = [img.at(x, y) for x, y in pts]
+CLEAR_O = 0.25         # a sky pixel under this cloud opacity is clear sky
+CLEAR_MIN_SHARE = 0.25  # a sky zone with less clear sky than this isn't compared
+CLEAR_MIN_PX = 30
+CLEAR_ANCHOR_SHARE = 0.05   # the low sky away from the sun anchors every L/sky: kept down to this
+CLEAR_RING_SHARE = 0.5      # a glow ring with less clear sky than this isn't compared
+
+
+CLEAR_GROW = 2   # proxy pixels round cloud that don't count as clear (its soft edge)
+
+
+def near_cloud(grid):
+    """The sky pixels that aren't clear: cloud (opacity grid at CLEAR_O or more) and the
+    CLEAR_GROW pixels round it, since a cloud's soft edge tints the sky without reaching the
+    cut. Pixels the grid doesn't cover (round the sun, a grey patch) count as clear unless
+    cloud is next to them."""
+    r = CLEAR_GROW
+    near = set()
+    for (x, y), o in grid.items():
+        if o >= CLEAR_O:
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    near.add((x + dx, y + dy))
+    return near
+
+
+def _clear(pts, near):
+    return [p_ for p_ in pts if p_ not in near]
+
+
+def _fill(img, clear, pts, sun=None):
+    """Colours at pts: the clear pixels as they are, the others from a smooth surface per
+    channel fitted on the zone's clear pixels (low order in x and y, plus the glow terms round
+    the sun that cloud_stats uses), levelled per row to the row's clear pixels."""
+    w, h = img.w, img.h
+    xs, ys = [p_[0] for p_ in pts], [p_[1] for p_ in pts]
+    cx, cy = 0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys))
+    sx, sy = max(1.0, 0.5 * (max(xs) - min(xs))), max(1.0, 0.5 * (max(ys) - min(ys)))
+    insun = bool(sun) and sun.get("in_frame") and sun.get("y") is not None
+
+    def f(x, y):
+        u, v = (x - cx) / sx, (y - cy) / sy     # -1..1 over the zone
+        out = [1.0, u, v, u * u, u * v, v * v]
+        if insun:
+            d = (((x + 0.5) / w - sun["x"]) ** 2 + ((y + 0.5 - sun["y"] * h) / w) ** 2) ** 0.5
+            out += [_math.exp(-d / 0.04), _math.exp(-d / 0.15), _math.exp(-d / 0.4)]
+        return out
+
+    rows = [f(x, y) for x, y in clear]
+    cols = [img.at(x, y) for x, y in clear]
+    coef = [_fit(rows, [c[i] for c in cols]) for i in range(3)]
+    keep = set(clear)
+    by_row = {}
+    for (x, y), c, fr in zip(clear, cols, rows):
+        by_row.setdefault(y, []).append((c, fr))
+    row_fix = {}
+    for y, cf in by_row.items():
+        row_fix[y] = [mean([c[i] for c, _ in cf]) - mean([_dot(coef[i], fr) for _, fr in cf]) for i in range(3)]
+    out = []
+    for x, y in pts:
+        if (x, y) in keep:
+            out.append(img.at(x, y))
+        else:
+            fix = row_fix.get(y, (0.0, 0.0, 0.0))
+            fr = f(x, y)
+            out.append(tuple(max(0.0, _dot(cf, fr) + fx) for cf, fx in zip(coef, fix)))
+    return out
+
+
+def _stats(img, pts, clear_sky=False, grid=None, cols=None, sun=None, min_share=CLEAR_MIN_SHARE):
+    if clear_sky and grid is not None:
+        # Clear sky only, the same way on the reference and the comp: cloud in a sky zone is
+        # the clouds' business (match clouds), not the sky's.
+        clear = _clear(pts, grid)
+        if len(clear) < max(CLEAR_MIN_PX, min_share * len(pts)):
+            return {"n": 0, "clear": len(clear) / float(max(len(pts), 1))}
+        if len(clear) == len(pts):
+            st = _stats(img, pts)
+        else:
+            # The zone's clear sky, filled in where cloud hides it: a smooth surface per channel
+            # fitted on the clear pixels, read at every pixel of the zone. Averaging the clear
+            # pixels alone would weigh the zone toward wherever the cloud isn't (the sky's
+            # gradient made that read as a few percent of colour).
+            st = _stats(img, pts, cols=_fill(img, clear, pts, sun))
+        st["clear"] = len(clear) / float(max(len(pts), 1))
+        return st
+    cs = cols if cols is not None else [img.at(x, y) for x, y in pts]
     if clear_sky and len(cs) > 8:
         # Backlit cloud is darker than the clear sky round it: keep the brighter half, so a
         # cloud bar crossing a sky zone doesn't count as "sky too dark".
@@ -245,15 +335,24 @@ def detail_map(img, r=2):
     return out
 
 
-def describe(img, reg, sky, sun):
+def describe(img, reg, sky, sun, detail=True):
     """The look descriptor. Every value is a ratio, so exposure, grade gain and framing
     change it little. Keys are stable names used by the readout."""
-    st = {k: _stats(img, v, k.startswith("sky")) for k, v in reg.items() if v}
+    grid = {}
+    clouds = cloud_stats(img, sky, sun, grid_out=grid)
+    # None: the sky is too grey to tell cloud from it (the zones keep their brighter half).
+    grid = near_cloud(grid) if grid else None
+    sky_zone = lambda k: k.startswith("sky") or k.startswith("horizon")
+    st = {k: _stats(img, v, sky_zone(k), grid if sky_zone(k) else None, sun=sun,
+                    min_share=CLEAR_ANCHOR_SHARE if k == "sky_low_away" else CLEAR_MIN_SHARE)
+          for k, v in reg.items() if v}
+    clear_share = dict((k, s_["clear"]) for k, s_ in st.items() if "clear" in s_)
+    st = dict((k, s_) for k, s_ in st.items() if s_.get("n"))
     anchor = st.get("sky_low_away", {}).get("L", float("nan"))
     if not anchor > 1e-6:
         # A black (or missing) clear sky: no ratios can be taken against it.
         anchor = float("nan")
-    det = detail_map(img)
+    det = detail_map(img) if detail else None
     d = {}
 
     def put(k, v):
@@ -265,10 +364,10 @@ def describe(img, reg, sky, sun):
     put("sun x", sun["x"])
     put("sun height", (sky["row"] / img.h - sun["y"]) if sun["in_frame"] else float("nan"))
     put("sun clip radius %W", 100 * sun["clip_r"])
-    r09 = ring(img, sky, sun, 0.09)
+    r09 = ring(img, sky, sun, 0.09, grid=grid)
     ok = r09 == r09 and r09 > 1e-6     # no ring (sun out of frame) or a black one: no ratio
-    put("glow L(.25W)/L(.09W)", ring(img, sky, sun, 0.25) / r09 if ok else float("nan"))
-    put("glow L(.44W)/L(.09W)", ring(img, sky, sun, 0.44) / r09 if ok else float("nan"))
+    put("glow L(.25W)/L(.09W)", ring(img, sky, sun, 0.25, grid=grid) / r09 if ok else float("nan"))
+    put("glow L(.44W)/L(.09W)", ring(img, sky, sun, 0.44, grid=grid) / r09 if ok else float("nan"))
     for k in ("sky_low", "sky_mid", "horizon", "far", "mid", "near"):
         for side in ("sun", "away"):
             s = st.get(k + "_" + side)
@@ -280,10 +379,14 @@ def describe(img, reg, sky, sun):
             put(tag + " R/B", s["RB"])
             if k in ("far", "mid", "near"):
                 put(tag + " contrast", s["contrast"])
-                put(tag + " detail", mean([det[y * img.w + x] for x, y in reg[k + "_" + side]]) / anchor)
+                if det is not None:
+                    put(tag + " detail", mean([det[y * img.w + x] for x, y in reg[k + "_" + side]]) / anchor)
             if k in ("sky_low", "sky_mid"):
                 put(tag + " G/M", s["GM"])
-    d.update(cloud_stats(img, sky, sun))
+    for k, v in clear_share.items():
+        tag = "%s %s" % (k.rsplit("_", 1)[0].replace("_", " "), "toward sun" if k.endswith("_sun") else "away")
+        put(tag + " clear share", v)
+    d.update(clouds)
     return d
 
 
@@ -297,6 +400,7 @@ def describe(img, reg, sky, sun):
 # is taken against the clear sky's brightness, fitted the same way on the same blocks, so
 # exposure doesn't read as cloud.
 CLOUD_SUN_R = 0.06   # sky within this many widths of the sun is left out (glare, not cloud)
+CLOUD_GLARE_R = 0.25   # clipped sky this near the sun is glare, not cloud
 CLOUD_BLOCK = 8      # proxy pixels per block side
 CLOUD_MIN_CHROMA = 0.08   # a sky less coloured than this can't tell cloud from sky
 
@@ -304,7 +408,7 @@ CLOUD_MIN_CHROMA = 0.08   # a sky less coloured than this can't tell cloud from 
 def _features(u, v, d):
     f = [1.0, u, v, u * u, u * v, v * v]
     if d is not None:
-        f += [_math.exp(-d / 0.04), _math.exp(-d / 0.15)]
+        f += [_math.exp(-d / 0.04), _math.exp(-d / 0.15), _math.exp(-d / 0.4)]
     return f
 
 
@@ -321,9 +425,11 @@ def _dot(c, f):
     return sum(a * b for a, b in zip(c, f))
 
 
-def cloud_stats(img, sky, sun):
+def cloud_stats(img, sky, sun, grid_out=None):
     """Cloud cover of the sky (mean opacity), how dark and lit the dense clouds are against the
-    clear sky behind them, their colour, how much of them is thin, and how streaky they are."""
+    clear sky behind them, their colour, how much of them is thin, and how streaky they are.
+    grid_out (a dict) receives each sky pixel's opacity, {(x, y): 0..1}, when the sky is
+    coloured enough to tell cloud from it."""
     w, h = img.w, img.h
     insun = sun["in_frame"] and sun.get("y") is not None
     out = {"cloud cover": float("nan"), "cloud dark L/sky": float("nan"), "cloud lit L/sky": float("nan"),
@@ -339,6 +445,8 @@ def cloud_stats(img, sky, sun):
                 if d < CLOUD_SUN_R:
                     continue
             c = img.at(x, y)
+            if d is not None and d < CLOUD_GLARE_R and max(c) >= 0.995:
+                continue   # clipped glare round the sun: no colour to judge (kept as sky)
             r, g, b = _lin(c[0]), _lin(c[1]), _lin(c[2])
             p_ = (x, y, _features((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5, d),
                   (b - r) / (b + r + 1e-4), 0.2126 * r + 0.7152 * g + 0.0722 * b, r / max(b, 1e-6))
@@ -379,6 +487,8 @@ def cloud_stats(img, sky, sun):
     if len(ops) < 0.5 * len(pts):
         # Mostly a grey or white sky: nothing to tell cloud from.
         return out
+    if grid_out is not None:
+        grid_out.update(grid)
     out["cloud cover"] = mean([o for o, _, _ in ops])
     some = [o for o, _, _ in ops if o > 0.15]
     out["cloud thin share"] = len([o for o in some if o < 0.6]) / float(len(some)) if some else float("nan")
@@ -466,7 +576,7 @@ def detect(img):
     return {"line": (left, right), "skyline_conf": sky["conf"], "sun": find_sun(img, sky)}
 
 
-def analyse(img, bands=None, sky=None, sun=None):
+def analyse(img, bands=None, sky=None, sun=None, detail=True):
     """Describe an image. sky / sun come from the handles when given, else from detection.
     With a sun handle, the clipped core is still measured round that point."""
     sky = sky or find_skyline(img)
@@ -476,7 +586,7 @@ def analyse(img, bands=None, sky=None, sun=None):
     elif sun["in_frame"]:
         sun = dict(sun, clip_r=clip_radius_at(img, sky, sun))
     reg = regions(img, sky, sun, bands)
-    return {"skyline": sky, "sun": sun, "desc": describe(img, reg, sky, sun)}
+    return {"skyline": sky, "sun": sun, "desc": describe(img, reg, sky, sun, detail)}
 
 
 # ----------------------------------------------------------------------------- compare
@@ -529,7 +639,7 @@ def compare(ref, comp, top=8):
         if cv is None or rv != rv or cv != cv:
             rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "not compared"})
             continue
-        if k in INFO_ONLY:
+        if k in INFO_ONLY or k.endswith("clear share"):
             rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "info", "fix": ""})
             continue
         if "contrast" in k and max(rv, cv) < 0.02:
@@ -597,6 +707,13 @@ SKY_RESIDUALS = (
     ["%s %s R/B" % (z, s) for z in ("sky low", "sky mid", "horizon") for s in ("toward sun", "away")] +
     ["%s %s G/M" % (z, s) for z in ("sky low", "sky mid") for s in ("toward sun", "away")] +
     ["glow L(.25W)/L(.09W)", "glow L(.44W)/L(.09W)"])
+# Exposure and warmth first, on the side away from the sun (where neither glow, halo nor the sun
+# glow node reach), then everything with a firm pull toward the start easing off: six sliders on
+# a sky that clouds and glow still differ in otherwise run off to pay for them.
+SKY_FIRST = [(("easy_exposure", "easy_warmth"),
+              ["sky brightness", "sky mid away L/sky", "sky low away R/B", "sky mid away R/B", "horizon away R/B",
+               "sky low away G/M", "sky mid away G/M"], 6)]
+SKY_PRIOR = (0.03, 0.003)
 
 # Match sun glow: EzSunGlow's core and bloom on the clipped core, the rings and the sky round the sun.
 GLOW_SLIDERS = [("core", "lin", 0.0, 2.0, 0.2, 0.5), ("core_size", "log", 0.1, 5.0, 0.25, 0.5),
@@ -660,37 +777,46 @@ def _solve(a, b):
 
 
 def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders=30, **kw):
+    # (kw: prior, prior_end, tol, stall, log, stop, jac, hold - see solve_joint)
     """solve_joint, after first solving each (slider names, keys, renders) of 'first' on its own.
     For a slider that moves everything (cloud cover changes how dark and thin the clouds read
-    too), so the joint solve starts near its answer instead of chasing it with the others."""
-    if not first:
-        return solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=max_renders, **kw)
+    too), so the joint solve starts near its answer instead of chasing it with the others.
+    A render asked for the settings already on the tools (a stage's last measure, the next
+    stage's first) is not made again."""
     names = [s_[0] for s_ in sliders]
     orig = dict((n, get(n)) for n in names)
-    seen = []
+    seen, last, made = [], [None, None], [0]
 
     def measure(values):
+        state = dict((n, get(n)) for n in names)
+        if values:
+            state.update(values)
+        key = tuple(sorted(state.items()))
+        if last[0] == key:
+            return last[1]
         d = set_and_measure(values)
+        made[0] += 1
+        last[0], last[1] = key, d
         if not seen:
             seen.append(d)   # the comp as the artist left it
         return d
 
-    used = 0
     for sub, sub_keys, n_r in first:
         sl = [s_ for s_ in sliders if s_[0] in sub]
-        _, _, sm = solve_joint(ref, sl, sub_keys, get, measure, max_renders=n_r, **dict(kw, prior_end=None))
-        used += sm["renders"]
-    rows, comp, sm = solve_joint(ref, sliders, keys, get, measure, max_renders=max(8, max_renders - used - 3), **kw)
-    r0 = residuals(ref, seen[0], keys)
-    use = [keys.index(k) for k in sm["keys"]]
-    sm["before"] = [r0[i] if r0[i] is not None else 0.0 for i in use]
-    sm["rms before"] = (sum(x * x for x in sm["before"]) / max(len(use), 1)) ** 0.5
-    sm["renders"] += used
+        solve_joint(ref, sl, sub_keys, get, measure, max_renders=n_r, **dict(kw, prior_end=None, jac=None))
+    rows, comp, sm = solve_joint(ref, sliders, keys, get, measure,
+                                 max_renders=max(len(names) + 3, max_renders - made[0] + 1), **kw)
+    if first:
+        r0 = residuals(ref, seen[0], keys)
+        use = [keys.index(k) for k in sm["keys"]]
+        sm["before"] = [r0[i] if r0[i] is not None else 0.0 for i in use]
+        sm["rms before"] = (sum(x * x for x in sm["before"]) / max(len(use), 1)) ** 0.5
+    sm["renders"] = made[0]
     return [(n, orig[n], b) for n, a, b in rows], comp, sm
 
 
-def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.02, stall=6, log=None,
-                prior_end=None):
+def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.03, stall=4, log=None,
+                prior_end=None, stop=None, jac=None, hold=()):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
 
     Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
@@ -699,8 +825,15 @@ def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=
     sliders back toward where the artist started, so a look the sliders can't reach doesn't run
     them to their ends. With prior_end, the pull starts at 'prior' and halves with each kept step
 down to prior_end: firm while the sliders that look alike sort themselves out, then light so
-the last steps can close the gap. Returns (rows, comp, summary)."""
+the last steps can close the gap. A slider that moves none of the keys it is solved on (glow
+and halo with the sun out of frame) is left where it is. stop() (a time budget) ends the search
+once the Jacobian has been measured and one step tried. jac: an earlier summary's "jac"
+(same sliders and keys, started within one probe step of here) is used instead of measuring
+the Jacobian again. hold: sliders whose pull stays at 'prior' while the others' eases (glow and
+halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
     log = log or (lambda s: None)
+    stop = stop or (lambda: False)
+    stopped = [False]
     names = [s_[0] for s_ in sliders]
     spec = dict((s_[0], s_) for s_ in sliders)
     k = len(names)
@@ -729,8 +862,11 @@ the last steps can close the gap. Returns (rows, comp, summary)."""
     m = len(use)
     pr = [prior]
 
+    def pw(a):
+        return prior if names[a] in hold else pr[0]
+
     def cost(e, u):
-        return sum(x * x for x in e) / max(m, 1) + pr[0] * sum((a - b) ** 2 for a, b in zip(u, start))
+        return sum(x * x for x in e) / max(m, 1) + sum(pw(a) * (u[a] - start[a]) ** 2 for a in range(k))
 
     def jacobian(u, e):
         J = []
@@ -746,30 +882,68 @@ the last steps can close the gap. Returns (rows, comp, summary)."""
     first = list(e)
     c = cost(e, u)
     J = None
+    if jac and jac.get("names") == names and jac.get("keys") == [keys[i] for i in use] and \
+            all(abs(a - b) <= spec[n][4] for n, a, b in zip(names, u, jac.get("u", []))) and \
+            len(jac.get("u", [])) == k:
+        J = [list(col) for col in jac["J"]]
+        frozen = [max([abs(x) for x in J[j]] or [0.0]) < 1e-6 for j in range(k)]
+        log("using the Jacobian of the last match")
     lam = 0.1
     fresh = False
     best_at, best_c = renders[0], c   # stop once a few renders bring no real gain
-    while renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
+    if J is None:
+        frozen = [False] * k
+    J_measured = [J is not None]
+    why = None
+    if m == 0:
+        why = "no keys"
+    while m and renders[0] < max_renders and max([abs(x) for x in e] or [0]) >= tol:
+        # The budget ends the search once a step has been tried, and before a costly re-measure.
+        if ((J is not None and renders[0] > k + 2) or (J is None and J_measured[0])) and stop():
+            log("stopping: the time budget is spent")
+            stopped[0] = True
+            why = "budget"
+            break
         if renders[0] - best_at >= stall:
             log("stopping: no real gain in the last %d renders" % stall)
+            why = "stall"
             break
         if J is None:
+            if J_measured[0] and renders[0] + k >= max_renders:
+                why = "renders"
+                break   # no renders left to measure it again and step
+            J_measured[0] = True
             J = jacobian(u, e)
             fresh = True
+            frozen = [max([abs(x) for x in J[j]] or [0.0]) < 1e-6 for j in range(k)]
+        if all(frozen):
+            why = "no response"
+            break
         jtj = [[sum(J[a][i] * J[b][i] for i in range(m)) / m for b in range(k)] for a in range(k)]
         jte = [sum(J[a][i] * e[i] for i in range(m)) / m for a in range(k)]
-        A = [[jtj[a][b] + (lam * jtj[a][a] + pr[0] if a == b else 0.0) for b in range(k)] for a in range(k)]
-        g = [-(jte[a] + pr[0] * (u[a] - start[a])) for a in range(k)]
+        A = [[jtj[a][b] + (lam * jtj[a][a] + pw(a) if a == b else 0.0) for b in range(k)] for a in range(k)]
+        g = [-(jte[a] + pw(a) * (u[a] - start[a])) for a in range(k)]
+        for a in range(k):
+            if frozen[a]:
+                A[a] = [0.0] * k
+                A[a][a] = 1.0
+                g[a] = 0.0
+                for b in range(k):
+                    if b != a:
+                        A[b][a] = 0.0
         step = _solve(A, g)
         step = [max(-spec[n][5], min(spec[n][5], s_)) for n, s_ in zip(names, step)]
         u1 = [max(l_, min(h_, a + b)) for a, b, l_, h_ in zip(u, step, lo, hi)]
         du = [a - b for a, b in zip(u1, u)]
         if max(abs(x) for x in du) < 1e-4:
+            pushed = [j for j in range(k) if not frozen[j] and abs(step[j]) > 1e-4 and
+                      (u[j] <= lo[j] + 1e-6 or u[j] >= hi[j] - 1e-6)]
+            why = "at a limit: " + ", ".join(names[j] for j in pushed) if pushed else "converged"
             break
         e1 = run(u1)
         c1 = cost(e1, u1)
         log("render %d: rms %.3f -> %.3f (%s)" % (renders[0], cost(e, u) ** 0.5, c1 ** 0.5, ", ".join(
-            "%s %.2f" % (n[5:], to_x(n, v)) for n, v in zip(names, u1))))
+            "%s %.2f" % (n.replace("easy_", ""), to_x(n, v)) for n, v in zip(names, u1))))
         # Broyden: correct the Jacobian along the step just taken.
         dd = sum(x * x for x in du)
         pred = [sum(J[j][i] * du[j] for j in range(k)) for i in range(m)]
@@ -788,17 +962,61 @@ the last steps can close the gap. Returns (rows, comp, summary)."""
         else:
             lam *= 4.0
             if fresh and lam > 10:
+                why = "no better step"
                 break
             if not fresh:
                 J = None   # measure it again where we are
+    if why is None:
+        why = "converged" if max([abs(x) for x in e] or [0]) < tol else "renders"
+    if why == "converged" or why == "renders" or why == "stall":
+        # A slider the search ran into its end is worth naming whatever stopped it.
+        ends = [n for j, n in enumerate(names) if not frozen[j] and (u[j] <= lo[j] + 1e-6 or u[j] >= hi[j] - 1e-6)
+                and abs(u[j] - start[j]) > 1e-6]
+        if ends and why != "converged":
+            why += "; at a limit: " + ", ".join(ends)
     final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
     renders[0] += 1
     final = vec(residuals(ref, final_comp, keys))
     rows = [(n, to_x(n, a), to_x(n, b)) for n, a, b in zip(names, start, u)]
     summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
                "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
-               "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final}
+               "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final,
+               "budget": stopped[0], "why": why,
+               "jac": {"names": names, "keys": [keys[i] for i in use], "u": list(u), "J": J} if J else None}
     return rows, final_comp, summary
+
+
+def worth_keeping(sm):
+    """A match is kept when its typical miss fell by a tenth, or when its worst zone fell by
+    almost a third and the typical miss didn't rise (one zone fixed, the rest held)."""
+    before, after = sm["rms before"], sm["rms after"]
+    if after <= 0.9 * before:
+        return True
+    wb = max([abs(x) for x in sm.get("before", [])] or [0.0])
+    wa = max([abs(x) for x in sm.get("after", [])] or [0.0])
+    return after <= before and wa <= 0.7 * wb
+
+
+def correct_draft(desc, corr):
+    """A draft try's numbers, as the same settings read at full quality (per key, the ratio the
+    start state showed between the two)."""
+    out = dict(desc)
+    for k, f in corr.items():
+        v = out.get(k)
+        if v is not None and v == v:
+            out[k] = v * f
+    return out
+
+
+def draft_ratio(full, draft):
+    """Per key full / draft at the same settings, for correct_draft (kept within 0.5..2)."""
+    corr = {}
+    for k, f in full.items():
+        d = draft.get(k)
+        if isinstance(f, (int, float)) and isinstance(d, (int, float)) and f == f and d == d and abs(d) > 1e-6 \
+                and abs(f) > 1e-6 and (f > 0) == (d > 0):
+            corr[k] = max(0.5, min(2.0, f / d))
+    return corr
 
 
 # ----------------------------------------------------------------------------- looks
@@ -903,4 +1121,21 @@ def look_warnings(look, comp=None):
     cc = t.get("cloud cover")
     if cc is None or cc != cc:
         w.append("the look's sky was too grey to read clouds: match clouds is skipped")
+    if _older(look.get("ezmatch") or "", "0.6.0"):
+        w.append("the look was saved by EzMatch %s, which read the sky zones with their cloud in: "
+                 "measure the shot again and save it over, or the sky match aims a little off"
+                 % (look.get("ezmatch") or "before 0.6"))
     return w
+
+
+def _older(v, than):
+    """True when version string v is before 'than' (an empty v counts as older)."""
+    def parts(x):
+        out = []
+        for p_ in x.split("."):
+            try:
+                out.append(int(p_))
+            except ValueError:
+                out.append(0)
+        return out
+    return not v or parts(v) < parts(than)

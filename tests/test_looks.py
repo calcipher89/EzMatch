@@ -161,7 +161,9 @@ def main():
     for f in files:
         with open(os.path.join(folder, f)) as fh:
             look = L.look_unpack(fh.read())
-        good &= all(look["target"].get(k) == look["target"].get(k) for k in ("sky brightness",))
+        # A cloudy look may have no clear-sky numbers (0.6: too cloudy to compare); it still
+        # needs numbers to match against.
+        good &= sum(1 for v in look["target"].values() if isinstance(v, float) and v == v) >= 20
     ok &= check("every looks/*.json loads (%d)" % len(files), good)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
