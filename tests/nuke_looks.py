@@ -97,10 +97,13 @@ def sliders(tl, ns):
 
 
 def render_settings(tl):
-    if "clouds" not in tl:
-        return None
-    h = tl["clouds"][0][0]
-    return dict((k, h[k].value()) for k in ("render_preset", "resolution", "quality", "edge_steps", "sampling"))
+    out = {}
+    if "clouds" in tl:
+        h = tl["clouds"][0][0]
+        out[h.name()] = dict((k, h[k].value()) for k in ("render_preset", "resolution", "quality", "edge_steps", "sampling"))
+    for h in tl.get("sky", ([], []))[0]:
+        out[h.name()] = dict((k, h[k].value()) for k in ("quality", "viewer_resolution", "render_resolution") if h.knob(k))
+    return out
 
 
 def misses(ns, m, keys):
@@ -197,7 +200,7 @@ def main():
     check("sky numbers within 10% (rms)", rms(sky_after) <= 0.10, "rms %.3f" % rms(sky_after))
     check("haze numbers within 10% (rms)", rms(haze_after) <= 0.10, "rms %.3f" % rms(haze_after))
     check("under 60 s", took < 60, "%.1f s" % took)
-    check("EzCloudGen render settings restored", render_settings(tl) == keep, (render_settings(tl), keep))
+    check("render settings restored (EzCloudGen and every atmos)", render_settings(tl) == keep, (render_settings(tl), keep))
     first = sliders(tl, ns)
     print("truth %s\nfound %s" % (TRUTH, first))
     ns["undo_match"]()
