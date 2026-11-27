@@ -943,7 +943,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
         e1 = run(u1)
         c1 = cost(e1, u1)
         log("render %d: rms %.3f -> %.3f (%s)" % (renders[0], cost(e, u) ** 0.5, c1 ** 0.5, ", ".join(
-            "%s %.2f" % (n[5:], to_x(n, v)) for n, v in zip(names, u1))))
+            "%s %.2f" % (n.replace("easy_", ""), to_x(n, v)) for n, v in zip(names, u1))))
         # Broyden: correct the Jacobian along the step just taken.
         dd = sum(x * x for x in du)
         pred = [sum(J[j][i] * du[j] for j in range(k)) for i in range(m)]
