@@ -6,12 +6,19 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.9.0: hazy sunset skies. A warm horizon band that fades away from the sun no longer reads as
+cloud: the clear-sky colour now changes with azimuth along each height above the horizon, and a
+chroma deficit under 4% of the sky's brightness counts as clear sky (a nearly grey hazy sky read
+a 2% misfit as cloud). When cloud hides the sky (fewer than 4 sky keys, or none low on the side
+away from the sun), match all skips the sky-and-haze stage and matches them one after the
+other, as in 0.6, instead of letting the haze alone explain a whiter sky. The sky and glow steps
+read the comp with its clouds on again: with the clouds off a sunset sky can blow out to white.
+
 v0.8.0: **match all** solves sky and haze together first. The depth haze veils the sky and the
 atmos lights the haze, so matched one after the other the sky took the haze's share (and its
 warmth with the wrong sign) and the haze undid it. Now the sky's exposure and warmth and the
 haze's amount and warmth move in one solve, then come the clouds, the rest of the sky (with
-exposure and warmth held firm), the rest of the haze and the sun glow. The sky and glow steps
-try with EzCloudGen off (their zones are clear sky, and it halves the try time). A step that is
+exposure and warmth held firm), the rest of the haze and the sun glow. A step that is
 already within 5% (every zone within 10%) doesn't run, so match all again from a matched comp
 leaves it be. The single match buttons are unchanged.
 

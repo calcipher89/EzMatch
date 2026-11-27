@@ -449,7 +449,10 @@ def _why_words(why, t):
 _LAST = {}   # each kind's typical miss after its last match (match all's second pass reads it)
 
 
-CLOUDS_OFF_FOR_SKY = True   # sky-only matches (sky rest, glow) read the comp with EzCloudGen off
+# Sky-only matches (sky rest, glow) reading the comp with EzCloudGen off: off. With the clouds off a
+# sunset comp's sky can blow out to white where the deck held it down, so its sky no longer
+# compares with a reference that has the deck (NukeX acceptance 1: draft truth miss 0.19-0.21).
+CLOUDS_OFF_FOR_SKY = False
 
 
 def _match(kind, quiet=False, chain=False, second=False, stage=None):
@@ -581,14 +584,13 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
         keys = list(stage.get("keys") or t["keys"]())
         if multi:
             sky_keys = [k_ for k_ in keys if k_.startswith("sky") or k_.startswith("horizon")]
-            if "sky." in by_prefix and len([k_ for k_ in sky_keys if ref.get(k_) == ref.get(k_) and
-                                            ref.get(k_) is not None]) < BASE_MIN_SKY_KEYS:
-                # Too little clear sky to pin the sky's sliders: the haze goes alone.
-                skipped.append("the sky's sliders stay out: too little clear sky to compare")
-                sliders = [s_ for s_ in sliders if not s_[0].startswith("sky.")]
-                keys = [k_ for k_ in keys if k_ not in sky_keys]
-                if not sliders:
-                    return "skipped: " + "; ".join(skipped)
+            seen = [k_ for k_ in sky_keys if ref.get(k_) == ref.get(k_) and ref.get(k_) is not None]
+            if "sky." in by_prefix and (len(seen) < BASE_MIN_SKY_KEYS or
+                                        not [k_ for k_ in seen if k_.startswith("sky low away")]):
+                # Too little clear sky (cloud hides it): without the sky to tell them apart, the
+                # haze alone would take the blame for a whiter sky (haze 3+ on a cloud deck). The
+                # base is skipped; match all then runs sky and haze one after the other, as before.
+                return "skipped: the sky is hidden (cloud), sky and haze are matched one after the other"
         full = None
         try:
             for h in off:
@@ -776,14 +778,20 @@ def match_all():
     t0 = time.time()
     out = []
     stopped = False
+    base_skipped = False
     for label, kind, stage in _all_steps():
+        if base_skipped and stage.get("hold"):
+            # No base stage: the sky and haze rest steps move every slider (the 0.6 order).
+            stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
+        if label == "base" and res and res.startswith("skipped"):
+            base_skipped = True
         out.append("match %s: %s" % (TITLES.get(label, label), res if res else "skipped"))
         if res and res.startswith("cancelled"):
             stopped = True
             break
     # Each tool moves the others' zones a little: a second, short pass on sky and haze together.
-    if not stopped and max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
+    if not stopped and not base_skipped and max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
         label, kind, stage = _all_steps()[0]
         res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=6))
         out.append("match %s, second pass: %s" % (TITLES["base"], res))

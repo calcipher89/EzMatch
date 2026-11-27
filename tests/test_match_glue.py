@@ -204,6 +204,7 @@ def main_clouds():
                 raise RuntimeError("render failed")
         return orig(n, which)
     ns["read_proxy"] = read_proxy
+    ns["CLOUDS_OFF_FOR_SKY"] = True   # off by default since 0.9.0; the mechanism is still tested
     try:
         ns["_match"]("clouds", quiet=True, stage={"no_cloud": True, "max_renders": 6, "keys": list(ns["SKY_RESIDUALS"])})
         raised = False

@@ -408,6 +408,7 @@ CLOUD_SUN_R = 0.06   # sky within this many widths of the sun is left out (glare
 CLOUD_GLARE_R = 0.25   # clipped sky this near the sun is glare, not cloud
 CLOUD_BLOCK = 8      # proxy pixels per block side
 CLOUD_MIN_CHROMA = 0.08   # a sky less coloured than this can't tell cloud from sky
+CLOUD_DEFICIT_FLOOR = 0.04   # chroma deficits under this share of b + r are clear sky, not cloud
 
 
 CLOUD_D_KNOTS = (0.06, 0.1, 0.15, 0.22, 0.32, 0.45, 0.65)   # widths from the sun
@@ -429,13 +430,21 @@ def _hats(x, knots):
     return out[1:]   # the constant term carries the first
 
 
-def _features(u, v, d, t=None):
+def _features(u, v, d, t=None, a=None):
     """Smooth terms for the clear sky's colour: low order in x and y, a profile along the height
     above the skyline (t, frame heights: the horizon's haze pales the sky just above it) and a
-    profile along the distance from the sun (d, widths: the glow, whatever its shape)."""
+    profile along the distance from the sun (d, widths: the glow, whatever its shape). With a
+    (signed x distance from the sun, widths), the height profile also changes with azimuth: a
+    sunset's warm horizon band fades away from the sun, a product the sum of terms can't follow."""
     f = [1.0, u, v, u * u, u * v, v * v]
     if t is not None:
-        f += _hats(t, CLOUD_T_KNOTS)
+        ht = _hats(t, CLOUD_T_KNOTS)
+        f += ht
+        if a is not None:
+            # Every height band (the horizon row's too) gets its own slope and bend in azimuth.
+            hb = [1.0 - sum(ht)] + ht
+            e1, e2 = _math.exp(-abs(a) / 0.15), _math.exp(-abs(a) / 0.4)
+            f += [q * a for q in hb] + [q * e1 for q in hb] + [q * e2 for q in hb]
     if d is not None:
         f += _hats(d, CLOUD_D_KNOTS)
     return f
@@ -485,7 +494,8 @@ def cloud_stats(img, sky, sun, grid_out=None):
                 continue
             r, g, b = _lin(c[0]), _lin(c[1]), _lin(c[2])
             p_ = (x, y, _features((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5, d,
-                                  max(0.0, sky["rows"][x] - y - 0.5) / h),
+                                  max(0.0, sky["rows"][x] - y - 0.5) / h,
+                                  (x + 0.5) / w - (sun["x"] if sun.get("x") is not None else 0.5)),
                   b - r, 0.2126 * r + 0.7152 * g + 0.0722 * b, r / max(b, 1e-6), b + r)
             pts.append(p_)
             blocks.setdefault((x // CLOUD_BLOCK, y // CLOUD_BLOCK), []).append(p_)
@@ -524,7 +534,10 @@ def cloud_stats(img, sky, sun, grid_out=None):
         c_sky = _dot(cc, p_[2])
         if c_sky < CLOUD_MIN_CHROMA * max(_dot(cs_, p_[2]), 1e-6):
             continue
-        o = min(1.0, max(0.0, 1.0 - sign * p_[3] / c_sky))
+        # Opacity from the chroma deficit, with a floor in units of the sky's own b + r: a nearly
+        # grey hazy sky (c_sky a few % of b + r) would otherwise read a 2% misfit as cloud.
+        fl = CLOUD_DEFICIT_FLOOR * max(_dot(cs_, p_[2]), 1e-6)
+        o = min(1.0, max(0.0, (c_sky - sign * p_[3] - fl) / max(c_sky - fl, 1e-6)))
         ops.append((o, p_[4] / max(_math.exp(_dot(cl, p_[2])), 1e-6), p_[5]))
         grid[(p_[0], p_[1])] = o
     if len(ops) < 0.5 * len(pts):

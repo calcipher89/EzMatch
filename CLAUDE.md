@@ -18,6 +18,7 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 tests/test_regions.py                      # comp horizon from depth with cloud depth in the sky
     python3 tests/test_clear_sky.py                    # sky keys hold still with cloud painted in
     python3 tests/test_phantom_cloud.py                # hazy / warm clear sky doesn't read as cloud
+    python3 tests/test_phantom_sunset.py               # hazy sunset sky (warm band fading with azimuth) isn't cloud
     python3 tests/test_match_base.py                   # match all's sky + haze stage on a coupled stand-in
     EZMATCH_SCENE=scene.nk Nuke15.1.exe --nukex -i --gpu -t tests/nuke_looks.py   # looks end to end in NukeX
     EZCLOUDGEN_ROOT=... python3 tests/kernel_match_clouds.py  # match clouds on real EzCloudGen kernel renders (CPU, g++)
