@@ -150,6 +150,7 @@ class Clouds(Haze):
         self.knobs["easy_layer"] = Knob("layer 1")
         self.knobs["easy_base"] = Knob("")
         self.knobs["tool_code"] = Knob(CLOUD_CODE)
+        self.knobs["disable"] = Knob(False)
 
     def fullName(self):
         return "EzCloudGen1"
@@ -192,6 +193,27 @@ def main_clouds():
     ok = (g.haze.calls == ["begin", "end"] and all(v == 0.0 for v in back.values()) and
           after["easy_underside"] > 0.2 and after["easy_lit"] < -0.2 and "miss" in msgs[-1])
     print("hooks:", g.haze.calls, " after undo:", back)
+    # A sky-only step reads the comp with the clouds off: they're off while it tries and back on
+    # after, also when a try fails.
+    seen, orig = [], ns["read_proxy"]
+
+    def read_proxy(n, which):
+        if which == ns["COMP"]:
+            seen.append(g.haze["disable"].value())
+            if len(seen) == 3:
+                raise RuntimeError("render failed")
+        return orig(n, which)
+    ns["read_proxy"] = read_proxy
+    try:
+        ns["_match"]("clouds", quiet=True, stage={"no_cloud": True, "max_renders": 6, "keys": list(ns["SKY_RESIDUALS"])})
+        raised = False
+    except RuntimeError:
+        raised = True
+    ns["read_proxy"] = orig
+    off_ok = raised and seen[:3] == [True, True, True] and g.haze["disable"].value() is False
+    print("clouds off while trying, back on after an error:", seen, g.haze["disable"].value(),
+          "PASS" if off_ok else "FAIL")
+    ok = ok and off_ok
     print("clouds glue " + ("PASS" if ok else "FAIL"))
     return ok
 

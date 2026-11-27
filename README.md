@@ -6,6 +6,15 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.8.0: **match all** solves sky and haze together first. The depth haze veils the sky and the
+atmos lights the haze, so matched one after the other the sky took the haze's share (and its
+warmth with the wrong sign) and the haze undid it. Now the sky's exposure and warmth and the
+haze's amount and warmth move in one solve, then come the clouds, the rest of the sky (with
+exposure and warmth held firm), the rest of the haze and the sun glow. The sky and glow steps
+try with EzCloudGen off (their zones are clear sky, and it halves the try time). A step that is
+already within 5% (every zone within 10%) doesn't run, so match all again from a matched comp
+leaves it be. The single match buttons are unchanged.
+
 v0.7.0: clear sky told from haze. The clouds' clear-sky colour is now fitted as blue minus red
 in linear light (clear sky and glow add up there, and cloud scales it), along the height above
 the horizon and the distance from the sun with no shape assumed; sky whose blue is clipped and
@@ -181,11 +190,17 @@ through exactly. The **Glow only** view shows just what it adds.
 
 The **Looks** section saves a matched shot so the next one can start from it.
 
-- **match all** runs match sky, match haze, match clouds and match sun glow in that order,
-  skipping the tools that aren't there. Then, since each tool moves the others' zones a little,
-  it matches sky and haze once more (at most 8 renders each, reusing the slopes the first pass
-  measured) where they still miss by over 5%. The message shows both passes. **undo match** puts
-  every slider back.
+- **match all** runs, skipping the tools that aren't there:
+  1. sky and haze together: EzAtmosScatter's exposure and warmth with EzDepthHaze's haze and
+     warmth, on the sky away from the sun and the far and mid land (12 renders). With too little
+     clear sky to compare, the haze goes alone;
+  2. the clouds (16 renders);
+  3. the rest of the sky (all six, exposure and warmth held firm; 10 renders), with the clouds off;
+  4. the rest of the haze (exposure and glow; 8 renders);
+  5. the sun glow (10 renders, clouds off; skipped when the sky round the sun is hidden);
+  6. sky and haze together again (6 renders) where sky or haze still miss by over 5%.
+  A step whose zones are already within 5% (every one within 10%) is left as it is. The message
+  shows every step. **undo match** puts every slider back.
 - **save look**: measure (and match) first, type a **look name**, pick **save to** and press it.
   A look keeps the reference's numbers from the last measure, every driven tool's Easy sliders,
   what each match did (miss before and after, the sliders it moved most) and what it couldn't
@@ -259,6 +274,8 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
   sky against a reference with glow and haze no sky slider makes.
 - `tests/test_clear_sky.py`: cloud painted into a synthetic sky (0, 15 and 40%, darker and
   brighter than it) moves no sky key by 3%.
+- `tests/test_match_base.py`: sky and haze coupled both ways (the haze veils the sky, the sky lights
+  the haze): solved together they find the sliders the picture pins, and a second run moves none.
 - `tests/test_phantom_cloud.py`: a cloudless sky at haze 1 to 3 and warmth -0.3 to +0.3 reads
   (almost) no cloud and every sky zone clear.
 - `tests/test_regions.py`: the comp's horizon from depth with cloud depth in the sky.

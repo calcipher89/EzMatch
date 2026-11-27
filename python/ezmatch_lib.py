@@ -761,6 +761,32 @@ SKY_PRIOR = (0.03, 0.003)
 # Match sun glow: EzSunGlow's core and bloom on the clipped core, the rings and the sky round the sun.
 GLOW_SLIDERS = [("core", "lin", 0.0, 2.0, 0.2, 0.5), ("core_size", "log", 0.1, 5.0, 0.25, 0.5),
                 ("bloom", "lin", 0.0, 2.0, 0.1, 0.3), ("bloom_size", "log", 1.0, 40.0, 0.25, 0.5)]
+# Match all's first stage: the sky's exposure and warmth and the haze's amount and warmth in one
+# solve. The haze veils the sky and the sky's light colours the haze, so solved one after the
+# other the sky takes the haze's share (and its warmth with the wrong sign) and the haze undoes
+# it. Sliders are named "<kind>.<slider>"; keys: the sky away from the sun, and the far and mid
+# land's contrast, brightness and warmth.
+BASE_PARTS = (("sky", ("easy_exposure", "easy_warmth")), ("haze", ("easy_haze", "easy_warmth")))
+
+
+def base_sliders():
+    table = {"sky": SKY_SLIDERS, "haze": HAZE_SLIDERS}
+    out = []
+    for kind, names in BASE_PARTS:
+        for s_ in table[kind]:
+            if s_[0] in names:
+                out.append((kind + "." + s_[0],) + tuple(s_[1:]))
+    return out
+
+
+BASE_RESIDUALS = (["sky brightness", "sky mid away L/sky", "sky low away R/B", "sky mid away R/B", "horizon away R/B",
+                   "sky low away G/M", "sky mid away G/M"] +
+                  ["%s %s %s" % (z, sd, f) for f in ("contrast", "L/sky", "R/B") for z in ("far", "mid")
+                   for sd in ("toward sun", "away")])
+BASE_PRIOR = (0.03, 0.003)
+BASE_MIN_SKY_KEYS = 4   # fewer sky keys compared than this: the sky's sliders stay out of the base
+
+
 GLOW_RESIDUALS = ["sun clip radius %W", "glow L(.25W)/L(.09W)", "glow L(.44W)/L(.09W)",
                   "sky low toward sun L/sky", "sky mid toward sun L/sky", "sky brightness"]
 
@@ -819,7 +845,11 @@ def _solve(a, b):
     return [m[i][n] / m[i][i] if abs(m[i][i]) > 1e-12 else 0.0 for i in range(n)]
 
 
-def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders=30, **kw):
+SETTLED = (0.05, 0.10)   # a match that starts within 5% typical, every zone within 10%, doesn't run
+
+
+def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders=30, settled=None, min_keys=1,
+                 **kw):
     # (kw: prior, prior_end, tol, stall, log, stop, jac, hold - see solve_joint)
     """solve_joint, after first solving each (slider names, keys, renders) of 'first' on its own.
     For a slider that moves everything (cloud cover changes how dark and thin the clouds read
@@ -844,6 +874,20 @@ def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders
             seen.append(d)   # the comp as the artist left it
         return d
 
+    # Settled already, or too few zones to go by: nothing moves.
+    c0 = measure(None)
+    r0 = residuals(ref, c0, keys)
+    e0 = [x for x in r0 if x is not None]
+    rms0 = (sum(x * x for x in e0) / max(len(e0), 1)) ** 0.5
+    why = None
+    if len(e0) < max(1, min_keys):
+        why = "too few keys"
+    elif settled and rms0 <= settled[0] and max([abs(x) for x in e0] or [0.0]) <= _math.log(1 + settled[1]):
+        why = "settled"
+    if why:
+        return ([(n, orig[n], orig[n]) for n in names], c0,
+                {"rms before": rms0, "rms after": rms0, "renders": made[0], "why": why, "budget": False, "jac": None,
+                 "keys": [k for k, x in zip(keys, r0) if x is not None], "before": e0, "after": e0})
     for sub, sub_keys, n_r in first:
         sl = [s_ for s_ in sliders if s_[0] in sub]
         solve_joint(ref, sl, sub_keys, get, measure, max_renders=n_r, **dict(kw, prior_end=None, jac=None))
@@ -1028,6 +1072,38 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
                "budget": stopped[0], "why": why,
                "jac": {"names": names, "keys": [keys[i] for i in use], "u": list(u), "J": J} if J else None}
     return rows, final_comp, summary
+
+
+def pinned_sliders(ref, keys, state, set_and_measure, steps, min_rms=0.02):
+    """Which sliders the picture pins at 'state': each slider moved by its step (its tolerance)
+    changes the keys' log ratios by a vector; a slider is pinned when what the other sliders'
+    vectors can't explain of its own (least squares) is at least min_rms (rms over the keys).
+    steps: {slider: (step, 'lin' or 'log')}. Returns {slider: unexplained rms}."""
+    names = list(steps)
+    base = set_and_measure(dict(state))
+    r0 = residuals(ref, base, keys)
+    use = [i for i, v in enumerate(r0) if v is not None]
+    cols = {}
+    for n in names:
+        st, space = steps[n]
+        v = state[n] * _math.exp(st) if space == "log" else state[n] + st
+        r = residuals(ref, set_and_measure(dict(state, **{n: v})), keys)
+        cols[n] = [(r[i] if r[i] is not None else 0.0) - r0[i] for i in use]
+    set_and_measure(dict(state))
+    out = {}
+    m = max(len(use), 1)
+    for n in names:
+        others = [cols[o] for o in names if o != n]
+        y = cols[n]
+        if others:
+            a = [[sum(p * q for p, q in zip(oa, ob)) for ob in others] for oa in others]
+            for i in range(len(a)):
+                a[i][i] += 1e-9
+            b = [sum(p * q for p, q in zip(oa, y)) for oa in others]
+            c = _solve(a, b)
+            y = [yi - sum(cj * oc[i] for cj, oc in zip(c, others)) for i, yi in enumerate(y)]
+        out[n] = (sum(x * x for x in y) / m) ** 0.5
+    return out
 
 
 def worth_keeping(sm):
