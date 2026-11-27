@@ -6,6 +6,41 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.10.0: match all under a cloud deck. 'sky brightness' and every L/sky key are read against the
+first zone both pictures show clear (sky low away, sky mid away, horizon away, horizon toward
+sun; clipped zones not compared), so a deck over the low sky no longer takes out the sky, haze
+and glow brightness keys, and the sky-and-haze stage runs on it. A key a try hides counts as a
+miss (it used to count as matched, and the search walked into it); a slider whose probe moves
+nothing by 1% is left alone, and a step cut to its largest size must gain 2%. Match clouds also
+compares each sky zone's clear share (where the cloud is, not only how much), and gets a short
+second pass after sky and haze have moved.
+
+v0.9.0: hazy sunset skies. A warm horizon band that fades away from the sun no longer reads as
+cloud: the clear-sky colour now changes with azimuth along each height above the horizon, and a
+chroma deficit under 4% of the sky's brightness counts as clear sky (a nearly grey hazy sky read
+a 2% misfit as cloud). When cloud hides the sky (fewer than 4 sky keys, or none low on the side
+away from the sun), match all skips the sky-and-haze stage and matches them one after the
+other, as in 0.6, instead of letting the haze alone explain a whiter sky. The sky and glow steps
+read the comp with its clouds on again: with the clouds off a sunset sky can blow out to white.
+Under a deck that hides the low sky away from the sun, sky exposure and the sun glow are not
+matched and haze goes by colour and contrast only. Press match all once; pressing it again can
+move the haze.
+
+v0.8.0: **match all** solves sky and haze together first. The depth haze veils the sky and the
+atmos lights the haze, so matched one after the other the sky took the haze's share (and its
+warmth with the wrong sign) and the haze undid it. Now the sky's exposure and warmth and the
+haze's amount and warmth move in one solve, then come the clouds, the rest of the sky (with
+exposure and warmth held firm), the rest of the haze and the sun glow. A step that is
+already within 5% (every zone within 10%) doesn't run, so match all again from a matched comp
+leaves it be. The single match buttons are unchanged.
+
+v0.7.0: clear sky told from haze. The clouds' clear-sky colour is now fitted as blue minus red
+in linear light (clear sky and glow add up there, and cloud scales it), along the height above
+the horizon and the distance from the sun with no shape assumed; sky whose blue is clipped and
+white glare round the sun aren't judged. A hazy, warm or glowing clear sky no longer reads as
+thin cloud (it read up to 24% cover on a cloudless test sky; now 1-3%). Cloud numbers change a
+little, so looks saved before 0.7 say to measure them again.
+
 v0.6.0: matching with clouds in the sky. The comp's horizon is found from the land only (cloud
 depth and **cloud alpha** no longer pass for it). The sky zones and glow rings read clear sky
 only, filling in what cloud hides, and say when a zone is too cloudy to compare. Match sky
@@ -133,10 +168,12 @@ resolution, and both are put back after. If the first try takes over 10 s (Blink
 it asks before going on.
 
 The clouds are found from the picture alone, the same way in both images. Cloud is grey or
-white and clear sky is coloured, so the clear sky's colour is taken as the most coloured pixels
-in each block of the sky, fitted with a smooth surface (low order across the sky, plus the glow
-round the sun) and refitted on the blocks that reach it. Each pixel's loss of colour against
-that surface is its opacity: **cloud cover** is the mean opacity of the sky (the horizon haze
+white and clear sky is coloured, so the clear sky's colour (blue minus red, in linear light) is
+taken as the most coloured pixels in each block of the sky, fitted with a smooth surface (low
+order across the sky, plus free profiles along the height above the horizon and the distance
+from the sun) and refitted on the blocks that reach it. Grey cloud over the sky scales that
+colour by one minus its opacity, so each pixel's loss of colour against the surface is its
+opacity. Sky whose blue has clipped, and white glare round the sun, aren't judged: **cloud cover** is the mean opacity of the sky (the horizon haze
 counts too), **thin share** the share of the cloud between 0.15 and 0.6 opacity, and dark and
 lit cloud the 20th and 80th percentiles of the dense cloud's brightness over the clear sky's
 there. It needs a coloured sky (blue by day, or orange): a white or grey overcast sky has no
@@ -172,11 +209,17 @@ through exactly. The **Glow only** view shows just what it adds.
 
 The **Looks** section saves a matched shot so the next one can start from it.
 
-- **match all** runs match sky, match haze, match clouds and match sun glow in that order,
-  skipping the tools that aren't there. Then, since each tool moves the others' zones a little,
-  it matches sky and haze once more (at most 8 renders each, reusing the slopes the first pass
-  measured) where they still miss by over 5%. The message shows both passes. **undo match** puts
-  every slider back.
+- **match all** runs, skipping the tools that aren't there:
+  1. sky and haze together: EzAtmosScatter's exposure and warmth with EzDepthHaze's haze and
+     warmth, on the sky away from the sun and the far and mid land (12 renders). With too little
+     clear sky to compare, the haze goes alone;
+  2. the clouds (16 renders);
+  3. the rest of the sky (all six, exposure and warmth held firm; 10 renders), with the clouds off;
+  4. the rest of the haze (exposure and glow; 8 renders);
+  5. the sun glow (10 renders, clouds off; skipped when the sky round the sun is hidden);
+  6. sky and haze together again (6 renders) where sky or haze still miss by over 5%.
+  A step whose zones are already within 5% (every one within 10%) is left as it is. The message
+  shows every step. **undo match** puts every slider back.
 - **save look**: measure (and match) first, type a **look name**, pick **save to** and press it.
   A look keeps the reference's numbers from the last measure, every driven tool's Easy sliders,
   what each match did (miss before and after, the sliders it moved most) and what it couldn't
@@ -250,6 +293,10 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
   sky against a reference with glow and haze no sky slider makes.
 - `tests/test_clear_sky.py`: cloud painted into a synthetic sky (0, 15 and 40%, darker and
   brighter than it) moves no sky key by 3%.
+- `tests/test_match_base.py`: sky and haze coupled both ways (the haze veils the sky, the sky lights
+  the haze): solved together they find the sliders the picture pins, and a second run moves none.
+- `tests/test_phantom_cloud.py`: a cloudless sky at haze 1 to 3 and warmth -0.3 to +0.3 reads
+  (almost) no cloud and every sky zone clear.
 - `tests/test_regions.py`: the comp's horizon from depth with cloud depth in the sky.
 - `tests/nuke_acceptance.py`: the acceptance runs in NukeX (cases A, B, C), with a
   `--diagnose` mode (truth sliders' miss at full quality and in draft, time split per try).

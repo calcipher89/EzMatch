@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.6.0"
+VERSION = "0.10.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")
@@ -144,9 +144,11 @@ def knob_lines():
         % q("The EzCloudGen to drive. Empty: the nearest one above the comp input. Pick the layer to move "
             "with its 'easy layer' menu."))
     add('addUserKnob {22 match_all_btn l "match all" t %s T %s +STARTLINE}'
-        % (q("Runs match sky, match haze, match clouds and match sun glow in that order, skipping the tools "
-             "that aren't there, then matches sky and haze once more where they still miss by over 5% "
-             "(each tool moves the others' zones a little). 'undo match' puts every slider back."),
+        % (q("Matches sky and haze together first (the sky's exposure and warmth, the haze's amount and "
+             "warmth: the haze veils the sky and the sky lights the haze), then the clouds, the rest of the "
+             "sky, the rest of the haze and the sun glow, skipping the tools that aren't there; the sky and "
+             "glow steps try with the clouds off. A step already within 5% doesn't run. Then sky and haze "
+             "together once more where they still miss by over 5%. 'undo match' puts every slider back."),
            q(button("match_all"))))
     add('addUserKnob {7 match_budget l "time per match" t %s -STARTLINE R 5 120}'
         % q("Seconds each match may take. When it runs out the match keeps the best it found and says so."))

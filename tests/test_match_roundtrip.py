@@ -59,7 +59,7 @@ def describe(img):
     return L.analyse(img, sky=sky, sun=sun)["desc"]
 
 
-def run_case(truth, start=None, ref_img=None, quiet=True):
+def run_case(truth, start=None, ref_img=None, quiet=True, settled=None):
     ref = describe(ref_img or render(truth))
     state = dict(start or {"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0})
 
@@ -68,6 +68,10 @@ def run_case(truth, start=None, ref_img=None, quiet=True):
             state.update(values)
         return describe(render(state))
 
+    if settled:
+        # As the match buttons run it: a comp already within SETTLED isn't matched again.
+        return L.solve_staged(ref, L.HAZE_SLIDERS, L.HAZE_RESIDUALS, lambda k: state[k], set_and_measure,
+                              settled=settled, log=None if quiet else print)
     return L.solve_joint(ref, L.HAZE_SLIDERS, L.HAZE_RESIDUALS, lambda k: state[k], set_and_measure,
                          log=None if quiet else print)
 
@@ -90,11 +94,43 @@ def why_cases():
             ("at a limit", solve(lambda s: {"k": 1.0 + s["a"]}, {"k": 2.0}), "at a limit"),
             ("no response", solve(lambda s: {"k": 1.0}, {"k": 2.0}), "no response"),
             ("no keys", solve(lambda s: {"k": float("nan")}, {"k": 2.0}), "no keys"),
-            ("budget", solve(lambda s: {"k": 1.0 + 0.3 * s["a"] ** 3 + 0.05 * s["a"]}, {"k": 1.03}, tol=1e-9,
+            ("budget", solve(lambda s: {"k": 1.0 + 0.3 * s["a"] ** 3 + 0.3 * s["a"]}, {"k": 1.03}, tol=1e-9,
                              stop=lambda: True), "budget")):
         hit = why.startswith(want)
         good &= hit
         print("  why it stopped: %-12s -> %-28s %s" % (label, why, "PASS" if hit else "FAIL"))
+    return good
+
+
+def hygiene_cases():
+    """r9 step 1: a key a try loses isn't a match; a near-flat noisy slope gets no full step."""
+    import random
+    good = True
+    sl = [("a", "lin", -1.0, 1.0, 0.05, 0.3)]
+
+    def solve(resp, ref, keys):
+        st = {"a": 0.0}
+
+        def sm(v):
+            if v:
+                st.update(v)
+            return resp(st)
+        rows, comp, sm_ = L.solve_joint(ref, sl, list(keys), lambda n: st[n], sm, max_renders=20)
+        return st["a"], sm_
+
+    # (a) k1 wants a = 0.4, but past a = 0.2 cloud hides k2's zone (still far off).
+    a, sm = solve(lambda s: {"k1": 1.0 + s["a"], "k2": 1.0 if s["a"] <= 0.2 else float("nan")},
+                  {"k1": 1.4, "k2": 1.5}, ("k1", "k2"))
+    hit = a <= 0.21 or "k2" in sm.get("lost", [])
+    good &= hit
+    print("  a lost key isn't a match: a %.2f, lost %s  %s" % (a, sm.get("lost"), "PASS" if hit else "FAIL"))
+    # (b) slope 0.005 per unit with render noise of +-0.5% (a difference of two renders stays
+    # under FREEZE_MOVE; larger noise needs repeated renders to tell from a slope): stays put.
+    rnd = random.Random(7)
+    a, sm = solve(lambda s: {"k": (1.0 + 0.005 * s["a"]) * (1 + rnd.uniform(-0.005, 0.005))}, {"k": 1.1}, ("k",))
+    hit = abs(a) <= 0.05
+    good &= hit
+    print("  flat noisy slope, no full step: a %.2f (%s)  %s" % (a, sm["why"], "PASS" if hit else "FAIL"))
     return good
 
 
@@ -107,13 +143,16 @@ def main():
     print("round trips (truth -> found; rms of zone log ratios before -> after; renders)")
     for truth in cases:
         rows, comp, sm = run_case(truth)
+        found = dict((n, b) for n, a, b in rows)
+        rows2, _, _ = run_case(truth, start=found, settled=L.SETTLED)
+        moved = max(abs((math.log(b) - math.log(a)) if n in ("easy_haze", "easy_glow") else b - a) for n, a, b in rows2)
         close = all(abs((math.log(b) - math.log(truth[n])) if n in ("easy_haze", "easy_glow") else b - truth[n])
                     < (0.15 if n in ("easy_haze", "easy_glow") else 0.12) for n, a, b in rows)
-        good = sm["rms after"] < 0.05 and sm["renders"] <= 31
+        good = sm["rms after"] < 0.05 and sm["renders"] <= 31 and moved <= 0.05
         ok &= good
         print("  " + "  ".join("%s %.2f->%.2f" % (n[5:], truth[n], b) for n, a, b in rows) +
-              "   rms %.3f -> %.3f  %d renders  sliders %s  %s" % (
-                  sm["rms before"], sm["rms after"], sm["renders"], "close" if close else "OFF",
+              "   rms %.3f -> %.3f  %d renders  sliders %s  again moves %.3f  %s" % (
+                  sm["rms before"], sm["rms after"], sm["renders"], "close" if close else "OFF", moved,
                   "PASS" if good else "FAIL"))
 
     # A reference the haze sliders can't reach (different land and sky): the sliders must stay
@@ -132,6 +171,7 @@ def main():
     print("unreachable reference: " + "  ".join("%s %.2f" % (n[5:], b) for n, a, b in rows) +
           "   rms %.3f -> %.3f  %s" % (sm["rms before"], sm["rms after"], "PASS" if good else "FAIL"))
     ok &= why_cases()
+    ok &= hygiene_cases()
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

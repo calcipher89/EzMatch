@@ -447,20 +447,47 @@ def _why_words(why, t):
 
 
 _LAST = {}   # each kind's typical miss after its last match (match all's second pass reads it)
+_MOVED = {}  # whether each kind's last match moved its sliders (kept a step)
 
 
-def _match(kind, quiet=False, chain=False, second=False):
+# Sky-only matches (sky rest, glow) reading the comp with EzCloudGen off: off. With the clouds off a
+# sunset comp's sky can blow out to white where the deck held it down, so its sky no longer
+# compares with a reference that has the deck (NukeX acceptance 1: draft truth miss 0.19-0.21).
+CLOUDS_OFF_FOR_SKY = False
+
+
+def _match(kind, quiet=False, chain=False, second=False, stage=None):
     """Moves one tool's Easy sliders together until its zones match the reference (or the loaded
     look). Each try re-renders the comp, within 'time per match'; Esc cancels. 'undo match' puts
     them back. quiet: no message box, the summary is returned. chain: keep earlier undo snapshots
-    (match all), so 'undo match' puts every match back. second: match all's second pass (no first
-    stage, at most 8 renders, the first pass's Jacobian when the sliders haven't moved far)."""
-    t = TOOLS[kind]
-    title = "EzMatch: match " + TITLES[kind]
+    (match all), so 'undo match' puts every match back. second: a second pass (no first stage,
+    the last Jacobian when the sliders haven't moved far). stage (match all's steps): 'parts'
+    [(kind, slider names)] to solve several tools' sliders together (named "<kind>.<slider>"),
+    'names' (this tool's sliders to move), 'keys', 'hold', 'prior', 'max_renders', 'first',
+    'no_cloud' (read the comp with its EzCloudGen off), 'label' (the name it logs under)."""
+    stage = stage or {}
+    label = stage.get("label", kind)
+    title = "EzMatch: match " + TITLES.get(label, label)
     n = _group()
+    multi = "parts" in stage
+    parts = stage["parts"] if multi else [(kind, stage.get("names"))]
+    groups, skipped = [], []
     try:
-        nodes = find_tool(n, kind)
         look = _saved_look(n)
+        for pk, pnames in parts:
+            try:
+                nodes = find_tool(n, pk)
+            except ValueError as e:
+                if not multi:
+                    raise
+                skipped.append(str(e))
+                continue
+            table = TOOLS[pk]["sliders"]()
+            sl = [s_ for s_ in table if pnames is None or s_[0] in pnames]
+            groups.append({"kind": pk, "prefix": pk + "." if multi else "", "nodes": nodes,
+                           "apis": [_api(h) for h in nodes], "sliders": sl})
+        if not groups:
+            raise ValueError("; ".join(skipped) or "nothing to match")
     except ValueError as e:
         if quiet:
             return "skipped: " + str(e)
@@ -473,29 +500,72 @@ def _match(kind, quiet=False, chain=False, second=False):
             if not quiet:
                 nuke.message(title + "\n\n" + msg)
             return msg
-    apis = [_api(h) for h in nodes]
-    sliders = t["sliders"]()
-    names = [s_[0] for s_ in sliders]
-    for h, api in zip(nodes, apis):
-        if api is not None and h.knob("easy_base") is not None and not h["easy_base"].value():
-            # Easy hasn't been used on this node: today's knobs become its starting point.
-            api["rebase"](h)
-    lead = nodes[0]
+    t = TOOLS[groups[0]["kind"]] if not multi else {
+        "zones": "sky and haze zones", "words": {}, "keys": lambda: BASE_RESIDUALS}
+    sliders = [(g["prefix"] + s_[0],) + tuple(s_[1:]) for g in groups for s_ in g["sliders"]]
+    words = {}
+    for g in groups:
+        for k_, w_ in TOOLS[g["kind"]]["words"].items():
+            words[g["prefix"] + k_] = ((TITLES[g["kind"]] + " ") if multi else "") + w_
+    by_prefix = dict((g["prefix"], g) for g in groups)
+
+    def split(name):
+        if not multi:
+            return groups[0], name
+        pre, _, k_ = name.partition(".")
+        return by_prefix[pre + "."], k_
+
+    for g in groups:
+        for h, api in zip(g["nodes"], g["apis"]):
+            if api is not None and h.knob("easy_base") is not None and not h["easy_base"].value():
+                # Easy hasn't been used on this node: today's knobs become its starting point.
+                api["rebase"](h)
+    lead = groups[0]["nodes"][0]
     # EzCloudGen: draft quality at Quarter resolution while it tries, put back after.
-    hooks = [(h, api) for h, api in zip(nodes, apis) if api is not None and "match_begin" in api]
+    hooks = [(h, api) for g in groups for h, api in zip(g["nodes"], g["apis"])
+             if api is not None and "match_begin" in api]
     # Every other tool in the comp chain with a draft hook drafts too: EzCloudGen lit by the
     # atmos re-renders on every sky try, and at full quality it was most of each try's time.
     # The match ends with one full-quality measure.
-    driven = set(h.fullName() for h in nodes)
+    driven = set(h.fullName() for g in groups for h in g["nodes"])
     for h in _upstream_all(n.input(0)):
         if h.fullName() not in driven and h.knob("tool_code") is not None:
             api = _api(h)
             if api is not None and "match_begin" in api:
                 hooks.append((h, api))
-    snapshot = dict((k, lead[k].value()) for k in names)
+    # Clouds off while a sky-only match tries: its keys are all clear sky, and the clouds were
+    # half of each try's time.
+    off = []
+    if stage.get("no_cloud") and CLOUDS_OFF_FOR_SKY:
+        try:
+            off = [h for h in find_tool(n, "clouds") if h.knob("disable") is not None and not h["disable"].value()]
+        except ValueError:
+            off = []
+    if off:
+        hooks = [(h, api) for h, api in hooks if h not in off]
+    snapshots = [dict((s_[0], g["nodes"][0][s_[0]].value()) for s_ in g["sliders"]) for g in groups]
     undo_list = _undo_list(n) if chain else []
-    undo_list.append({"nodes": [h.fullName() for h in nodes], "sliders": snapshot})
+    for g, snap in zip(groups, snapshots):
+        undo_list.append({"nodes": [h.fullName() for h in g["nodes"]], "sliders": snap})
     n["match_undo"].setValue(json.dumps(undo_list))
+
+    def put_back():
+        for g, snap in zip(groups, snapshots):
+            _set(g["nodes"], g["apis"], snap)
+
+    def set_values(values):
+        per = {}
+        for k_, v in values.items():
+            g, name = split(k_)
+            per.setdefault(g["prefix"], {})[name] = v
+        for pre, vals in per.items():
+            g = by_prefix[pre] if multi else groups[0]
+            _set(g["nodes"], g["apis"], vals)
+
+    def get(k_):
+        g, name = split(k_)
+        return g["nodes"][0][name].value()
+
     t0 = time.time()
     budget = _budget(n)
     task = nuke.ProgressTask(title) if nuke.GUI else None
@@ -508,94 +578,130 @@ def _match(kind, quiet=False, chain=False, second=False):
     def read_desc():
         cimg = read_proxy(n, COMP)
         csky, csun = handles(n, COMP, cimg)
-        return analyse(cimg, bands(n), sky=csky, sun=csun, detail=False)["desc"]
+        return analyse(cimg, bands(n), sky=csky, sun=csun, detail=False, no_cloud=bool(off))["desc"]
 
     with n:
         ref = _ref_desc(n)
-        # Draft reads a few percent off full quality (thinner clouds, softer glow). The comp is
-        # read once at full quality and once in draft at the same settings; every try's numbers
-        # are scaled by that ratio, so the match aims at what full quality will show.
-        full = read_desc() if hooks else None
-
-        def set_and_measure(values):
-            if task is not None:
-                if task.isCancelled():
-                    raise Cancelled()
-                task.setMessage("try %d" % (count[0] + 1))
-                task.setProgress(min(95, int(95 * (time.time() - t0) / budget)))
-            if values:
-                _set(nodes, apis, values)
-            count[0] += 1
-            t_try = time.time()
-            d = read_desc()
-            if count[0] == 1 and nuke.GUI:
-                took = time.time() - t_try
-                if took > 10 and not nuke.ask(
-                        "Each try takes about %.0f s (is Blink running on the CPU?), so this match could take "
-                        "%d minutes. Go on?" % (took, int(took * 20 / 60) + 1)):
-                    raise Cancelled()
-            if full is not None:
-                if corr[0] is None:
-                    corr[0] = draft_ratio(full, d)
-                d = correct_draft(d, corr[0])
-            return d
-
-        undo = nuke.Undo()
-        undo.begin(title)
-        for h, api in hooks:
-            api["match_begin"](h)
-        prior = t.get("prior", (0.004, None))
-        hold = ("easy_glow", "easy_halo") if kind == "sky" and _has_glow(n) else ()
+        keys = list(stage.get("keys") or t["keys"]())
+        if multi:
+            # Keys the reference shows, read against the anchor zone it would share (the first
+            # of ANCHOR_ZONES it shows: 'horizon away' when a deck hides the low sky).
+            if "sky." in by_prefix and base_sky_keys(ref) is None:
+                # Too little clear sky (cloud hides it): without the sky to tell them apart, the
+                # haze alone would take the blame for a whiter sky (haze 3+ on a cloud deck). The
+                # base is skipped; match all then runs sky and haze one after the other, as before.
+                return "skipped: the sky is hidden (cloud), sky and haze are matched one after the other"
+        full = None
         try:
-            rows, _, sm = solve_staged(ref, sliders, t["keys"](), lambda k: lead[k].value(), set_and_measure,
-                                       first=() if second else t.get("first", ()),
-                                       max_renders=8 if second else 20,
-                                       prior=prior[0], prior_end=prior[1], hold=hold,
-                                       jac=_jac_store(n, kind, read=True) if second else None,
-                                       stop=lambda: time.time() - t0 > budget,
-                                       log=lambda s_: print("EzMatch " + s_))
-        except Cancelled:
-            rows = None
-            _set(nodes, apis, snapshot)
-        finally:
+            for h in off:
+                h["disable"].setValue(True)
+            # Draft reads a few percent off full quality (thinner clouds, softer glow). The comp
+            # is read once at full quality and once in draft at the same settings; every try's
+            # numbers are scaled by that ratio, so the match aims at what full quality will show.
+            full = read_desc() if hooks else None
+
+            def set_and_measure(values):
+                if task is not None:
+                    if task.isCancelled():
+                        raise Cancelled()
+                    task.setMessage("try %d" % (count[0] + 1))
+                    task.setProgress(min(95, int(95 * (time.time() - t0) / budget)))
+                if values:
+                    set_values(values)
+                count[0] += 1
+                t_try = time.time()
+                d = read_desc()
+                if count[0] == 1 and nuke.GUI:
+                    took = time.time() - t_try
+                    if took > 10 and not nuke.ask(
+                            "Each try takes about %.0f s (is Blink running on the CPU?), so this match could take "
+                            "%d minutes. Go on?" % (took, int(took * 20 / 60) + 1)):
+                        raise Cancelled()
+                if full is not None:
+                    if corr[0] is None:
+                        corr[0] = draft_ratio(full, d)
+                    d = correct_draft(d, corr[0])
+                return d
+
+            undo = nuke.Undo()
+            undo.begin(title)
             for h, api in hooks:
-                api["match_end"](h)
-            undo.end()
-            if task is not None:
-                del task
+                api["match_begin"](h)
+            prior = stage.get("prior") or t.get("prior", (0.004, None))
+            hold = stage.get("hold")
+            if hold is None:
+                hold = ("easy_glow", "easy_halo") if kind == "sky" and _has_glow(n) else ()
+            try:
+                rows, _, sm = solve_staged(ref, sliders, keys, get, set_and_measure,
+                                           first=() if second else stage.get("first", t.get("first", ())),
+                                           max_renders=stage.get("max_renders", 8 if second else 20),
+                                           prior=prior[0], prior_end=prior[1], hold=hold,
+                                           jac=_jac_store(n, label, read=True) if second else None,
+                                           stop=lambda: time.time() - t0 > budget,
+                                           settled=SETTLED, min_keys=stage.get("min_keys", 1),
+                                           log=lambda s_: print("EzMatch " + s_))
+            except Cancelled:
+                rows = None
+                put_back()
+            finally:
+                for h, api in hooks:
+                    api["match_end"](h)
+                undo.end()
+                if task is not None:
+                    del task
+        finally:
+            for h in off:
+                h["disable"].setValue(False)
     if rows is None:
         n["status"].setValue("%s cancelled: sliders put back" % title[9:])
         return "cancelled: sliders put back"
-    _jac_store(n, kind, sm.get("jac"))
-    lines = ["%-11s %6.2f -> %6.2f" % (t["words"].get(k, k), a, b) for k, a, b in rows]
+    _jac_store(n, label, sm.get("jac"))
+    tw = dict(t, words=words)
+    lines = ["%-16s %6.2f -> %6.2f" % (words.get(k_, k_), a_, b_) for k_, a_, b_ in rows]
     before, after = sm["rms before"], sm["rms after"]
-    kept = worth_keeping(sm)
-    if not kept:
-        # Not worth it: put the look back as it was.
-        _set(nodes, apis, snapshot)
-        verdict = ("These sliders can't bring the %s closer (typical miss %.0f%%): %s. The difference is "
-                   "probably another node or the scene: see the readout."
-                   % (t["zones"], 100 * before, _why_words(sm.get("why"), t)))
+    if sm.get("why") in ("settled", "too few keys"):
+        kept = False
+        verdict = ("Already matched (typical miss %.0f%%, every zone within 10%%): left as it is." % (100 * before)
+                   if sm["why"] == "settled" else
+                   "Skipped: %s." % (stage.get("few_keys") or "too few of its zones can be compared"))
     else:
-        worst = sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1]))[:3]
-        verdict = "Typical miss in the %s: %.0f%% -> %.0f%%." % (t["zones"], 100 * before, 100 * after)
-        if after > 0.05:
-            verdict += ("\nStill off: " + ", ".join("%s %+.0f%%" % (k, 100 * (math.exp(v) - 1)) for k, v in worst) +
-                        ".\nThe rest is probably outside these sliders.")
-    if kept and after > 0.05 and sm.get("why") not in (None, "converged", "budget"):
-        verdict += "\nStopped: %s." % _why_words(sm.get("why"), t)
-    if sm.get("budget"):
-        verdict += "\nStopped by 'time per match' (%.0f s): raise it to let the match go further." % budget
-    who = lead.name() + (" (%s)" % lead["easy_layer"].value() if kind == "clouds" else "") + (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else "")
+        kept = worth_keeping(sm)
+        if not kept:
+            # Not worth it: put the look back as it was.
+            put_back()
+            verdict = ("These sliders can't bring the %s closer (typical miss %.0f%%): %s. The difference is "
+                       "probably another node or the scene: see the readout."
+                       % (t["zones"], 100 * before, _why_words(sm.get("why"), tw)))
+        else:
+            worst = sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1]))[:3]
+            verdict = "Typical miss in the %s: %.0f%% -> %.0f%%." % (t["zones"], 100 * before, 100 * after)
+            if after > 0.05:
+                verdict += ("\nStill off: " + ", ".join("%s %+.0f%%" % (k_, 100 * (math.exp(v) - 1)) for k_, v in worst) +
+                            ".\nThe rest is probably outside these sliders.")
+        if kept and after > 0.05 and sm.get("why") not in (None, "converged", "budget"):
+            verdict += "\nStopped: %s." % _why_words(sm.get("why"), tw)
+        if sm.get("budget"):
+            verdict += "\nStopped by 'time per match' (%.0f s): raise it to let the match go further." % budget
+    if sm.get("lost"):
+        verdict += "\nNo longer compared (cloud or clipping hides them now): %s." % ", ".join(sm["lost"])
+    if skipped and multi:
+        verdict += "\n" + "; ".join(skipped) + "."
+    if off:
+        verdict += "\nTried with the clouds off (its zones are clear sky)."
+    nodes = groups[0]["nodes"]
+    who = (" + ".join(g["nodes"][0].name() for g in groups) if multi else
+           lead.name() + (" (%s)" % lead["easy_layer"].value() if kind == "clouds" else "") +
+           (" (+%d more)" % (len(nodes) - 1) if len(nodes) > 1 else ""))
     took = time.time() - t0
     msg = ("%s: %d renders in %.0f s (%.1f s a try)\n\n" % (who, count[0], took, took / max(count[0], 1)) +
            "\n".join(lines) + "\n\n" + verdict + "\n\n'undo match' puts the sliders back.")
-    _log(n, kind, {"before": before, "after": after if kept else before, "node": lead.name(), "why": sm.get("why"),
-                   "rows": [[k, a, b] for k, a, b in rows] if kept else [],
-                   "renders": count[0], "seconds": took, "pass": 2 if second else 1,
-                   "left": [k for k, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
-                            if v is not None and abs(v) > 0.1]})
-    _LAST[kind] = after if kept else before
+    _log(n, label, {"before": before, "after": after if kept else before, "node": lead.name(), "why": sm.get("why"),
+                    "rows": [[k_, a_, b_] for k_, a_, b_ in rows] if kept else [],
+                    "renders": count[0], "seconds": took, "pass": 2 if second else 1, "clouds off": bool(off),
+                    "left": [k_ for k_, v in sorted(zip(sm["keys"], sm["after"]), key=lambda kv: -abs(kv[1] or 0))[:3]
+                             if v is not None and abs(v) > 0.1]})
+    _LAST[label] = after if kept else before
+    _MOVED[label] = bool(kept) and any(abs((b_ or 0) - (a_ or 0)) > 1e-6 for _, a_, b_ in rows)
     measure()
     n["status"].setValue("%s on %s: miss %.0f%% -> %.0f%%" % (title[9:], lead.name(), 100 * before, 100 * min(after, before)))
     if quiet:
@@ -640,36 +746,69 @@ def undo_match():
 
 # ---- Match all, and looks -----------------------------------------------------------------
 MATCH_ORDER = ("sky", "haze", "clouds", "glow")
-SECOND_PASS = ("sky", "haze")
+
+
+def _all_steps():
+    """Match all's steps: (label, kind, stage)."""
+    sky_names = [s_[0] for s_ in SKY_SLIDERS]
+    haze_names = [s_[0] for s_ in HAZE_SLIDERS]
+    return [
+        # Sky and haze together first: the haze veils the sky and the sky lights the haze.
+        ("base", "base", {"parts": list(BASE_PARTS), "keys": BASE_RESIDUALS, "prior": BASE_PRIOR,
+                          "max_renders": 12, "first": (), "label": "base"}),
+        ("clouds", "clouds", {"max_renders": 16}),
+        # The rest of each, with the base's sliders held firm.
+        ("sky", "sky", {"names": sky_names, "hold": ("easy_exposure", "easy_warmth"), "prior": SKY_PRIOR,
+                        "max_renders": 10, "first": (), "no_cloud": True}),
+        ("haze", "haze", {"names": haze_names, "hold": ("easy_haze", "easy_warmth"), "prior": SKY_PRIOR,
+                          "max_renders": 8, "first": ()}),
+        ("glow", "glow", {"max_renders": 10, "no_cloud": True, "min_keys": 3,
+                          "few_keys": "the sky round the sun is hidden"}),
+    ]
+
+
+TITLES["base"] = "sky and haze together"
 
 
 def match_all():
-    """Every match in order (sky, haze, clouds, sun glow), skipping tools that aren't there, then
-    sky and haze again where they still miss by over 5%.
+    """Sky and haze together (their exposure and warmth, and the haze amount), then clouds, the
+    rest of the sky, the rest of the haze and the sun glow, skipping tools that aren't there;
+    then sky and haze together again (a short pass) where sky or haze still miss by over 5%.
     'undo match' puts all of them back."""
     n = _group()
     n["match_undo"].setValue("")
     _LAST.clear()
+    _MOVED.clear()
     t0 = time.time()
     out = []
     stopped = False
-    for kind in MATCH_ORDER:
-        res = _match(kind, quiet=True, chain=True)
-        out.append("match %s: %s" % (TITLES[kind], res if res else "skipped"))
+    base_skipped = False
+    for label, kind, stage in _all_steps():
+        if base_skipped and stage.get("hold"):
+            # No base stage: the sky and haze rest steps move every slider (the 0.6 order), but
+            # the sky's own haze is held (with the depth haze free, the sky took its share), and
+            # the sky gets the renders for all six.
+            stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
+            if kind == "sky":
+                stage.update(hold=("easy_haze",), prior=SKY_PRIOR, max_renders=16)
+        res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
+        if label == "base" and res and res.startswith("skipped"):
+            base_skipped = True
+        out.append("match %s: %s" % (TITLES.get(label, label), res if res else "skipped"))
         if res and res.startswith("cancelled"):
             stopped = True
             break
-    # Each tool moves the others' zones a little (the haze greys the sky's horizon, the clouds
-    # shade it): a second, shorter pass on sky then haze where they still miss.
-    for kind in SECOND_PASS:
-        if stopped:
-            break
-        last = _LAST.get(kind)
-        if last is None or last <= 0.05:
-            continue
-        res = _match(kind, quiet=True, chain=True, second=True)
-        out.append("match %s, second pass: %s" % (TITLES[kind], res))
-        stopped = bool(res and res.startswith("cancelled"))
+    # Each tool moves the others' zones a little: a second, short pass on sky and haze together.
+    if not stopped and not base_skipped and max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
+        label, kind, stage = _all_steps()[0]
+        res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=6))
+        out.append("match %s, second pass: %s" % (TITLES["base"], res))
+    # The clouds were matched under the sky and haze as they were then: once more, briefly,
+    # where they still miss after sky and haze moved.
+    moved = [k_ for k_ in ("base", "sky", "haze") if _MOVED.get(k_)]
+    if not stopped and moved and (_LAST.get("clouds") or 0.0) > 0.05 and "clouds" in _LAST:
+        res = _match("clouds", quiet=True, chain=True, second=True, stage={"max_renders": 6})
+        out.append("match %s, second pass: %s" % (TITLES.get("clouds", "clouds"), res))
     text = "EzMatch: match all (%.0f s)\n\n" % (time.time() - t0) + "\n\n".join(out)
     nuke.message(text + "\n\n'undo match' puts every slider back.")
     return text
