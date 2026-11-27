@@ -915,6 +915,17 @@ def solve_staged(ref, sliders, keys, get, set_and_measure, first=(), max_renders
     return [(n, orig[n], b) for n, a, b in rows], comp, sm
 
 
+LOST_KEY = 0.10      # added to the miss of a key a try loses
+FREEZE_MOVE = 0.01   # a slider whose probe moves no key by this much (log ratio) is left alone
+CLAMPED_GAIN = 0.02  # a step cut to its largest size is kept only if the rms falls this much
+
+
+def _frozen(J, names, spec):
+    """Sliders whose probe step moves no key by FREEZE_MOVE: a near-flat slope is noise, and
+    Gauss-Newton would answer it with the largest step allowed."""
+    return [max([abs(x) for x in J[j]] or [0.0]) * abs(spec[n][4]) < FREEZE_MOVE for j, n in enumerate(names)]
+
+
 def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.03, stall=4, log=None,
                 prior_end=None, stop=None, jac=None, hold=()):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
@@ -951,9 +962,22 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
     comp0 = set_and_measure(None)
     r0 = residuals(ref, comp0, keys)
     use = [i for i, v in enumerate(r0) if v is not None]
+    lost_at = {}   # key -> the try that lost it (cloud hid its zone, a clipped zone...)
+    here = [None]  # the residuals where the search stands, for keys a try loses
 
-    def vec(r):
-        return [(r[i] if r[i] is not None else 0.0) for i in use]
+    def vec(r, note=False):
+        # A key a try loses keeps the miss it had where the search stood, plus LOST_KEY: hiding
+        # a zone isn't matching it (as 0.0 it counted as matched, and the search walked into it).
+        out = []
+        for j, i in enumerate(use):
+            if r[i] is not None:
+                out.append(r[i])
+            else:
+                last = here[0][j] if here[0] is not None else 0.0
+                out.append(last + (LOST_KEY if last >= 0 else -LOST_KEY))
+                if note:
+                    lost_at.setdefault(keys[i], renders[0])
+        return out
 
     def run(u):
         renders[0] += 1
@@ -979,6 +1003,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
         return J   # J[slider][residual]
 
     u, e = list(start), vec(r0)
+    here[0] = e
     first = list(e)
     c = cost(e, u)
     J = None
@@ -986,7 +1011,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
             all(abs(a - b) <= spec[n][4] for n, a, b in zip(names, u, jac.get("u", []))) and \
             len(jac.get("u", [])) == k:
         J = [list(col) for col in jac["J"]]
-        frozen = [max([abs(x) for x in J[j]] or [0.0]) < 1e-6 for j in range(k)]
+        frozen = _frozen(J, names, spec)
         log("using the Jacobian of the last match")
     lam = 0.1
     fresh = False
@@ -1016,7 +1041,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
             J = jacobian(u, e)
             best_at = max(best_at, renders[0])   # probing the slopes isn't a try that failed
             fresh = True
-            frozen = [max([abs(x) for x in J[j]] or [0.0]) < 1e-6 for j in range(k)]
+            frozen = _frozen(J, names, spec)
         if all(frozen):
             why = "no response"
             break
@@ -1033,6 +1058,7 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
                     if b != a:
                         A[b][a] = 0.0
         step = _solve(A, g)
+        clamped = any(abs(s_) > spec[n][5] for n, s_ in zip(names, step))
         step = [max(-spec[n][5], min(spec[n][5], s_)) for n, s_ in zip(names, step)]
         u1 = [max(l_, min(h_, a + b)) for a, b, l_, h_ in zip(u, step, lo, hi)]
         du = [a - b for a, b in zip(u1, u)]
@@ -1051,10 +1077,13 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
         for j in range(k):
             for i in range(m):
                 J[j][i] += (e1[i] - e[i] - pred[i]) * du[j] / dd
-        if c1 < c:
+        # A step cut to its largest size on a slope that may be noise: kept only for a real gain.
+        better = c1 < c and (not clamped or c1 ** 0.5 <= (1.0 - CLAMPED_GAIN) * c ** 0.5)
+        if better:
             if c1 < 0.98 * best_c:
                 best_at, best_c = renders[0], c1
             u, e, c = u1, e1, c1
+            here[0] = e
             if prior_end is not None and pr[0] > prior_end:
                 pr[0] = max(prior_end, pr[0] / 2.0)
                 c = cost(e, u)
@@ -1077,10 +1106,16 @@ halo when an EzSunGlow does the glow). Returns (rows, comp, summary)."""
             why += "; at a limit: " + ", ".join(ends)
     final_comp = set_and_measure(dict((n, to_x(n, v)) for n, v in zip(names, u)))
     renders[0] += 1
-    final = vec(residuals(ref, final_comp, keys))
+    rf = residuals(ref, final_comp, keys)
+    final = vec(rf, note=True)
+    lost = [keys[i] for i in use if rf[i] is None]
+    kept = [j for j, i in enumerate(use) if rf[i] is not None]
     rows = [(n, to_x(n, a), to_x(n, b)) for n, a, b in zip(names, start, u)]
     summary = {"rms before": (sum(x * x for x in first) / max(m, 1)) ** 0.5,
-               "rms after": (sum(x * x for x in final) / max(m, 1)) ** 0.5,
+               # over the keys present before and after; the ones it lost are named in "lost"
+               "rms after": (sum(final[j] ** 2 for j in kept) / max(len(kept), 1)) ** 0.5 if kept else
+               (sum(x * x for x in final) / max(m, 1)) ** 0.5,
+               "lost": lost,
                "renders": renders[0], "keys": [keys[i] for i in use], "before": first, "after": final,
                "budget": stopped[0], "why": why,
                "jac": {"names": names, "keys": [keys[i] for i in use], "u": list(u), "J": J} if J else None}

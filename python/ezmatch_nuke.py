@@ -682,6 +682,8 @@ def _match(kind, quiet=False, chain=False, second=False, stage=None):
             verdict += "\nStopped: %s." % _why_words(sm.get("why"), tw)
         if sm.get("budget"):
             verdict += "\nStopped by 'time per match' (%.0f s): raise it to let the match go further." % budget
+    if sm.get("lost"):
+        verdict += "\nNo longer compared (cloud or clipping hides them now): %s." % ", ".join(sm["lost"])
     if skipped and multi:
         verdict += "\n" + "; ".join(skipped) + "."
     if off:
