@@ -351,6 +351,7 @@ def print_log(store, label):
 # Which driven sliders the picture pins down (from --diagnose's PINNED table, at truth: a probe
 # by the slider's tolerance leaves >= 2% rms unexplained by the other sliders). Slider criteria and
 # the 'moves no slider over 0.05' rule apply only to these.
+# match all (0.8.0) logs its steps as base / clouds / sky / haze / glow, pass 1 or 2.
 # From --diagnose (2026-11-27, EzMatch 83af7d4, EzCloudGen 0.54.0, EzAtmosScatter 1.2.1, NukeX 15.1 GPU):
 # case A pins only the cloud cover (5.3% rms unexplained); in case B no slider is pinned (every
 # probe is explained to under 0.2% by the others). Case C is case A's scene.
@@ -415,7 +416,7 @@ def criteria(case, label, ns, m, tl, store, took_all=None, limit_all=180.0):
     for kind, e in store:
         first.setdefault((kind, e.get("pass")), e)
     for (kind, ps), e in sorted(first.items()):
-        lim = 45.0 if kind == "sky" else 30.0
+        lim = 45.0 if kind in ("sky", "base") else 30.0
         check("case %s %s: match %s pass %s time <= %.0f s" % (case, label, kind, ps, lim), (e.get("seconds") or 0) <= lim,
               "%.1f s, why: %s" % (e.get("seconds") or 0, e.get("why")))
         check("case %s %s: match %s pass %s <= 20 tries" % (case, label, kind, ps), (e.get("renders") or 0) <= 20, "%d" % (e.get("renders") or 0))
@@ -676,6 +677,9 @@ def diagnose_more(case, final, m, ns, tl):
         ref_off, comp_off = _measure_descs(ns, m)
         print("  comp clouds off: cloud cover %s (ref %s), sky keys compared %d (clouds on: %d)" % (
             comp_off.get("cloud cover"), ref_off.get("cloud cover"), kind_stats(ns, m, "sky")[2], sky_on))
+        pc = comp_off.get("cloud cover")
+        check("case %s diagnose: phantom cover with the comp's clouds off under 0.07" % case,
+              isinstance(pc, float) and pc == pc and pc < 0.07, "%s (was 0.48 / 0.40 before 0.7.0)" % pc)
         _print_misses("truth miss with the comp's clouds off vs the reference", _kind_misses(ns, ref_off, comp_off))
         clouds["disable"].setValue(False)
         ref, comp = _measure_descs(ns, m)
