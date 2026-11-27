@@ -132,6 +132,13 @@ def main():
     ok &= check("undo after match all puts every slider back",
                 [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
 
+    # Match all's shares (Rocky on 6e6926a: 127 s left after the base, steps needing 38/49/38/38 s).
+    sh = ns["_step_share"]
+    ok &= check("run budget: no step skipped while its least fits (127 s, 38/49/38/38)",
+                sh(127.0, [37.8, 48.6, 37.8, 37.8]) == 37.8 and sh(89.2, [48.6, 37.8, 37.8]) == 48.6
+                and sh(40.6, [37.8, 37.8]) == 37.8 and sh(2.8, [37.8]) is None)
+    ok &= check("run budget: spare time shared by least, missing tools take none",
+                abs(sh(160.0, [40.0, 0.0, 40.0]) - 80.0) < 1e-9 and sh(50.0, [0.0, 40.0]) == 50.0)
     # Match all's time on a slow scene: a fake clock at 5.5 s a comp read (Rocky's try time).
     clock = [0.0]
     real_time = ns["time"]
