@@ -151,65 +151,6 @@ def hygiene_cases():
     return good
 
 
-def budget_cases():
-    """r12 1a: a step ends inside its budget (stop() read before each probe, afford() before the
-    first); r12 1d: want=True solves on keys the comp hides until a try shows them."""
-    good = True
-    names = ["s%d" % i for i in range(6)]
-    sl = [(n, "lin", -1.0, 1.0, 0.1, 0.3) for n in names]
-    ref = dict(("k%d" % i, 1.5) for i in range(6))
-    for label, budget in (("no room for the probes", 25.0), ("stop fires mid-probes", 30.0)):
-        clock = [0.0]
-        st = dict((n, 0.0) for n in names)
-
-        def sm(v):
-            if v:
-                st.update(v)
-            clock[0] += 5.8
-            return dict(("k%d" % i, 1.0 + st[names[i]]) for i in range(6))
-        try_time = 5.8
-        stop = lambda: clock[0] + 2 * try_time > budget
-        afford = (lambda k_: clock[0] + k_ * try_time <= budget) if label.startswith("no room") else None
-        rows, _, smy = L.solve_joint(ref, sl, sorted(ref), lambda n: st[n], sm, max_renders=20,
-                                     stop=stop, afford=afford)
-        moved = any(abs(b - a) > 1e-9 for _, a, b in rows)
-        hit = clock[0] <= budget + try_time and smy["why"] == "budget" and not moved
-        good &= hit
-        print("  %s: %.1f s on a %.0f s budget, why %s, moved %s  %s"
-              % (label, clock[0], budget, smy["why"], moved, "PASS" if hit else "FAIL"))
-    # Hidden keys: k1 wants a = -0.2; the sky keys s1, s2 only show past a = 0.05 (where they read
-    # 1.0 as in the reference). want=False ignores them; want=True moves to show them.
-    sl1 = [("a", "lin", -1.0, 1.0, 0.1, 0.3)]
-    for want in (False, True):
-        st = {"a": 0.0}
-
-        def sm(v):
-            if v:
-                st.update(v)
-            shown = st["a"] > 0.05
-            return {"k1": 1.0 + st["a"], "s1": 1.0 if shown else float("nan"), "s2": 1.0 if shown else float("nan")}
-        L.solve_joint({"k1": 0.8, "s1": 1.0, "s2": 1.0}, sl1, ["k1", "s1", "s2"], lambda n: st[n], sm,
-                      max_renders=20, want=want)
-        hit = (st["a"] > 0.05) if want else (st["a"] <= 0.05)
-        good &= hit
-        print("  hidden keys, want=%s: a %.2f  %s" % (want, st["a"], "PASS" if hit else "FAIL"))
-    # D-like: every key shown, want on or off: the same answer.
-    res = []
-    for want in (False, True):
-        st = {"a": 0.0}
-
-        def sm(v):
-            if v:
-                st.update(v)
-            return {"k1": 1.0 + st["a"], "k2": 1.0 + 0.5 * st["a"]}
-        L.solve_joint({"k1": 1.3, "k2": 1.1}, sl1, ["k1", "k2"], lambda n: st[n], sm, max_renders=20, want=want)
-        res.append(st["a"])
-    hit = abs(res[0] - res[1]) < 1e-12
-    good &= hit
-    print("  every key shown: want on = off (%.4f, %.4f)  %s" % (res[0], res[1], "PASS" if hit else "FAIL"))
-    return good
-
-
 def main():
     ok = True
     cases = [{"easy_haze": 1.8, "easy_exposure": 0.4, "easy_warmth": 0.3, "easy_glow": 1.5},
@@ -248,7 +189,6 @@ def main():
           "   rms %.3f -> %.3f  %s" % (sm["rms before"], sm["rms after"], "PASS" if good else "FAIL"))
     ok &= why_cases()
     ok &= hygiene_cases()
-    ok &= budget_cases()
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

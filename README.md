@@ -6,15 +6,6 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
-v0.11.0: match all's steps keep to their time. A step stops before a probe it can't afford
-(0.10.1's sky step ran 52 s on a 25 s share), and the run keeps back the least time of the steps
-still to come, so on a slow scene the dear steps (the sky's rest, then the clouds) are the ones
-skipped, never the haze or glow. After a sky-and-haze stage, with EzSunGlow doing the glow, the
-sky's rest moves only its amount and haze. A step that makes the picture's numbers worse is put
-back on its own (and named), not the whole run. Under a deck that hides the sky (no sky-and-haze
-stage), the clouds and sky steps also aim at the sky keys the reference shows and the comp hides.
-The readout is measured once, at the end of match all.
-
 v0.10.1: match all matches the picture, not the settings. A step that would hide sky the
 reference shows is refused; a slider the picture can't pin stays near where it was (the haze
 amount in the sky-and-haze stage, the clouds' softness, underside and lit); and if the picture's
