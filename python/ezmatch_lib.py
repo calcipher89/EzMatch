@@ -1018,7 +1018,7 @@ def _frozen(J, names, spec):
 
 
 def solve_joint(ref, sliders, keys, get, set_and_measure, max_renders=30, prior=0.004, tol=0.03, stall=4, log=None,
-                prior_end=None, stop=None, jac=None, hold=(), guard_keys=None, afford=None):
+                prior_end=None, stop=None, jac=None, hold=(), guard_keys=None):
     """set_and_measure(values or None) -> comp descriptor; values: {slider: value}.
 
     Damped Gauss-Newton on every zone's log ratio. The Jacobian is measured once by forward
@@ -1035,8 +1035,6 @@ the Jacobian again. hold: sliders whose pull stays at 'prior' while the others' 
 halo when an EzSunGlow does the glow). guard_keys: keys (SKY_RESIDUALS) a try mustn't hide: one
 that compares over GUARD_LOSS fewer of them than where the search stands is a failed step, and a
 final measure that does puts the sliders back ("it would hide sky the reference shows").
-afford(n) (can n more tries fit the budget?): the Jacobian is measured again only if its probes
-and a step fit (k + 1 tries); the first one is always measured.
 Returns (rows, comp, summary)."""
     log = log or (lambda s: None)
     stop = stop or (lambda: False)
@@ -1143,11 +1141,6 @@ Returns (rows, comp, summary)."""
             if J_measured[0] and renders[0] + k >= max_renders:
                 why = "renders"
                 break   # no renders left to measure it again and step
-            if J_measured[0] and afford is not None and not afford(k + 1):
-                log("stopping: no time to measure the slopes again")
-                stopped[0] = True
-                why = "budget"
-                break
             J_measured[0] = True
             J = jacobian(u, e)
             best_at = max(best_at, renders[0])   # probing the slopes isn't a try that failed

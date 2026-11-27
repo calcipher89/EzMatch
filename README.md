@@ -6,16 +6,8 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
-v0.11.0: match all keeps to one 112 s deadline (its start and end reads counted). The
-sky-and-haze stage, the haze and the glow always get one step at their own try time; the clouds
-and the sky's rest run only when the time left, after the haze and glow are kept theirs, fits a
-step (after the sky-and-haze stage the sky's rest moves sky, haze, glow and halo only). The second
-sky-and-haze pass runs only after a clouds step that moved something (the clouds veil the sky the
-first pass matched). A comp whose sky shows no cloud skips the clouds at once, and says so when
-the reference has cloud: the deck may be below the camera.
-
-Known limit (acceptance 2, the Rocky sunset photo): from midday defaults, match all gets the
-photo's sky to about 19% and the horizon to about 31%, not to the hand-made look's 14 / 17. That
+Known limit (acceptance 2, the Rocky sunset photo): from midday defaults, match all (0.10.1) gets
+the photo's sky to about 19% and the horizon to about 31%, not to the hand-made look's 14 / 17. That
 look needs haze amounts set per atmosphere node (x2 to x4), haze height 2 km and EzDepthHaze's
 'match to: Plate Sky', which the Easy sliders don't reach. Start from a sunset setup; from there
 match all holds sky 12 / haze 11 / glow 10 / horizon 18 in about 95 s. With haze height near 2 km
