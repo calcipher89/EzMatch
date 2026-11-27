@@ -229,6 +229,19 @@ def knob_changed():
 
 
 # ---- Match: move another ezTool's Easy sliders until its zones match --------------------------
+def _upstream_all(start):
+    """Every node at or above start (through every input), nearest first."""
+    seen, todo, out = set(), [start], []
+    while todo:
+        node = todo.pop(0)
+        if node is None or node.fullName() in seen:
+            continue
+        seen.add(node.fullName())
+        out.append(node)
+        todo.extend(node.input(i) for i in range(node.inputs()))
+    return out
+
+
 def _upstream(start, test):
     """The nearest node at or above start (through every input) that passes test."""
     seen, todo = set(), [start]
@@ -389,6 +402,15 @@ def _match(kind, quiet=False, chain=False):
     lead = nodes[0]
     # EzCloudGen: draft quality at Quarter resolution while it tries, put back after.
     hooks = [(h, api) for h, api in zip(nodes, apis) if api is not None and "match_begin" in api]
+    # Every other tool in the comp chain with a draft hook drafts too: EzCloudGen lit by the
+    # atmos re-renders on every sky try, and at full quality it was most of each try's time.
+    # The match ends with one full-quality measure.
+    driven = set(h.fullName() for h in nodes)
+    for h in _upstream_all(n.input(0)):
+        if h.fullName() not in driven and h.knob("tool_code") is not None:
+            api = _api(h)
+            if api is not None and "match_begin" in api:
+                hooks.append((h, api))
     snapshot = dict((k, lead[k].value()) for k in names)
     undo_list = _undo_list(n) if chain else []
     undo_list.append({"nodes": [h.fullName() for h in nodes], "sliders": snapshot})
