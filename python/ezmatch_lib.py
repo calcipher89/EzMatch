@@ -379,13 +379,18 @@ def describe(img, reg, sky, sun, detail=True, no_cloud=False):
             if not s:
                 continue
             tag = "%s %s" % (k.replace("_", " "), "toward sun" if side == "sun" else "away")
+            # The zone's own L (display), so the solver can pick a brightness anchor both
+            # sides show when cloud hides 'sky low away' (residuals(), ANCHOR_ZONES).
+            put(tag + " raw L", s["L"])
             if k != "sky_low" or side != "away":
                 put(tag + " L/sky", s["L"] / anchor)
             put(tag + " R/B", s["RB"])
             if k in ("far", "mid", "near"):
                 put(tag + " contrast", s["contrast"])
                 if det is not None:
-                    put(tag + " detail", mean([det[y * img.w + x] for x, y in reg[k + "_" + side]]) / anchor)
+                    dv = mean([det[y * img.w + x] for x, y in reg[k + "_" + side]])
+                    put(tag + " raw detail", dv)
+                    put(tag + " detail", dv / anchor)
             if k in ("sky_low", "sky_mid"):
                 put(tag + " G/M", s["GM"])
     for k, v in clear_share.items():
@@ -695,7 +700,7 @@ def compare(ref, comp, top=8):
         if cv is None or rv != rv or cv != cv:
             rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "not compared"})
             continue
-        if k in INFO_ONLY or k.endswith("clear share"):
+        if k in INFO_ONLY or k.endswith("clear share") or k.endswith(" raw L") or k.endswith(" raw detail"):
             rows.append({"key": k, "ref": rv, "yours": cv, "miss": 0.0, "verdict": "info", "fix": ""})
             continue
         if "contrast" in k and max(rv, cv) < 0.02:
@@ -829,10 +834,63 @@ def _value(d, k):
     return d.get(k)
 
 
+# The clear sky's brightness anchor: the first of these zones that both sides show (clear enough
+# and not clipped). 'sky brightness' and every L/sky key are read against it, the same zone on
+# both sides, so a deck that hides the low sky away from the sun doesn't take them all out.
+ANCHOR_ZONES = ("sky low away", "sky mid away", "horizon away", "horizon toward sun")
+ANCHOR_CLIP = 0.97   # a zone this bright (display) is clipped: no anchor, no L/sky
+
+
+def common_anchor(ref, comp):
+    """The anchor zone both descriptors show, or None (an old look without raw L: as stored)."""
+    for z in ANCHOR_ZONES:
+        a, b = ref.get(z + " raw L"), comp.get(z + " raw L")
+        if a is None or b is None:
+            continue
+        if a == a and b == b and 1e-6 < a < ANCHOR_CLIP and 1e-6 < b < ANCHOR_CLIP:
+            return z
+    return None
+
+
+def _anchored(d, k, z):
+    """k read against anchor zone z (raw L on d), or None when it can't be."""
+    if k == "sky brightness":
+        return d.get(z + " raw L")
+    tag = k[:-len(" L/sky")]
+    if tag == z:
+        return None   # the anchor against itself
+    v, a = d.get(tag + " raw L"), d.get(z + " raw L")
+    if v is None or a is None or v != v or a != a or a <= 1e-6 or v >= ANCHOR_CLIP:
+        return None
+    return v / a
+
+
 def residuals(ref, comp, keys):
     out = []
+    z = common_anchor(ref, comp)
     for k in keys:
-        r, c = _value(ref, k), _value(comp, k)
+        if z is not None and (k == "sky brightness" or (k.endswith(" L/sky") and not k.startswith("cloud")
+                                                         and not k.startswith("glow"))):
+            r, c = _anchored(ref, k, z), _anchored(comp, k, z)
+        elif z is not None and k.endswith(" detail") and (k[:-7] + " raw detail") in ref:
+            ra, ca = ref.get(z + " raw L"), comp.get(z + " raw L")
+            rd, cd = ref.get(k[:-7] + " raw detail"), comp.get(k[:-7] + " raw detail")
+            r = rd / ra if rd is not None else None
+            c = cd / ca if cd is not None else None
+        elif z is not None and k.startswith("glow ") and len(k.split()) == 3:
+            _, what, zz = k.split()
+            if what == "L/sky":
+                # toward / away of the same band: no anchor needed, raw L on both sides
+                tw_r, aw_r = ref.get("%s toward sun raw L" % zz), ref.get("%s away raw L" % zz)
+                tw_c, aw_c = comp.get("%s toward sun raw L" % zz), comp.get("%s away raw L" % zz)
+                ok_ = all(x is not None and x == x for x in (tw_r, aw_r, tw_c, aw_c)) and \
+                    max(tw_r, aw_r, tw_c, aw_c) < ANCHOR_CLIP and min(aw_r, aw_c) > 1e-6
+                r = tw_r / aw_r if ok_ else None
+                c = tw_c / aw_c if ok_ else None
+            else:
+                r, c = _value(ref, k), _value(comp, k)
+        else:
+            r, c = _value(ref, k), _value(comp, k)
         floor = 0.02 if "contrast" in k else 1e-6
         off = RES_OFFSET.get(k, 0.0)
         if r is None or c is None or r != r or c != c or r + off <= floor or c + off <= 1e-6:
