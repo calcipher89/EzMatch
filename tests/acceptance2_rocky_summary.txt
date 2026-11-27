@@ -187,3 +187,106 @@ A2 sliders after match all: {"sky": {"easy_exposure": -0.036, "easy_sky": 1.0, "
   match clouds: skipped, no time left
   match sky: skipped, no time left
   Overall typical miss 33% -> 28%.
+
+
+==== RUN 1: TRUE DEFAULTS (added 2026-11-27) ====
+Scene: rocky_sunset_ezmatch_defaults.nk = looks_draft with every EzAtmosScatter / EzDepthHaze / EzCloudGen knob set to a
+freshly pasted node's value (EzAtmosScatter 1.2.1, EzDepthHaze 1.12.0, EzCloudGen 0.54.0 groups), EzSunGlow fresh, coverage
+map unplugged. Kept as scene wiring: atmos passes / output_mapping / scene_scale / units_confirmed / sun_from (Axis) / self_lit /
+camera_height; EzDepthHaze depth_type / depth_scale / units_confirmed / sky_distance; EzCloudGen sun_from / sky_depth / map_frame /
+render quality (render_preset, sampling, samples, max_distance). The scene's own non-tool nodes (sky exposure grade, finish grade,
+filmic shoulder, sun disc) are unchanged. The default Cumulus deck (base 1400 m) sits below the 4100 m camera: no cloud in the sky,
+so the cloud keys aren't compared on this comp (photo cover 0.39).
+
+  kind      start     #1        #2        r27      looks_draft match all
+  sky         24.6%     18.8%     20.1%    14.5%   11.8%
+  haze        23.2%     14.0%     13.2%    13.5%   11.0%
+  glow        39.8%     26.7%     17.4%    34.4%   10.5%
+  clouds       nan%      nan%      nan%   101.1%   56.6%
+  horizon    53.7%    31.2%    33.9%    17.1%    17.9%
+  overall (EzMatch message): 36% -> 19% (#1) -> 17% (#2)
+  time: #1 141.9 s, #2 116.1 s
+  closer to the photo than r27 after #1: sky no (18.8 vs 14.5), haze no (14.0 vs 13.5), glow yes (26.7 vs 34.4), horizon no (31.2 vs 17.1)
+  after #2: sky no (20.1), haze yes (13.2 vs 13.5), glow yes (17.4), horizon no (33.9)
+
+PER ZONE (miss vs photo; r27 / defaults #1 / defaults #2 / defaults start)
+  sky    sky brightness                         -3.3    -10.1    -10.0     -3.4
+  sky    sky low toward sun L/sky               +1.1    +15.6    +21.6     +4.4
+  sky    sky mid toward sun L/sky               -3.1        -        -     -2.8
+  sky    sky mid away L/sky                    -16.8    -16.6    -16.5    -16.6
+  sky    horizon toward sun L/sky               +3.8     -2.6     +2.1     -9.2
+  sky    horizon away L/sky                     +7.9    -12.6    -13.6    -14.2
+  sky    sky low toward sun R/B                 -0.5    -24.3    -34.7    -32.1
+  sky    sky low away R/B                      -18.3    -36.4    -33.5    -49.7
+  sky    sky mid toward sun R/B                +42.9     +7.7     -6.7     +8.0
+  sky    sky mid away R/B                       +5.4    -21.8    -19.4    -38.4
+  sky    horizon toward sun R/B                -26.0    -34.9    -36.6    -49.4
+  sky    horizon away R/B                       -4.6    -26.1    -28.4    -38.8
+  sky    sky low toward sun G/M                 -8.0     +3.5     +8.5     -1.8
+  sky    sky low away G/M                       -3.0     +9.8     +8.9    +10.6
+  sky    sky mid toward sun G/M                 +1.6     +4.9     +2.6     +1.8
+  sky    sky mid away G/M                       -4.2     +2.4     +2.5     +0.3
+  sky    glow L(.25W)/L(.09W)                      -        -        -        -
+  sky    glow L(.44W)/L(.09W)                      -        -        -        -
+  haze   far toward sun contrast                -0.8    -30.8    -16.6    -44.0
+  haze   far away contrast                     +17.9    -26.4    -22.8    -29.8
+  haze   mid toward sun contrast               +25.5    +26.2    +35.8    +14.4
+  haze   mid away contrast                     +12.2    -15.8     -8.0    -17.1
+  haze   far toward sun L/sky                   -8.1     -1.3     -0.4     -6.7
+  haze   far away L/sky                        -13.3     -5.6    -11.9     -2.2
+  haze   mid toward sun L/sky                   +3.1     +3.5     +1.2     +0.5
+  haze   mid away L/sky                         +6.9     +5.0     -1.5    +10.0
+  haze   far toward sun R/B                     -7.2     +1.5     -0.9    -35.6
+  haze   far away R/B                          -19.7     -0.1     -4.8    -35.5
+  haze   mid toward sun R/B                    -19.6     -4.0     -5.7    -39.2
+  haze   mid away R/B                           +0.0    +13.7     +8.2    -25.1
+  haze   glow L/sky far                         +6.0     +4.6    +13.1     -4.6
+  haze   glow L/sky mid                         -3.5     -1.5     +2.8     -8.6
+  haze   glow R/B far                          +15.7     +1.5     +4.1     -0.1
+  haze   glow R/B mid                          -19.6    -15.6    -12.8    -18.9
+  glow   sun clip radius %W                    -68.7    -42.3    -18.4    -79.4
+  glow   glow L(.25W)/L(.09W)                      -        -        -        -
+  glow   glow L(.44W)/L(.09W)                      -        -        -        -
+  glow   sky low toward sun L/sky               +1.1    +15.6    +21.6     +4.4
+  glow   sky mid toward sun L/sky               -3.1        -        -     -2.8
+  glow   sky brightness                         -3.3    -10.1    -10.0     -3.4
+
+  A2 defaults match all #1: 141.9 s
+  A2 defaults #1 step base pass 1: 9 renders, 29.4 s, budget 32.54101328849792, why: renders
+  A2 defaults #1 step clouds pass 1: 1 renders, 3.6 s, budget 32.301234900951385, why: too few keys
+  A2 defaults #1 step sky pass 1: 10 renders, 33.2 s, budget 40.99040627479553, why: renders
+  A2 defaults #1 step haze pass 1: 8 renders, 12.7 s, budget 42.83755123615265, why: renders
+  A2 defaults #1 step glow pass 1: 9 renders, 12.8 s, budget 45.0, why: renders
+  A2 defaults #1 step base pass 2: 8 renders, 25.2 s, budget 45.0, why: renders
+  A2 defaults sliders after #1: {"sky": {"easy_exposure": -0.416, "easy_sky": 1.002, "easy_haze": 1.314, "easy_warmth": 0.194, "easy_glow": 0.878, "easy_halo": 0.0}, "haze": {"easy_haze": 1.046, "easy_exposure": 0.0, "easy_warmth": 0.115, "easy_glow": 1.0}, "clouds": {"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}, "glow": {"core": 0.31, "core_size": 1.5, "bloom": 0.212, "bloom_size": 8.0}}
+  A2 defaults match all #2: 116.1 s
+  A2 defaults #2 step base pass 1: 10 renders, 31.9 s, budget 32.53419327735901, why: no better step
+  A2 defaults #2 step clouds pass 1: 1 renders, 3.7 s, budget 31.66409319639206, why: too few keys
+  A2 defaults #2 step sky pass 1: 10 renders, 33.9 s, budget 40.11137827237447, why: renders
+  A2 defaults #2 step haze pass 1: 8 renders, 13.1 s, budget 41.162846088409424, why: renders
+  A2 defaults #2 step glow pass 1: 9 renders, 12.8 s, budget 45.0, why: renders
+  A2 defaults sliders after #2: {"sky": {"easy_exposure": -0.437, "easy_sky": 1.022, "easy_haze": 1.654, "easy_warmth": 0.188, "easy_glow": 0.807, "easy_halo": 0.0}, "haze": {"easy_haze": 0.904, "easy_exposure": -0.031, "easy_warmth": 0.093, "easy_glow": 0.939}, "clouds": {"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}, "glow": {"core": 0.296, "core_size": 1.5, "bloom": 0.715, "bloom_size": 8.0}}
+  Overall typical miss 36% -> 19%.
+  Overall typical miss 19% -> 17%.
+
+==== RUN 2: TIME, looks_draft from neutral, match all once with the base step's second pass off (test-script patch only) ====
+  Z nopass2_start sky    typical 14.5% (16 of 18 keys)
+  Z nopass2_start haze   typical 12.9% (16 of 16 keys)
+  Z nopass2_start clouds typical 59.5% (10 of 10 keys)
+  Z nopass2_start glow   typical 34.5% (4 of 6 keys)
+  A2 nopass2 match all #1: 92.5 s
+  A2 nopass2 #1 step base pass 1: 7 renders, 37.0 s, budget 32.50245814323425, why: budget
+  A2 nopass2 #1 step haze pass 1: 9 renders, 16.3 s, budget 45.0, why: renders
+  A2 nopass2 #1 step glow pass 1: 9 renders, 14.4 s, budget 45.0, why: renders
+  A2 nopass2 sliders after #1: {"sky": {"easy_exposure": -0.036, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.085, "easy_glow": 1.0, "easy_halo": 0.0}, "haze": {"easy_haze": 1.135, "easy_exposure": 0.0, "easy_warmth": -0.028, "easy_glow": 1.0}, "clouds": {"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}, "glow": {"core": 0.203, "core_size": 1.5, "bloom": 0.157, "bloom_size": 8.0}}
+  Z nopass2_1 sky    typical 11.8% (16 of 18 keys)
+  Z nopass2_1 haze   typical 11.0% (16 of 16 keys)
+  Z nopass2_1 clouds typical 56.5% (10 of 10 keys)
+  Z nopass2_1 glow   typical 10.5% (4 of 6 keys)
+  match clouds: skipped, no time left
+  match sky: skipped, no time left
+  match sky and haze together, second pass: skipped: second pass off (acceptance 2 time test)
+  Overall typical miss 33% -> 28%.
+  vs with the second pass (v0101b/acceptance2 run 0): 142.9 s, sky 11.8 / haze 11.0 / clouds 56.6 / glow 10.5, overall 33 -> 28%.
+  Without it: 92.5 s (under 2 minutes) at the same misses: base pass 2 changed nothing on Rocky (0.102 -> 0.102 before).
+  Note: clouds and sky steps are still skipped for 'no time left' (base pass 1 overran its 32.5 s budget: 37.0 s).
