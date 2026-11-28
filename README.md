@@ -11,7 +11,7 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 2. Press **detect regions**. Pick **view: Regions (Reference)** and **Regions (Comp)** and check
    the horizon line and the sun ring; drag the handles if they're off.
 3. Pick the **starting look** nearest your shot and press **apply starting look**, then press
-   **match all** (about 2 minutes):
+   **match all** (2 to 3 minutes, up to about 3 with every tool in the comp):
 
    | your shot | starting look |
    |---|---|

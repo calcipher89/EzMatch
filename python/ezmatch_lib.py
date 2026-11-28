@@ -739,6 +739,9 @@ def _fix_slider(fix):
     return m.group(3), m.group(2).split(" or ")[0], 1 if m.group(1) == "raise" else -1
 
 
+ONE_SIDE_EXPOSURE = True   # planner r20: a land L/sky exposure hint on one side only is demoted
+ONE_SIDE_TOL = 0.5         # the other side must miss the same way by this many tolerances
+
 NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's deck may be "
             "under the camera). Pick starting look 'Aerial Day' (or raise 'base' on EzCloudGen above "
             "the camera), then match all.")
@@ -783,8 +786,25 @@ def compare(ref, comp, top=8, state=None):
                 r["verdict"], r["fix"] = "not compared", ""
         rows.insert(0, {"key": "clouds", "ref": ref.get("cloud cover"), "yours": comp.get("cloud cover"),
                         "miss": 99.0, "verdict": "no cloud in the comp's sky", "fix": NO_CLOUD, "warning": True})
+    if ONE_SIDE_EXPOSURE:
+        # A land zone's L/sky exposure hint keeps its rank only when the zone's other side (toward
+        # the sun / away) misses the same way: one side alone is the haze's glow, which match haze
+        # balances (acceptance 3: a second exposure step on 'far away L/sky' raised the haze miss).
+        by_key = dict((r["key"], r) for r in rows)
+        for r in rows:
+            k = r["key"]
+            if not k.endswith(" L/sky") or k.startswith("sky ") or k.startswith("horizon ") or \
+                    r["verdict"] in ("ok", "not compared", "info") or "exposure" not in (r.get("fix") or ""):
+                continue
+            other = k.replace("toward sun", "@").replace("away", "toward sun").replace("@", "away")
+            o = by_key.get(other)
+            if o is None or o["miss"] * r["miss"] <= 0 or abs(o["miss"]) < ONE_SIDE_TOL:
+                r["conflict"] = other
+                r["fix"] += " (one side only: leave exposure, match haze balances the two sides)"
     seen = {}
     for r in rows:
+        if r.get("conflict"):
+            continue
         f = _fix_slider(r.get("fix"))
         if f is None or r["verdict"] in ("ok", "not compared", "info"):
             continue

@@ -97,6 +97,13 @@ def main():
     ok &= check_named("first row is the warmth hint", rows[0]["fix"], "lower warmth (EzDepthHaze Easy)")
     conf = [r for r in rows if r.get("conflict")]
     ok &= check_named("a conflicting haze hint is marked", conf[0]["fix"] if conf else "", "conflicts with")
+    # One side only: 'far away L/sky' too bright while 'far toward sun L/sky' is fine -> demoted;
+    # both sides too bright -> the exposure hint stands.
+    ref = {"far away L/sky": 0.50, "far toward sun L/sky": 0.60, "near away L/sky": 0.40, "near toward sun L/sky": 0.50}
+    comp = {"far away L/sky": 0.60, "far toward sun L/sky": 0.61, "near away L/sky": 0.50, "near toward sun L/sky": 0.60}
+    rows = dict((r["key"], r) for r in L.compare(ref, comp))
+    ok &= check_named("one side only: demoted", rows["far away L/sky"]["fix"], "one side only")
+    ok &= check_named("both sides: kept", rows["near away L/sky"]["fix"], "lower exposure (EzDepthHaze Easy): match haze", exact=True)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
