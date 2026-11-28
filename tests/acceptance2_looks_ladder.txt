@@ -13,6 +13,115 @@ LAD best of 1-4 (sky + haze + glow + horizon, uncompared horizon counted 100): s
 LAD 5 step4+clouds_off                 sky 11.8% haze 22.0% glow 8.5% horizon 24.2% | clear: horizon away 0.97 (photo 0.50), horizon toward sun 0.58 (photo 1.00) | haze_amount 0.300 fog_density 0.0000 noise 0.00
 LAD DONE
 
-HAZE PER ZONE (miss vs photo)
 
-SKY HORIZON KEYS, STEP 5
+HAZE PER ZONE (miss vs photo)
+Z 0 look+match_all_1 haze   typical 20.9% (16 of 16 keys)
+Z 0 look+match_all_1 haze   far toward sun contrast            ref 0.195    comp 0.192    miss -1.4%
+Z 0 look+match_all_1 haze   far away contrast                  ref 0.308    comp 0.289    miss -6.4%
+Z 0 look+match_all_1 haze   mid toward sun contrast            ref 0.181    comp 0.186    miss +3.0%
+Z 0 look+match_all_1 haze   mid away contrast                  ref 0.250    comp 0.317    miss +26.8%
+Z 0 look+match_all_1 haze   far toward sun L/sky               ref 0.776    comp 0.684    miss -11.8%
+Z 0 look+match_all_1 haze   far away L/sky                     ref 0.624    comp 0.552    miss -11.5%
+Z 0 look+match_all_1 haze   mid toward sun L/sky               ref 0.685    comp 0.808    miss +18.0%
+Z 0 look+match_all_1 haze   mid away L/sky                     ref 0.501    comp 0.631    miss +25.9%
+Z 0 look+match_all_1 haze   far toward sun R/B                 ref 3.273    comp 2.244    miss -31.4%
+Z 0 look+match_all_1 haze   far away R/B                       ref 2.125    comp 1.497    miss -29.6%
+Z 0 look+match_all_1 haze   mid toward sun R/B                 ref 2.973    comp 2.961    miss -0.4%
+Z 0 look+match_all_1 haze   mid away R/B                       ref 1.433    comp 2.084    miss +45.5%
+Z 0 look+match_all_1 haze   glow L/sky far                     ref -        comp -        miss -0.3%
+Z 0 look+match_all_1 haze   glow L/sky mid                     ref -        comp -        miss -6.3%
+Z 0 look+match_all_1 haze   glow R/B far                       ref -        comp -        miss -2.7%
+Z 0 look+match_all_1 haze   glow R/B mid                       ref -        comp -        miss -31.5%
+Z 1 no_fog_no_noise haze   typical 34.6% (16 of 16 keys)
+Z 1 no_fog_no_noise haze   far toward sun contrast            ref 0.195    comp 0.115    miss -41.0%
+Z 1 no_fog_no_noise haze   far away contrast                  ref 0.308    comp 0.268    miss -12.9%
+Z 1 no_fog_no_noise haze   mid toward sun contrast            ref 0.181    comp 0.212    miss +17.5%
+Z 1 no_fog_no_noise haze   mid away contrast                  ref 0.250    comp 0.309    miss +23.3%
+Z 1 no_fog_no_noise haze   far toward sun L/sky               ref 0.776    comp 0.560    miss -27.8%
+Z 1 no_fog_no_noise haze   far away L/sky                     ref 0.624    comp 0.476    miss -23.8%
+Z 1 no_fog_no_noise haze   mid toward sun L/sky               ref 0.685    comp 0.547    miss -20.1%
+Z 1 no_fog_no_noise haze   mid away L/sky                     ref 0.501    comp 0.449    miss -10.4%
+Z 1 no_fog_no_noise haze   far toward sun R/B                 ref 3.273    comp 1.292    miss -60.5%
+Z 1 no_fog_no_noise haze   far away R/B                       ref 2.125    comp 0.846    miss -60.2%
+Z 1 no_fog_no_noise haze   mid toward sun R/B                 ref 2.973    comp 1.081    miss -63.6%
+Z 1 no_fog_no_noise haze   mid away R/B                       ref 1.433    comp 0.786    miss -45.1%
+Z 1 no_fog_no_noise haze   glow L/sky far                     ref -        comp -        miss -5.3%
+Z 1 no_fog_no_noise haze   glow L/sky mid                     ref -        comp -        miss -10.9%
+Z 1 no_fog_no_noise haze   glow R/B far                       ref -        comp -        miss -0.9%
+Z 1 no_fog_no_noise haze   glow R/B mid                       ref -        comp -        miss -33.7%
+Z 2 r27_fog_knobs haze   typical 35.5% (16 of 16 keys)
+Z 2 r27_fog_knobs haze   far toward sun contrast            ref 0.195    comp 0.118    miss -39.5%
+Z 2 r27_fog_knobs haze   far away contrast                  ref 0.308    comp 0.253    miss -17.9%
+Z 2 r27_fog_knobs haze   mid toward sun contrast            ref 0.181    comp 0.208    miss +14.9%
+Z 2 r27_fog_knobs haze   mid away contrast                  ref 0.250    comp 0.316    miss +26.3%
+Z 2 r27_fog_knobs haze   far toward sun L/sky               ref 0.776    comp 0.534    miss -31.1%
+Z 2 r27_fog_knobs haze   far away L/sky                     ref 0.624    comp 0.465    miss -25.5%
+Z 2 r27_fog_knobs haze   mid toward sun L/sky               ref 0.685    comp 0.542    miss -20.8%
+Z 2 r27_fog_knobs haze   mid away L/sky                     ref 0.501    comp 0.480    miss -4.1%
+Z 2 r27_fog_knobs haze   far toward sun R/B                 ref 3.273    comp 1.202    miss -63.3%
+Z 2 r27_fog_knobs haze   far away R/B                       ref 2.125    comp 0.829    miss -61.0%
+Z 2 r27_fog_knobs haze   mid toward sun R/B                 ref 2.973    comp 1.089    miss -63.4%
+Z 2 r27_fog_knobs haze   mid away R/B                       ref 1.433    comp 0.936    miss -34.7%
+Z 2 r27_fog_knobs haze   glow L/sky far                     ref -        comp -        miss -7.5%
+Z 2 r27_fog_knobs haze   glow L/sky mid                     ref -        comp -        miss -17.4%
+Z 2 r27_fog_knobs haze   glow R/B far                       ref -        comp -        miss -5.8%
+Z 2 r27_fog_knobs haze   glow R/B mid                       ref -        comp -        miss -43.9%
+Z 3 r27_fog+haze_0.3 haze   typical 33.3% (16 of 16 keys)
+Z 3 r27_fog+haze_0.3 haze   far toward sun contrast            ref 0.195    comp 0.105    miss -46.3%
+Z 3 r27_fog+haze_0.3 haze   far away contrast                  ref 0.308    comp 0.217    miss -29.7%
+Z 3 r27_fog+haze_0.3 haze   mid toward sun contrast            ref 0.181    comp 0.194    miss +7.2%
+Z 3 r27_fog+haze_0.3 haze   mid away contrast                  ref 0.250    comp 0.273    miss +8.9%
+Z 3 r27_fog+haze_0.3 haze   far toward sun L/sky               ref 0.776    comp 0.563    miss -27.4%
+Z 3 r27_fog+haze_0.3 haze   far away L/sky                     ref 0.624    comp 0.494    miss -20.9%
+Z 3 r27_fog+haze_0.3 haze   mid toward sun L/sky               ref 0.685    comp 0.573    miss -16.3%
+Z 3 r27_fog+haze_0.3 haze   mid away L/sky                     ref 0.501    comp 0.505    miss +0.8%
+Z 3 r27_fog+haze_0.3 haze   far toward sun R/B                 ref 3.273    comp 1.330    miss -59.4%
+Z 3 r27_fog+haze_0.3 haze   far away R/B                       ref 2.125    comp 0.916    miss -56.9%
+Z 3 r27_fog+haze_0.3 haze   mid toward sun R/B                 ref 2.973    comp 1.232    miss -58.6%
+Z 3 r27_fog+haze_0.3 haze   mid away R/B                       ref 1.433    comp 1.015    miss -29.2%
+Z 3 r27_fog+haze_0.3 haze   glow L/sky far                     ref -        comp -        miss -8.2%
+Z 3 r27_fog+haze_0.3 haze   glow L/sky mid                     ref -        comp -        miss -17.0%
+Z 3 r27_fog+haze_0.3 haze   glow R/B far                       ref -        comp -        miss -5.7%
+Z 3 r27_fog+haze_0.3 haze   glow R/B mid                       ref -        comp -        miss -41.5%
+Z 4 no_fog_noise+haze_0.3 haze   typical 32.1% (16 of 16 keys)
+Z 4 no_fog_noise+haze_0.3 haze   far toward sun contrast            ref 0.195    comp 0.101    miss -48.0%
+Z 4 no_fog_noise+haze_0.3 haze   far away contrast                  ref 0.308    comp 0.221    miss -28.3%
+Z 4 no_fog_noise+haze_0.3 haze   mid toward sun contrast            ref 0.181    comp 0.202    miss +11.6%
+Z 4 no_fog_noise+haze_0.3 haze   mid away contrast                  ref 0.250    comp 0.268    miss +7.0%
+Z 4 no_fog_noise+haze_0.3 haze   far toward sun L/sky               ref 0.776    comp 0.599    miss -22.8%
+Z 4 no_fog_noise+haze_0.3 haze   far away L/sky                     ref 0.624    comp 0.506    miss -18.9%
+Z 4 no_fog_noise+haze_0.3 haze   mid toward sun L/sky               ref 0.685    comp 0.584    miss -14.7%
+Z 4 no_fog_noise+haze_0.3 haze   mid away L/sky                     ref 0.501    comp 0.475    miss -5.1%
+Z 4 no_fog_noise+haze_0.3 haze   far toward sun R/B                 ref 3.273    comp 1.464    miss -55.3%
+Z 4 no_fog_noise+haze_0.3 haze   far away R/B                       ref 2.125    comp 0.946    miss -55.5%
+Z 4 no_fog_noise+haze_0.3 haze   mid toward sun R/B                 ref 2.973    comp 1.246    miss -58.1%
+Z 4 no_fog_noise+haze_0.3 haze   mid away R/B                       ref 1.433    comp 0.880    miss -38.6%
+Z 4 no_fog_noise+haze_0.3 haze   glow L/sky far                     ref -        comp -        miss -4.8%
+Z 4 no_fog_noise+haze_0.3 haze   glow L/sky mid                     ref -        comp -        miss -10.1%
+Z 4 no_fog_noise+haze_0.3 haze   glow R/B far                       ref -        comp -        miss +0.5%
+Z 4 no_fog_noise+haze_0.3 haze   glow R/B mid                       ref -        comp -        miss -31.8%
+Z 5 step4+clouds_off haze   typical 22.0% (16 of 16 keys)
+Z 5 step4+clouds_off haze   far toward sun contrast            ref 0.195    comp 0.101    miss -48.2%
+Z 5 step4+clouds_off haze   far away contrast                  ref 0.308    comp 0.263    miss -14.7%
+Z 5 step4+clouds_off haze   mid toward sun contrast            ref 0.181    comp 0.224    miss +24.0%
+Z 5 step4+clouds_off haze   mid away contrast                  ref 0.250    comp 0.228    miss -8.8%
+Z 5 step4+clouds_off haze   far toward sun L/sky               ref 0.776    comp 0.704    miss -9.2%
+Z 5 step4+clouds_off haze   far away L/sky                     ref 0.624    comp 0.597    miss -4.3%
+Z 5 step4+clouds_off haze   mid toward sun L/sky               ref 0.685    comp 0.672    miss -1.9%
+Z 5 step4+clouds_off haze   mid away L/sky                     ref 0.501    comp 0.531    miss +6.0%
+Z 5 step4+clouds_off haze   far toward sun R/B                 ref 3.273    comp 2.277    miss -30.4%
+Z 5 step4+clouds_off haze   far away R/B                       ref 2.125    comp 1.599    miss -24.8%
+Z 5 step4+clouds_off haze   mid toward sun R/B                 ref 2.973    comp 1.755    miss -41.0%
+Z 5 step4+clouds_off haze   mid away R/B                       ref 1.433    comp 1.101    miss -23.1%
+Z 5 step4+clouds_off haze   glow L/sky far                     ref -        comp -        miss -5.1%
+Z 5 step4+clouds_off haze   glow L/sky mid                     ref -        comp -        miss -7.5%
+Z 5 step4+clouds_off haze   glow R/B far                       ref -        comp -        miss -7.5%
+Z 5 step4+clouds_off haze   glow R/B mid                       ref -        comp -        miss -23.2%
+
+SKY HORIZON KEYS AND CLOUD CLEAR SHARES, STEP 5
+Z 5 step4+clouds_off sky    horizon toward sun L/sky           ref 0.992    comp 0.907    miss -8.6%
+Z 5 step4+clouds_off sky    horizon away L/sky                 ref 0.881    comp 0.916    miss +3.9%
+Z 5 step4+clouds_off sky    horizon toward sun R/B             ref 4.795    comp 3.152    miss -34.3%
+Z 5 step4+clouds_off sky    horizon away R/B                   ref 3.146    comp 2.998    miss -4.7%
+Z 5 step4+clouds_off clouds horizon away clear share           ref 0.499    comp 0.974    miss +47.6%
+Z 5 step4+clouds_off clouds horizon toward sun clear share     ref 1.000    comp 0.579    miss -28.1%
