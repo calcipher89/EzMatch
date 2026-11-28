@@ -14,12 +14,15 @@ v0.10.2: **starting look** + **apply starting look**: sets every tool's own star
 match all (Aerial Sunset: EzAtmosScatter 1.3's haze by each node's role, EzDepthHaze 1.13's Aerial
 Sunset look, EzCloudGen 0.55's layer 1 off), and centres their Easy sliders on it.
 
-Known limit (acceptance 2, the Rocky sunset photo): from midday defaults, match all (0.10.1) gets
-the photo's sky to about 19% and the horizon to about 31%, not to the hand-made look's 14 / 17. That
-look needs haze amounts set per atmosphere node (x2 to x4), haze height 2 km and EzDepthHaze's
-'match to: Plate Sky', which the Easy sliders don't reach. Start from a sunset setup; from there
-match all holds sky 12 / haze 11 / glow 10 / horizon 18 in about 95 s. With haze height near 2 km
-the bright horizon band reads as cloud and the horizon keys aren't compared.
+Acceptance 2 (the Rocky sunset photo, from true midday defaults): pick 'Aerial Sunset', press
+**apply starting look**, then **match all**. In NukeX that ends at sky 8.8%, glow 5.5%, horizon
+13.6% in 134 s, against 14.5 / 34.4 / 18.1 for the hand-made look (r27).
+
+Known limit: the haze ends at 21.9%, against r27's 13.5. The mid-distance haze stays a little too
+warm and contrasty and the far haze a little too flat and cool, which are contrast misses no
+single Easy slider fixes. The look also leaves the clouds off, so the photo's high cloud bands
+are not there: turn EzCloudGen's layer 1 on and pick a high type by hand. From midday defaults
+without the starting look, match all gets the sky to about 19% and the horizon to about 31%.
 
 v0.10.1: match all matches the picture, not the settings. A step that would hide sky the
 reference shows is refused; a slider the picture can't pin stays near where it was (the haze
