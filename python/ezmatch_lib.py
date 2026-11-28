@@ -739,7 +739,7 @@ def _fix_slider(fix):
     return m.group(3), m.group(2).split(" or ")[0], 1 if m.group(1) == "raise" else -1
 
 
-ONE_SIDE_EXPOSURE = True   # planner r20: a land L/sky exposure hint on one side only is demoted
+ONE_SIDE_EXPOSURE = False  # planner r20: a land L/sky exposure hint on one side only is demoted (off: the round-2 replay could not show it marking the wrong row)
 ONE_SIDE_TOL = 0.5         # the other side must miss the same way by this many tolerances
 
 NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's deck may be "
