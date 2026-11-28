@@ -882,6 +882,46 @@ def match_all():
     return text
 
 
+def start_from_look():
+    """'apply starting look': each tool's own starting look (EzAtmosScatter's 'starting look',
+    EzDepthHaze's 'look' preset), through its stored code, then its Easy sliders centred on it."""
+    n = _group()
+    name = n["start_look"].value() if n.knob("start_look") is not None else "Aerial Sunset"
+    done, missing = [], []
+    undo = nuke.Undo()
+    undo.begin("EzMatch: starting look")
+    try:
+        for kind in ("sky", "haze"):
+            try:
+                nodes = find_tool(n, kind)
+            except ValueError as e:
+                missing.append(str(e))
+                continue
+            for h in nodes:
+                api = _api(h)
+                if kind == "sky":
+                    if api is None or "apply_look" not in api or h.knob("easy_look") is None:
+                        missing.append("%s has no starting looks (EzAtmosScatter 1.3 or later)." % h.name())
+                        continue
+                    h["easy_look"].setValue(name)
+                    api["apply_look"](h, name)
+                else:
+                    if api is None or "apply_look" not in api or name not in h["preset"].values():
+                        missing.append("%s has no '%s' look (EzDepthHaze 1.13 or later)." % (h.name(), name))
+                        continue
+                    h["preset"].setValue(name)
+                    api["apply_look"](h)
+                done.append(h.name())
+    finally:
+        undo.end()
+    n["match_undo"].setValue("")
+    measure()
+    text = ("EzMatch: starting look '%s' on %s." % (name, ", ".join(done) or "nothing") +
+            ("\n\n" + "\n".join(missing) if missing else "") + "\n\nNow press match all.")
+    nuke.message(text)
+    return text
+
+
 def match_look():
     """'match to look': match every tool to the loaded look's numbers (no reference needed)."""
     n = _group()

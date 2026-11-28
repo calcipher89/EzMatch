@@ -6,6 +6,10 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.10.2: **starting look** + **apply starting look**: sets every tool's own starting look before
+match all (Aerial Sunset: EzAtmosScatter 1.3's thicker, taller haze and EzDepthHaze 1.13's Aerial
+Sunset look), and centres their Easy sliders on it.
+
 Known limit (acceptance 2, the Rocky sunset photo): from midday defaults, match all (0.10.1) gets
 the photo's sky to about 19% and the horizon to about 31%, not to the hand-made look's 14 / 17. That
 look needs haze amounts set per atmosphere node (x2 to x4), haze height 2 km and EzDepthHaze's
