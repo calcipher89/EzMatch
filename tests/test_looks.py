@@ -132,6 +132,38 @@ def main():
     ok &= check("undo after match all puts every slider back",
                 [g.haze[k].value() for k in SLIDERS] == [1.0, 0.0, 0.0, 1.0])
 
+    # The sky guard (planner r17): a step that costs the sky more than SKY_KEEP puts the sky's
+    # sliders back, and only those.
+    class SkyNode(dict):
+        def knob(self, k):
+            return self.get(k)
+
+        def name(self):
+            return "Atmos"
+    sky = SkyNode((s_[0], Knob(1.0 if s_[1] == "log" else 0.0)) for s_ in ns["SKY_SLIDERS"])
+    real_find, real_miss = ns["find_tool"], ns["_picture_miss"]
+    ns["find_tool"] = lambda n, kind: [sky] if kind == "sky" else real_find(n, kind)
+    try:
+        before = ns["_sky_state"](g)
+        start = dict((k_, sky[k_].value()) for k_ in sky)
+        sky["easy_exposure"].setValue(0.6)
+        sky["easy_warmth"].setValue(-0.4)
+        ns["_picture_miss"] = lambda n, kinds=None: 0.125
+        quiet = ns["_sky_guard"](g, "base", before, 0.12)
+        ok &= check("sky guard: within SKY_KEEP leaves the step", quiet is None and sky["easy_exposure"].value() == 0.6)
+        ns["_picture_miss"] = lambda n, kinds=None: 0.17
+        line = ns["_sky_guard"](g, "base", before, 0.12)
+        ok &= check("sky guard: 5 points worse puts the sky sliders back, says so",
+                    line is not None and "kept the sky" in line and dict((k_, sky[k_].value()) for k_ in sky) == start,
+                    line or "")
+        ns["SKY_GUARD"] = False
+        sky["easy_exposure"].setValue(0.6)
+        ok &= check("sky guard off: no change", ns["_sky_guard"](g, "base", ns["_sky_state"](g), 0.12) is None
+                    and sky["easy_exposure"].value() == 0.6)
+        ns["SKY_GUARD"] = True
+    finally:
+        ns["find_tool"], ns["_picture_miss"] = real_find, real_miss
+
     # Match all's time on a slow scene: a fake clock at 5.5 s a comp read (Rocky's try time).
     clock = [0.0]
     real_time = ns["time"]

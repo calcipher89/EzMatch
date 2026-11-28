@@ -6,9 +6,13 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.10.3: **match all keeps the sky**: after the sky-and-haze step, the sky step and the second
+pass, if the sky's typical miss went up by over 1 point from the run's start, that step's sky
+sliders go back (the haze's stay) and the report says so.
+
 v0.10.2: **starting look** + **apply starting look**: sets every tool's own starting look before
-match all (Aerial Sunset: EzAtmosScatter 1.3's thicker, taller haze and EzDepthHaze 1.13's Aerial
-Sunset look), and centres their Easy sliders on it.
+match all (Aerial Sunset: EzAtmosScatter 1.3's haze by each node's role, EzDepthHaze 1.13's Aerial
+Sunset look, EzCloudGen 0.55's layer 1 off), and centres their Easy sliders on it.
 
 Known limit (acceptance 2, the Rocky sunset photo): from midday defaults, match all (0.10.1) gets
 the photo's sky to about 19% and the horizon to about 31%, not to the hand-made look's 14 / 17. That
