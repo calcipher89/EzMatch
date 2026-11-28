@@ -965,7 +965,7 @@ def match_all():
 
 # EzSunGlow's starting looks (its Easy knobs). Aerial Sunset leaves it as it is (match all finds
 # the glow from there); Aerial Day turns the sun's core on (planner r19 GUESS, tuned once).
-GLOW_LOOKS = {"Aerial Day": {"core": 0.5, "core_size": 1.5, "bloom": 0.1, "bloom_size": 8.0}}
+GLOW_LOOKS = {"Aerial Day": {"core": 0.3, "core_size": 1.5, "bloom": 0.2, "bloom_size": 8.0}}   # r19 pass 2
 
 
 def start_from_look():
