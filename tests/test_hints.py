@@ -102,7 +102,11 @@ def main():
     ref = {"far away L/sky": 0.50, "far toward sun L/sky": 0.60, "near away L/sky": 0.40, "near toward sun L/sky": 0.50}
     comp = {"far away L/sky": 0.60, "far toward sun L/sky": 0.61, "near away L/sky": 0.50, "near toward sun L/sky": 0.60}
     rows = dict((r["key"], r) for r in L.compare(ref, comp))
-    ok &= check_named("one side only: demoted", rows["far away L/sky"]["fix"], "one side only")
+    if L.ONE_SIDE_EXPOSURE:
+        ok &= check_named("one side only: demoted", rows["far away L/sky"]["fix"], "one side only")
+    else:
+        ok &= check_named("one side only: switch off, hint kept", rows["far away L/sky"]["fix"],
+                          "lower exposure (EzDepthHaze Easy): match haze", exact=True)
     ok &= check_named("both sides: kept", rows["near away L/sky"]["fix"], "lower exposure (EzDepthHaze Easy): match haze", exact=True)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
