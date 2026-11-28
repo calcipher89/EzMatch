@@ -663,6 +663,8 @@ INFO_ONLY = ("sun x", "sun height")
 
 # Artist words and the slider to move, per measurement family.  Each entry:
 # (substring of key, what "too high" means, what "too low" means, fix if high, fix if low)
+# Every fix names an Easy slider and its tool ("<raise/lower> <slider> (<Tool> Easy)") and the
+# match button that moves it, or says there's no Easy slider for it (tests/test_hints.py).
 ADVICE = [
     ("cloud cover", "too much cloud", "too little cloud", "lower cover (EzCloudGen Easy): match clouds",
      "raise cover (EzCloudGen Easy): match clouds"),
@@ -674,25 +676,45 @@ ADVICE = [
      "lower softness (EzCloudGen Easy): match clouds", "raise softness (EzCloudGen Easy): match clouds"),
     ("cloud streaks", "clouds too streaky", "clouds not streaky enough",
      "lower wisps (EzCloudGen Easy)", "raise wisps (EzCloudGen Easy)"),
-    ("cloud", "cloud too warm", "cloud too cool", "lower warmth (EzAtmosScatter): the sun colours the clouds",
-     "raise warmth (EzAtmosScatter): the sun colours the clouds"),
-    ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter): match sky",
-     "raise exposure (EzAtmosScatter): match sky"),
+    ("cloud", "cloud too warm", "cloud too cool", "lower warmth (EzAtmosScatter Easy): the sun colours the clouds",
+     "raise warmth (EzAtmosScatter Easy): the sun colours the clouds"),
+    ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter Easy): match sky",
+     "raise exposure (EzAtmosScatter Easy): match sky"),
     ("detail", "too crisp/sharp", "too soft",
-     "raise haze or texture softness", "lower haze, raise texture detail"),
+     "raise haze (EzDepthHaze Easy): match haze",
+     "lower haze (EzDepthHaze Easy): match haze; if still soft, the scene's texture, not a tool"),
     ("contrast", "too crisp", "too flat",
-     "raise haze (EzDepthHaze) or lower 'haze fades by'", "lower haze (EzDepthHaze)"),
-    (" L/sky", "too bright", "too dark", "lower exposure / haze (EzDepthHaze)",
-     "raise exposure (EzDepthHaze) or haze"),
-    ("R/B", "too warm", "too cool", "lower warmth", "raise warmth"),
-    ("G/M", "too green", "too magenta", "lower sky depth / raise ozone (EzAtmosScatter)",
-     "raise sky depth (EzAtmosScatter)"),
-    ("glow", "glow too wide", "glow too tight", "lower glow size / bloom: match sun glow",
-     "raise glow size / bloom (EzSunGlow): match sun glow"),
-    ("clip radius", "sun core too big", "sun core too small", "lower sun core (EzSunGlow) or exposure",
-     "raise sun core (EzSunGlow): match sun glow"),
-    ("sun", "sun too far right/low", "sun too far left/high", "move sun", "move sun"),
+     "raise haze (EzDepthHaze Easy): match haze", "lower haze (EzDepthHaze Easy): match haze"),
+    (" L/sky", "too bright", "too dark", "lower exposure or haze (EzDepthHaze Easy): match haze",
+     "raise exposure or haze (EzDepthHaze Easy): match haze"),
+    ("R/B", "too warm", "too cool", "lower warmth (EzDepthHaze Easy): match haze",
+     "raise warmth (EzDepthHaze Easy): match haze"),
+    ("G/M", "too green", "too magenta", "no Easy slider: raise 'ozone' (EzAtmosScatter Advanced)",
+     "no Easy slider: lower 'ozone' (EzAtmosScatter Advanced)"),
+    ("glow", "glow too wide", "glow too tight", "lower bloom size or bloom (EzSunGlow Easy): match sun glow",
+     "raise bloom size or bloom (EzSunGlow Easy): match sun glow"),
+    ("clip radius", "sun core too big", "sun core too small", "lower core size (EzSunGlow Easy): match sun glow",
+     "raise core size (EzSunGlow Easy): match sun glow"),
+    ("sun", "sun too far right/low", "sun too far left/high",
+     "framing, not a tool: move the sun handle or the camera", "framing, not a tool: move the sun handle or the camera"),
 ]
+# The sky's own zones (sky ..., horizon ...) are EzAtmosScatter's: its fixes replace the land's.
+ADVICE_SKY = {
+    " L/sky": ("lower exposure (EzAtmosScatter Easy): match sky", "raise exposure (EzAtmosScatter Easy): match sky"),
+    "R/B": ("lower warmth (EzAtmosScatter Easy): match sky", "raise warmth (EzAtmosScatter Easy): match sky"),
+    "contrast": ("raise haze (EzAtmosScatter Easy): match sky", "lower haze (EzAtmosScatter Easy): match sky"),
+}
+
+
+def advice(k, miss):
+    """(verdict, fix) for a key that misses by `miss` tolerances (sign: too high > 0)."""
+    sky_zone = k.startswith("sky ") or k.startswith("horizon ")
+    for sub, hi, lo, fhi, flo in ADVICE:
+        if sub in k:
+            if sky_zone and sub in ADVICE_SKY:
+                fhi, flo = ADVICE_SKY[sub]
+            return (hi, fhi) if miss > 0 else (lo, flo)
+    return "ok", ""
 
 
 def compare(ref, comp, top=8):
@@ -719,10 +741,7 @@ def compare(ref, comp, top=8):
             miss = (cv / rv - 1.0) / tol if abs(rv) > 1e-6 else 0.0
         verdict, fix = "ok", ""
         if abs(miss) > 1.0:
-            for sub, hi, lo, fhi, flo in ADVICE:
-                if sub in k:
-                    verdict, fix = (hi, fhi) if miss > 0 else (lo, flo)
-                    break
+            verdict, fix = advice(k, miss)
         rows.append({"key": k, "ref": rv, "yours": cv, "miss": miss, "verdict": verdict, "fix": fix})
     rows.sort(key=lambda r: -abs(r["miss"]))
     return rows
