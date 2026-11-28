@@ -85,8 +85,8 @@ def knob_lines():
     add('addUserKnob {26 intro l "" +STARTLINE T %s}'
         % q("1. Plug your result into comp and the reference into ref. "
             "2. Press <b>detect regions</b> and check the horizon and sun handles in the Regions views. "
-            "3. Pick the <b>starting look</b> nearest your shot (Aerial Day, Aerial Sunset) and press <b>apply starting look</b>, "
-            "then press <b>match all</b>. "
+            "3. If your shot is from high above toward a low sun, pick the <b>starting look</b> Aerial Sunset and "
+            "press <b>apply starting look</b>. Then press <b>match all</b>. "
             "4. Read the readout: each line says what is off and which Easy slider on which tool moves it. "
             "Nudge it, press <b>measure</b> again."))
     add('addUserKnob {4 view t %s M {%s}}' % (
@@ -147,13 +147,11 @@ def knob_lines():
     add('addUserKnob {1 clouds_node l "clouds node" t %s -STARTLINE}'
         % q("The EzCloudGen to drive. Empty: the nearest one above the comp input. Pick the layer to move "
             "with its 'easy layer' menu."))
-    add('addUserKnob {4 start_look l "starting look" t %s M {"Aerial Day" "Aerial Sunset"} +STARTLINE}'
-        % q("A starting point for a kind of shot, set on every tool before match all. Aerial Day: a "
-            "fair-weather day from high above (EzCloudGen: cumulus above the camera; EzSunGlow: the sun's core "
-            "on). Aerial Sunset: from "
+    add('addUserKnob {4 start_look l "starting look" t %s M {"Aerial Sunset"} +STARTLINE}'
+        % q("A starting point for a kind of shot, set on every tool before match all. Aerial Sunset: from "
             "high above toward a low sun (EzAtmosScatter: thicker, taller haze; EzDepthHaze: its Aerial "
             "Sunset look; EzCloudGen: layer 1 off). From midday defaults the Easy sliders can't reach a sunset "
-            "aerial."))
+            "aerial. Other shots: skip it and press match all from the tools' defaults."))
     add('addUserKnob {22 start_look_btn l "apply starting look" t %s T %s -STARTLINE}'
         % (q("Applies the starting look through each tool's own look (EzAtmosScatter 1.3+, EzDepthHaze "
              "1.13+), centring their Easy sliders on it. 'undo match' doesn't undo it: use Nuke's undo."),

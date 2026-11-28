@@ -10,13 +10,8 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
    letterbox bars).
 2. Press **detect regions**. Pick **view: Regions (Reference)** and **Regions (Comp)** and check
    the horizon line and the sun ring; drag the handles if they're off.
-3. Pick the **starting look** nearest your shot and press **apply starting look**, then press
-   **match all** (2 to 3 minutes, up to about 3 with every tool in the comp):
-
-   | your shot | starting look |
-   |---|---|
-   | from high above, a day with cumulus | Aerial Day |
-   | from high above, toward a low sun (sunset, sunrise) | Aerial Sunset |
+3. Sunset or sunrise from high above: pick starting look **Aerial Sunset**, press **apply
+   starting look**. Any other shot: skip the look. Then press **match all** (2 to 3 minutes).
 4. Read the **readout**. Each line names a zone, what's off, and the fix, e.g.
    *far away R/B 0.71 vs 0.62: too warm: lower warmth (EzDepthHaze Easy): match haze*. Nudge
    that Easy slider on that tool (or press the match button named), then press **measure**.
@@ -40,13 +35,15 @@ camera or the handles.
 
 ## Status
 
-v0.10.5: a second starting look, **Aerial Day** (EzAtmosScatter 1.4, EzDepthHaze 1.14, EzCloudGen
-0.56 with the cumulus above the camera, EzSunGlow's core on). The readout warns when EzCloudGen's
+v0.10.5: the readout warns when EzCloudGen's
 deck is under the camera, or the reference has cloud in the sky and the comp none, and names the
 fix; a glow hint names the strength slider while it's at 0; a hint that would move a slider
 against a bigger miss's hint on the same slider says so (the match button balances those). When the comp's sky is clipped to white and the reference's isn't, the
 readout's first line says to lower EzAtmosScatter's exposure (clouds and the sun glow can't be
 read on a white sky). If the sky goes white after match all, press undo match or lower exposure.
+Known limit: day shots with cumulus have no starting look yet. From defaults, match all brings the
+sky, haze and horizon close (our test render: 5 / 19 / 10 %) but not the sun glow (70 %) or the
+cloud. If the sky goes white, press undo match.
 
 v0.10.4: every readout hint names an Easy slider and its tool (sky and horizon warmth and
 brightness to EzAtmosScatter, the land's to EzDepthHaze), or says there's no Easy slider for it;

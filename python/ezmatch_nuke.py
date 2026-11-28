@@ -235,8 +235,8 @@ def _deck_below_camera(n):
     if base >= cam:
         return None
     return ("Clouds: EzCloudGen's layer 1 base (%.0f m) is under the camera (%.0f m), so its clouds show only "
-            "as a strip along the horizon. For cloud in the sky pick starting look 'Aerial Day' (or raise "
-            "'base' above the camera), then match all." % (base, cam))
+            "as a strip along the horizon. For cloud in the sky raise 'base' on "
+            "EzCloudGen above the camera, then match all." % (base, cam))
 
 
 def measure():
@@ -964,9 +964,8 @@ def match_all():
 
 
 # EzSunGlow's starting looks (its Easy knobs). Aerial Sunset leaves it as it is (match all finds
-# the glow from there); Aerial Day turns the sun's core on (planner r19, pass 1's values: on our
-# fair-weather render they gave the glow 18% after match all, against 24% with core 0.3 / bloom 0.2).
-GLOW_LOOKS = {"Aerial Day": {"core": 0.5, "core_size": 1.5, "bloom": 0.1, "bloom_size": 8.0}}
+# the glow from there). No look sets EzSunGlow yet; the parked day look's row is in planner r19.
+GLOW_LOOKS = {}
 
 
 def start_from_look():

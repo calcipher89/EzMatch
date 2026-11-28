@@ -87,7 +87,10 @@ def main():
     ref = {"cloud cover": 0.4, "cloud lit L/sky": 1.2, "far away R/B": 0.6}
     comp = {"cloud cover": 0.0, "cloud lit L/sky": 0.5, "far away R/B": 0.75}
     rows = L.compare(ref, comp)
-    ok &= check_named("no cloud: warning first", rows[0].get("fix", ""), "Aerial Day")
+    ok &= check_named("no cloud: warning first", rows[0].get("fix", ""), "raise 'base'")
+    texts = " ".join([L.NO_CLOUD, L.SKY_CLIPPED] + [str(a) for a in L.ADVICE]
+                     + [str(a) for a in getattr(L, "ADVICE_SKY", [])])
+    ok &= check_named("no parked look named in hints", str(texts.count("Aerial Day")), "0", exact=True)
     ok &= check_named("no cloud: no cloud hint", " ".join(r["fix"] for r in rows if r["key"].startswith("cloud ")).strip(), "", exact=True)
     # Two land keys pulling EzDepthHaze haze opposite ways: the smaller one says it conflicts; the
     # r18 right hint (far toward sun R/B -> lower warmth) is untouched and ranks first.

@@ -747,9 +747,9 @@ SKY_ZONES_ALL = ("sky low away", "sky low toward sun", "sky mid away", "sky mid 
 SKY_CLIPPED = ("lower exposure (EzAtmosScatter Easy): match sky. The comp's sky is clipped to white, so clouds and "
                "sun glow can't be read.")
 
-NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's deck may be "
-            "under the camera). Pick starting look 'Aerial Day' (or raise 'base' on EzCloudGen above "
-            "the camera), then match all.")
+NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's layer 1 may be "
+            "off, or its deck under the camera). Turn layer 1 on and raise 'base' on EzCloudGen above the "
+            "camera, then match all.")
 
 
 def compare(ref, comp, top=8, state=None):
