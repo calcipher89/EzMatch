@@ -243,7 +243,7 @@ def scripted_mode():
         rows = [r for r in readout_rows(ns, m) if r["verdict"] not in ("ok", "not compared", "info")]
         pick = None
         for r in rows:
-            if r.get("conflict") or r.get("warning"):
+            if r.get("conflict") or (r.get("warning") and r["key"] != "sky clipped"):
                 continue
             mm = FIX.match(r.get("fix") or "")
             if mm and (r["key"], mm.group(1)) not in tried:
@@ -270,7 +270,8 @@ def scripted_mode():
         act({"action": "easy", "tool": tool, "slider": label, "value": v1})
         act({"action": "press", "button": "measure"})
         after = dict((x["key"], x) for x in readout_rows(ns, m))
-        miss1 = abs(after.get(r["key"], {}).get("miss", miss0))
+        # The clipped-sky warning is gone once the sky is down: that's its miss going to 0.
+        miss1 = abs(after.get(r["key"], {}).get("miss", 0.0 if r["key"] == "sky clipped" else miss0))
         typ1 = typical(ns, m, kind)
         right = miss1 < miss0 and not (typ1 > typ0 + 0.01)
         hints.append({"key": r["key"], "fix": r["fix"], "slider": "%s %s" % (tool, label), "from": round(v0, 3),

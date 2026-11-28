@@ -252,7 +252,7 @@ def measure():
         rows = compare(res[REF]["desc"], res[COMP]["desc"], state=_tool_state(n))
     deck = _deck_below_camera(n)
     if deck:
-        rows = [r for r in rows if not r.get("warning")]
+        rows = [r for r in rows if not (r.get("warning") and r["key"] == "clouds")]
         rows.insert(0, {"key": "clouds", "ref": None, "yours": None, "miss": 99.0, "verdict": "deck under the camera",
                         "fix": deck, "warning": True})
     n["readout"].setValue(_html(rows, int(n["readout_rows"].value())))

@@ -742,6 +742,11 @@ def _fix_slider(fix):
 ONE_SIDE_EXPOSURE = False  # planner r20: a land L/sky exposure hint on one side only is demoted (off: the round-2 replay could not show it marking the wrong row)
 ONE_SIDE_TOL = 0.5         # the other side must miss the same way by this many tolerances
 
+SKY_ZONES_ALL = ("sky low away", "sky low toward sun", "sky mid away", "sky mid toward sun", "horizon away",
+                 "horizon toward sun")
+SKY_CLIPPED = ("lower exposure (EzAtmosScatter Easy): match sky. The comp's sky is clipped to white, so clouds and "
+               "sun glow can't be read.")
+
 NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's deck may be "
             "under the camera). Pick starting look 'Aerial Day' (or raise 'base' on EzCloudGen above "
             "the camera), then match all.")
@@ -780,7 +785,19 @@ def compare(ref, comp, top=8, state=None):
     rows.sort(key=lambda r: -abs(r["miss"]))
     no_cloud = (ref.get("cloud cover") or 0) > 0.1 and comp.get("cloud cover") is not None and \
         (comp.get("cloud cover") or 0) <= 0.01
-    if no_cloud:
+    clipped = [z for z in SKY_ZONES_ALL
+               if (comp.get(z + " raw L") or 0.0) >= ANCHOR_CLIP and 1e-6 < (ref.get(z + " raw L") or 0.0) < ANCHOR_CLIP]
+    if len(clipped) >= 2:
+        # A white sky hides the clouds and reads as a huge sun core: say so first, and drop the
+        # hints that can't work until it's down (acceptance 3, a day sky after match all).
+        for r in rows:
+            if (r["key"].startswith("cloud") or "clip radius" in r["key"]) and \
+                    r["verdict"] not in ("ok", "not compared", "info"):
+                r["verdict"], r["fix"] = "not compared", ""
+        rows.insert(0, {"key": "sky clipped", "ref": None, "yours": None, "miss": 98.0,
+                        "verdict": "the comp's sky is clipped to white (%s)" % ", ".join(clipped),
+                        "fix": SKY_CLIPPED, "warning": True})
+    if no_cloud and len(clipped) < 2:
         for r in rows:
             if r["key"].startswith("cloud") and r["verdict"] not in ("ok", "not compared", "info"):
                 r["verdict"], r["fix"] = "not compared", ""

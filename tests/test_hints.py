@@ -97,6 +97,18 @@ def main():
     ok &= check_named("first row is the warmth hint", rows[0]["fix"], "lower warmth (EzDepthHaze Easy)")
     conf = [r for r in rows if r.get("conflict")]
     ok &= check_named("a conflicting haze hint is marked", conf[0]["fix"] if conf else "", "conflicts with")
+    # The comp's sky clipped where the reference's isn't: one warning first (an Easy slider
+    # hint), and the glow core and cloud hints dropped.
+    ref = {"sky low toward sun raw L": 0.8, "sky mid toward sun raw L": 0.7, "horizon toward sun raw L": 0.85,
+           "sun clip radius %W": 1.0, "cloud cover": 0.4, "far away R/B": 0.6}
+    comp = {"sky low toward sun raw L": 0.99, "sky mid toward sun raw L": 0.98, "horizon toward sun raw L": 0.9,
+            "sun clip radius %W": 9.0, "cloud cover": 0.0, "far away R/B": 0.75}
+    rows = L.compare(ref, comp)
+    ok &= check_named("clipped: warning first", rows[0].get("fix", ""), "lower exposure (EzAtmosScatter Easy): match sky")
+    ok &= check_named("clipped: it names a slider", str(check_fix(rows[0]["fix"].split(". ")[0])), "None", exact=True)
+    ok &= check_named("clipped: no core / cloud hints",
+                      " ".join(r["fix"] for r in rows if r["key"].startswith("cloud") or "clip radius" in r["key"]).strip(), "",
+                      exact=True)
     # One side only: 'far away L/sky' too bright while 'far toward sun L/sky' is fine -> demoted;
     # both sides too bright -> the exposure hint stands.
     ref = {"far away L/sky": 0.50, "far toward sun L/sky": 0.60, "near away L/sky": 0.40, "near toward sun L/sky": 0.50}
