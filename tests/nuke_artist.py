@@ -91,7 +91,7 @@ def target_and_comp(ns, m):
 
 def readout_rows(ns, m):
     ref, comp = target_and_comp(ns, m)
-    return ns["compare"](ref, comp) if ref and comp else []
+    return ns["compare"](ref, comp, state=ns["_tool_state"](m)) if ref and comp else []
 
 
 def typical(ns, m, kind):
@@ -243,6 +243,8 @@ def scripted_mode():
         rows = [r for r in readout_rows(ns, m) if r["verdict"] not in ("ok", "not compared", "info")]
         pick = None
         for r in rows:
+            if r.get("conflict") or r.get("warning"):
+                continue
             mm = FIX.match(r.get("fix") or "")
             if mm and (r["key"], mm.group(1)) not in tried:
                 pick = (r, mm)

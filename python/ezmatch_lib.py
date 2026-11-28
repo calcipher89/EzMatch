@@ -685,8 +685,8 @@ ADVICE = [
      "lower haze (EzDepthHaze Easy): match haze; if still soft, the scene's texture, not a tool"),
     ("contrast", "too crisp", "too flat",
      "raise haze (EzDepthHaze Easy): match haze", "lower haze (EzDepthHaze Easy): match haze"),
-    (" L/sky", "too bright", "too dark", "lower exposure or haze (EzDepthHaze Easy): match haze",
-     "raise exposure or haze (EzDepthHaze Easy): match haze"),
+    (" L/sky", "too bright", "too dark", "lower exposure (EzDepthHaze Easy): match haze",
+     "raise exposure (EzDepthHaze Easy): match haze"),
     ("R/B", "too warm", "too cool", "lower warmth (EzDepthHaze Easy): match haze",
      "raise warmth (EzDepthHaze Easy): match haze"),
     ("G/M", "too green", "too magenta", "no Easy slider: raise 'ozone' (EzAtmosScatter Advanced)",
@@ -706,18 +706,49 @@ ADVICE_SKY = {
 }
 
 
-def advice(k, miss):
-    """(verdict, fix) for a key that misses by `miss` tolerances (sign: too high > 0)."""
+def advice(k, miss, state=None):
+    """(verdict, fix) for a key that misses by `miss` tolerances (sign: too high > 0). state: what
+    the tools are set to, where a hint depends on it ({"glow_core": .., "glow_bloom": ..}): a size
+    slider does nothing while its strength is 0, so the hint names the strength."""
+    state = state or {}
     sky_zone = k.startswith("sky ") or k.startswith("horizon ")
     for sub, hi, lo, fhi, flo in ADVICE:
         if sub in k:
             if sky_zone and sub in ADVICE_SKY:
                 fhi, flo = ADVICE_SKY[sub]
+            if sub == "clip radius" and state.get("glow_core") == 0:
+                flo = "raise sun core (EzSunGlow Easy): match sun glow"
+                fhi = "lower exposure (EzAtmosScatter Easy): match sky"
+            if sub == "glow" and state.get("glow_bloom") == 0:
+                flo = "raise bloom (EzSunGlow Easy): match sun glow"
             return (hi, fhi) if miss > 0 else (lo, flo)
     return "ok", ""
 
 
-def compare(ref, comp, top=8):
+FIX_RE = None
+
+
+def _fix_slider(fix):
+    """(tool, first slider, +1/-1) a fix names, or None."""
+    import re
+    global FIX_RE
+    FIX_RE = FIX_RE or re.compile(r"^(raise|lower) (.+?) \((\w+) Easy\)")
+    m = FIX_RE.match(fix or "")
+    if not m:
+        return None
+    return m.group(3), m.group(2).split(" or ")[0], 1 if m.group(1) == "raise" else -1
+
+
+NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's deck may be "
+            "under the camera). Pick starting look 'Aerial Day' (or raise 'base' on EzCloudGen above "
+            "the camera), then match all.")
+
+
+def compare(ref, comp, top=8, state=None):
+    """Rows per key, worst first. A hint that moves a slider the opposite way to a bigger miss's
+    hint on the same slider is marked 'conflict' (and says so): match <tool> balances those. With
+    cloud in the reference's sky and none in the comp's, the cloud hints are dropped and the first
+    row says why (NO_CLOUD)."""
     rows = []
     for k, rv in ref.items():
         cv = comp.get(k)
@@ -741,9 +772,29 @@ def compare(ref, comp, top=8):
             miss = (cv / rv - 1.0) / tol if abs(rv) > 1e-6 else 0.0
         verdict, fix = "ok", ""
         if abs(miss) > 1.0:
-            verdict, fix = advice(k, miss)
+            verdict, fix = advice(k, miss, state)
         rows.append({"key": k, "ref": rv, "yours": cv, "miss": miss, "verdict": verdict, "fix": fix})
     rows.sort(key=lambda r: -abs(r["miss"]))
+    no_cloud = (ref.get("cloud cover") or 0) > 0.1 and comp.get("cloud cover") is not None and \
+        (comp.get("cloud cover") or 0) <= 0.01
+    if no_cloud:
+        for r in rows:
+            if r["key"].startswith("cloud") and r["verdict"] not in ("ok", "not compared", "info"):
+                r["verdict"], r["fix"] = "not compared", ""
+        rows.insert(0, {"key": "clouds", "ref": ref.get("cloud cover"), "yours": comp.get("cloud cover"),
+                        "miss": 99.0, "verdict": "no cloud in the comp's sky", "fix": NO_CLOUD, "warning": True})
+    seen = {}
+    for r in rows:
+        f = _fix_slider(r.get("fix"))
+        if f is None or r["verdict"] in ("ok", "not compared", "info"):
+            continue
+        tool, slider, sign = f
+        first = seen.get((tool, slider))
+        if first is None:
+            seen[(tool, slider)] = (sign, r["key"])
+        elif first[0] != sign:
+            r["conflict"] = first[1]
+            r["fix"] += " (conflicts with '%s': leave %s, the match button balances these)" % (first[1], slider)
     return rows
 
 
@@ -751,6 +802,9 @@ def format_rows(rows, top=8):
     out = []
     for r in rows[:top]:
         if r["verdict"] in ("ok", "not compared", "info"):
+            continue
+        if r.get("warning"):
+            out.append(r["fix"])
             continue
         out.append("%-34s %6.3f vs %6.3f  %s: %s" % (r["key"], r["yours"], r["ref"], r["verdict"], r["fix"]))
     return "\n".join(out) or "all measured zones within tolerance"

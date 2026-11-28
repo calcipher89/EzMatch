@@ -10,8 +10,13 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
    letterbox bars).
 2. Press **detect regions**. Pick **view: Regions (Reference)** and **Regions (Comp)** and check
    the horizon line and the sun ring; drag the handles if they're off.
-3. Low sun (sunset, sunrise)? Pick **starting look** Aerial Sunset and press **apply starting
-   look**. By day, skip this. Then press **match all** (about 2 minutes).
+3. Pick the **starting look** nearest your shot and press **apply starting look**, then press
+   **match all** (about 2 minutes):
+
+   | your shot | starting look |
+   |---|---|
+   | from high above, a day with cumulus | Aerial Day |
+   | from high above, toward a low sun (sunset, sunrise) | Aerial Sunset |
 4. Read the **readout**. Each line names a zone, what's off, and the fix, e.g.
    *far away R/B 0.71 vs 0.62: too warm: lower warmth (EzDepthHaze Easy): match haze*. Nudge
    that Easy slider on that tool (or press the match button named), then press **measure**.
@@ -34,6 +39,12 @@ A line that says "no Easy slider" names an Advanced knob; "framing, not a tool" 
 camera or the handles.
 
 ## Status
+
+v0.10.5: a second starting look, **Aerial Day** (EzAtmosScatter 1.4, EzDepthHaze 1.14, EzCloudGen
+0.56 with the cumulus above the camera, EzSunGlow's core on). The readout warns when EzCloudGen's
+deck is under the camera, or the reference has cloud in the sky and the comp none, and names the
+fix; a glow hint names the strength slider while it's at 0; a hint that would move a slider
+against a bigger miss's hint on the same slider says so (the match button balances those).
 
 v0.10.4: every readout hint names an Easy slider and its tool (sky and horizon warmth and
 brightness to EzAtmosScatter, the land's to EzDepthHaze), or says there's no Easy slider for it;

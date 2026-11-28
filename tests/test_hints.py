@@ -41,6 +41,12 @@ def check_fix(fix):
     return None
 
 
+def check_named(what, got, want, exact=False):
+    good = (got == want) if exact else (want in got)
+    print("%-36s %-70s %s" % (what, got[:70], "ok" if good else "FAIL (want %r)" % want))
+    return good
+
+
 def main():
     ok = True
     fixes = []
@@ -70,6 +76,27 @@ def main():
                and k not in L.INFO_ONLY]
     ok &= not missing
     print("keys with no hint:", missing or "none")
+    # Size sliders do nothing at 0 strength: the hint names the strength.
+    _, fix = L.advice("sun clip radius %W", -2.0, {"glow_core": 0.0})
+    ok &= check_named("core 0: raise sun core", fix, "raise sun core (EzSunGlow Easy)")
+    _, fix = L.advice("glow L(.25W)/L(.09W)", -2.0, {"glow_bloom": 0.0})
+    ok &= check_named("bloom 0: raise bloom", fix, "raise bloom (EzSunGlow Easy)")
+    _, fix = L.advice("sun clip radius %W", -2.0, {"glow_core": 0.4})
+    ok &= check_named("core on: core size", fix, "raise core size (EzSunGlow Easy)")
+    # Cloud in the reference's sky and none in the comp's: one warning first, no cloud hints.
+    ref = {"cloud cover": 0.4, "cloud lit L/sky": 1.2, "far away R/B": 0.6}
+    comp = {"cloud cover": 0.0, "cloud lit L/sky": 0.5, "far away R/B": 0.75}
+    rows = L.compare(ref, comp)
+    ok &= check_named("no cloud: warning first", rows[0].get("fix", ""), "Aerial Day")
+    ok &= check_named("no cloud: no cloud hint", " ".join(r["fix"] for r in rows if r["key"].startswith("cloud ")).strip(), "", exact=True)
+    # Two land keys pulling EzDepthHaze haze opposite ways: the smaller one says it conflicts; the
+    # r18 right hint (far toward sun R/B -> lower warmth) is untouched and ranks first.
+    ref = {"far toward sun R/B": 0.60, "far toward sun contrast": 0.20, "near away detail": 0.30}
+    comp = {"far toward sun R/B": 0.85, "far toward sun contrast": 0.30, "near away detail": 0.20}
+    rows = [r for r in L.compare(ref, comp) if r["verdict"] not in ("ok", "not compared", "info")]
+    ok &= check_named("first row is the warmth hint", rows[0]["fix"], "lower warmth (EzDepthHaze Easy)")
+    conf = [r for r in rows if r.get("conflict")]
+    ok &= check_named("a conflicting haze hint is marked", conf[0]["fix"] if conf else "", "conflicts with")
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
