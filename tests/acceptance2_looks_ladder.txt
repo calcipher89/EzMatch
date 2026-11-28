@@ -1,0 +1,18 @@
+Acceptance 2, starting-look ladder (measure only). EzMatch 0.10.2 (cdd1d19), EzAtmosScatter 1.3.0, EzDepthHaze 1.13.0, NukeX 15.1v3 GPU,
+2026-11-28. Numbers only. Rocky true defaults + Aerial Sunset starting look + match all #1 (rebuilt: same numbers as 81b202b), then one
+EzDepthHaze change at a time; measure after each. Reference: Jeff's photo (not in this repo). Horizon = rms of horizon toward sun / away
+L/sky and R/B; "not compared" when the comp's horizon zones read as cloud (clear shares shown).
+Step 5 = the best of 1-4 by sky + haze + glow + horizon (uncompared horizon counted 100) with the EzCloudGen node disabled.
+
+LAD 0 look+match_all_1                 sky 8.6% haze 20.9% glow 8.6% horizon not compared | clear: horizon away 0.00 (photo 0.50), horizon toward sun 0.00 (photo 1.00) | haze_amount 0.193 fog_density 0.1077 noise 0.70
+LAD 1 no_fog_no_noise                  sky 8.6% haze 34.6% glow 8.6% horizon not compared | clear: horizon away 0.00 (photo 0.50), horizon toward sun 0.00 (photo 1.00) | haze_amount 0.193 fog_density 0.0000 noise 0.00
+LAD 2 r27_fog_knobs                    sky 8.6% haze 35.5% glow 8.6% horizon not compared | clear: horizon away 0.00 (photo 0.50), horizon toward sun 0.00 (photo 1.00) | haze_amount 0.193 fog_density 0.1077 noise 0.70
+LAD 3 r27_fog+haze_0.3                 sky 8.6% haze 33.3% glow 8.6% horizon not compared | clear: horizon away 0.00 (photo 0.50), horizon toward sun 0.00 (photo 1.00) | haze_amount 0.300 fog_density 0.1077 noise 0.70
+LAD 4 no_fog_noise+haze_0.3            sky 8.6% haze 32.1% glow 8.6% horizon not compared | clear: horizon away 0.00 (photo 0.50), horizon toward sun 0.00 (photo 1.00) | haze_amount 0.300 fog_density 0.0000 noise 0.00
+LAD best of 1-4 (sky + haze + glow + horizon, uncompared horizon counted 100): step 4
+LAD 5 step4+clouds_off                 sky 11.8% haze 22.0% glow 8.5% horizon 24.2% | clear: horizon away 0.97 (photo 0.50), horizon toward sun 0.58 (photo 1.00) | haze_amount 0.300 fog_density 0.0000 noise 0.00
+LAD DONE
+
+HAZE PER ZONE (miss vs photo)
+
+SKY HORIZON KEYS, STEP 5
