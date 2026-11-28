@@ -786,8 +786,8 @@ RUN_BUDGET = 165.0   # match all's whole run, seconds (its limit is 3 minutes)
 _TRY_TIME = [None]   # the last try's render + read time, for match all's run budget
 
 
-def _picture_miss(n):
-    """Typical miss of the comp against the reference (or loaded look) over every kind's keys the
+def _picture_miss(n, kinds=("sky", "haze", "clouds", "glow")):
+    """Typical miss of the comp against the reference (or loaded look) over the kinds' keys the
     reference shows; a key the comp doesn't show counts at LOST_KEY. None when there's nothing."""
     try:
         ref = _ref_desc(n)
@@ -798,7 +798,7 @@ def _picture_miss(n):
     except Exception:
         return None
     keys = []
-    for kind in ("sky", "haze", "clouds", "glow"):
+    for kind in kinds:
         for k_ in TOOLS[kind]["keys"]():
             if k_ not in keys:
                 keys.append(k_)
@@ -806,6 +806,35 @@ def _picture_miss(n):
     got = residuals(ref, comp, keys)
     e = [(g if g is not None else LOST_KEY) for s_, g in zip(shown, got) if s_ is not None]
     return (sum(x * x for x in e) / len(e)) ** 0.5 if e else None
+
+
+SKY_GUARD = True     # match all keeps the sky where it started (planner r17)
+SKY_KEEP = 0.01      # a step may raise the sky's typical miss by this much before its sky sliders go back
+SKY_GUARDED = ("base", "sky")
+
+
+def _sky_state(n):
+    """The sky tool's nodes, their stored code, and their Easy slider values (None without one)."""
+    try:
+        nodes = find_tool(n, "sky")
+    except Exception:
+        return None
+    return nodes, [_api(h) for h in nodes], dict((s_[0], nodes[0][s_[0]].value()) for s_ in SKY_SLIDERS)
+
+
+def _sky_guard(n, label, before, start_sky):
+    """After a step that moved the sky: if the sky's typical miss is now over the run's start by
+    more than SKY_KEEP, put the sky tool's sliders back to before the step (the other tools' stay).
+    Returns a report line, or None."""
+    if not SKY_GUARD or before is None or start_sky is None:
+        return None
+    now = _picture_miss(n, ("sky",))
+    if now is None or now <= start_sky + SKY_KEEP:
+        return None
+    nodes, apis, vals = before
+    _set(nodes, apis, vals)
+    return ("match %s: kept the sky where it was (this step would have cost it %.0f points: %.0f%% -> %.0f%%)"
+            % (TITLES.get(label, label), 100 * (now - start_sky), 100 * start_sky, 100 * now))
 
 
 def match_all():
@@ -822,6 +851,9 @@ def match_all():
     stopped = False
     base_skipped = False
     start_miss = _picture_miss(n)
+    start_sky = _picture_miss(n, ("sky",)) if SKY_GUARD else None
+    base_reverted = False
+
     def present(kind):
         kinds = [p_[0] for p_ in BASE_PARTS] if kind == "base" else [kind]
         found = 0
@@ -853,6 +885,10 @@ def match_all():
             # (0.10.0 held the sky's haze and gave the sky 16 renders here: 58-62 s steps that
             # ended neutral on the demo deck; planner r11 put back the 0.9.0 lines.)
             stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
+        elif base_reverted and label == "haze":
+            # The base's sky part went back: the haze rest moves every haze slider.
+            stage = dict((k_, v_) for k_, v_ in stage.items() if k_ not in ("hold", "prior", "first"))
+        before = _sky_state(n) if label in SKY_GUARDED and start_sky is not None else None
         res = _match(kind if kind != "base" else "sky", quiet=True, chain=True, stage=stage)
         if label == "base" and res and res.startswith("skipped"):
             base_skipped = True
@@ -860,14 +896,23 @@ def match_all():
         if res and res.startswith("cancelled"):
             stopped = True
             break
+        line = _sky_guard(n, label, before, start_sky) if res and not res.startswith("skipped") else None
+        if line:
+            out.append(line)
+            if label == "base":
+                base_reverted = True
     # Each tool moves the others' zones a little: a second, short pass on sky and haze together,
     # only where the base moved something, still misses, and there's time (0.10.0's second
     # passes cost ~45 s and ended where they started).
-    if not stopped and not base_skipped and _MOVED.get("base") and time.time() - t0 < 120 and \
+    if not stopped and not base_skipped and not base_reverted and _MOVED.get("base") and time.time() - t0 < 120 and \
             max(_LAST.get("sky") or 0.0, _LAST.get("haze") or 0.0, _LAST.get("base") or 0.0) > 0.05:
         label, kind, stage = _all_steps()[0]
+        before = _sky_state(n) if start_sky is not None else None
         res = _match("sky", quiet=True, chain=True, second=True, stage=dict(stage, max_renders=6))
         out.append("match %s, second pass: %s" % (TITLES["base"], res))
+        line = _sky_guard(n, "base", before, start_sky) if res and not res.startswith("skipped") else None
+        if line:
+            out.append(line)
     # The whole run: the picture's numbers get closer, or every slider goes back.
     if not stopped and start_miss is not None:
         end_miss = _picture_miss(n)
@@ -879,6 +924,51 @@ def match_all():
             out.append("Overall typical miss %.0f%% -> %.0f%%." % (100 * start_miss, 100 * end_miss))
     text = "EzMatch: match all (%.0f s)\n\n" % (time.time() - t0) + "\n\n".join(out)
     nuke.message(text + "\n\n'undo match' puts every slider back.")
+    return text
+
+
+def start_from_look():
+    """'apply starting look': each tool's own starting look (EzAtmosScatter's 'starting look',
+    EzDepthHaze's 'look' preset, EzCloudGen's 'starting look' on layer 1), through its stored code, then its Easy sliders centred on it."""
+    n = _group()
+    name = n["start_look"].value() if n.knob("start_look") is not None else "Aerial Sunset"
+    done, missing = [], []
+    undo = nuke.Undo()
+    undo.begin("EzMatch: starting look")
+    try:
+        for kind in ("sky", "haze", "clouds"):
+            try:
+                nodes = find_tool(n, kind)
+            except ValueError as e:
+                missing.append(str(e))
+                continue
+            for h in nodes:
+                api = _api(h)
+                if kind in ("sky", "clouds"):
+                    if api is None or "apply_look" not in api or h.knob("easy_look") is None:
+                        missing.append("%s has no starting looks (%s)." % (
+                            h.name(), "EzAtmosScatter 1.3 or later" if kind == "sky" else "EzCloudGen 0.55 or later"))
+                        continue
+                    h["easy_look"].setValue(name)
+                    got = api["apply_look"](h, name)
+                    if isinstance(got, str) and "(" in got:
+                        # EzAtmosScatter names the role it picked from its wiring.
+                        done.append("%s %s" % (h.name(), got[got.index("("):]))
+                        continue
+                else:
+                    if api is None or "apply_look" not in api or name not in h["preset"].values():
+                        missing.append("%s has no '%s' look (EzDepthHaze 1.13 or later)." % (h.name(), name))
+                        continue
+                    h["preset"].setValue(name)
+                    api["apply_look"](h)
+                done.append(h.name())
+    finally:
+        undo.end()
+    n["match_undo"].setValue("")
+    measure()
+    text = ("EzMatch: starting look '%s' on %s." % (name, ", ".join(done) or "nothing") +
+            ("\n\n" + "\n".join(missing) if missing else "") + "\n\nNow press match all.")
+    nuke.message(text)
     return text
 
 

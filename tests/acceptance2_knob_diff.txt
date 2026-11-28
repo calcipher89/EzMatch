@@ -1,0 +1,89 @@
+Acceptance 2 (planner r14 step 0): knobs that differ between the Rocky scenes, text diff of the saved .nk files.
+r27      = _scenes/rocky_sunset/rocky_sunset_looks_draft.nk  (r27 approved settings, Easy-slider tool versions)
+defaults = _scenes/rocky_sunset/rocky_sunset_ezmatch_defaults.nk (every tool knob reset to a fresh node's value,
+           scene wiring kept; built 2026-11-27 by acceptance2_defaults.py)
+Every Easy slider is at neutral in both files. A value missing from a .nk is the knob default (shown as "default x").
+Groups: 1 = written by an Easy slider (the tool's easy_mode.apply_easy, slider named);
+        2 = other look knob, no Easy slider writes it;
+        3 = wiring.
+No knob of group 3 differs: the wiring knobs were kept identical (EzAtmosScatter passes, output_mapping, scene_scale,
+units_confirmed, sun_from=Axis, self_lit, camera_height; EzDepthHaze depth_type, depth_scale, units_confirmed,
+sky_distance).
+
+EzAtmosScatter 1.2.1 apply_easy (python/easy_mode.py), from easy_base:
+  easy_exposure -> sun_strength, sky_light;  easy_sky -> sky_amount;  easy_haze -> haze_amount;
+  easy_warmth -> sun_color;  easy_glow -> haze_glow_size;  easy_halo -> aureole.
+EzDepthHaze 1.12.0 apply_easy (python/easy_mode.py), from easy_base:
+  easy_exposure -> haze_color_gain;  easy_haze -> haze_amount;  easy_warmth -> haze_tint, sky_scatter;
+  easy_shadow -> shadow_fill, sky_scatter;  easy_shafts -> shadow_strength, penumbra, sun_scatter;
+  easy_glow -> sun_scatter;  easy_light -> surface_add, surface_strength;
+  easy_fog -> fog_density, fog_top, fog_softness;  easy_fog_height -> fog_top;  easy_fog_softness -> fog_softness;
+  easy_texture -> noise_amount, noise_on_haze;  easy_texture_scale -> noise_size;
+  easy_texture_detail -> noise_detail, noise_roughness;  easy_texture_sharpness -> noise_sharpness;
+  haze_mode -> Volumetric when textured or fog_density > 0.
+  (EzMatch's haze match moves only easy_haze, easy_exposure, easy_warmth, easy_glow.)
+
+node          knob                  r27                       defaults                  group
+Atmos         haze_amount           4                         1                         1 (easy_haze)
+Atmos         haze_glow_size        1.5                       1                         1 (easy_glow)
+Atmos         haze_height           2                         1.2                       2
+Atmos         easy_base             haze_amount 4.0, haze_glow_size 1.5 (others 1.0 / sun_color 1,1,1 / aureole 0)
+                                                              haze_amount 1.0, haze_glow_size 1.0   1 (the sliders' base)
+HazeAtmos     haze_amount           2                         1                         1 (easy_haze)
+HazeAtmos     haze_glow_size        0.5                       1                         1 (easy_glow)
+HazeAtmos     haze_height           2                         1.2                       2
+HazeAtmos     easy_base             haze_amount 2.0, haze_glow_size 0.5   haze_amount 1.0, haze_glow_size 1.0   1 (base)
+AtmosLatLong  haze_amount           2                         1                         1 (easy_haze)
+AtmosLatLong  haze_glow_size        1.5                       1                         1 (easy_glow)
+AtmosLatLong  haze_height           2                         1.2                       2
+AtmosLatLong  white_balance         0.05                      default 0                 2
+AtmosLatLong  easy_base             haze_amount 2.0, haze_glow_size 1.5   haze_amount 1.0, haze_glow_size 1.0   1 (base)
+CloudAtmos    haze_amount           4                         1                         1 (easy_haze)
+CloudAtmos    haze_glow_size        1.5                       1                         1 (easy_glow)
+CloudAtmos    haze_height           2                         1.2                       2
+CloudAtmos    white_balance         0.7                       default 0                 2
+CloudAtmos    easy_base             haze_amount 4.0, haze_glow_size 1.5   haze_amount 1.0, haze_glow_size 1.0   1 (base)
+  (sun_strength, sky_light, sky_amount, sun_color, aureole are equal in both: 1, 1, 1, 1 1 1, 0.)
+
+EzDepthHaze   haze_amount           0.3                       1                         1 (easy_haze)
+EzDepthHaze   haze_tint             0.97 1.05 0.97            1 1 1                     1 (easy_warmth)
+EzDepthHaze   sun_scatter           0.95                      1                         1 (easy_glow, easy_shafts)
+EzDepthHaze   shadow_strength       0.6                       1                         1 (easy_shafts)
+EzDepthHaze   penumbra              1.5                       0.5                       1 (easy_shafts)
+EzDepthHaze   fog_density           0.1                       default 0                 1 (easy_fog)
+EzDepthHaze   fog_top               2500                      1000                      1 (easy_fog, easy_fog_height)
+EzDepthHaze   fog_softness          400                       300                       1 (easy_fog_softness)
+EzDepthHaze   noise_amount          0.7                       default 0                 1 (easy_texture)
+EzDepthHaze   noise_on_haze         1                         0.3                       1 (easy_texture)
+EzDepthHaze   noise_size            8000                      2000                      1 (easy_texture_scale)
+EzDepthHaze   noise_sharpness       2                         1                         1 (easy_texture_sharpness)
+EzDepthHaze   haze_mode             Volumetric                default Fast              1 (set by fog/texture sliders)
+EzDepthHaze   match_to              Plate Sky                 default Atmos             2 (what the haze colour matches; near wiring)
+EzDepthHaze   height_model          Air + Aerosol             default Single            2
+EzDepthHaze   haze_start            3000                      default 0                 2
+EzDepthHaze   sun_scatter_color     1.25 0.95 0.6             1 1 1                     2
+EzDepthHaze   sky_light_from        Color                     default Atmos             2
+EzDepthHaze   sky_light_color       0.7 0.86 0.9              0.45 0.6 1                2
+EzDepthHaze   sky_tint              0.25                      default 0                 2
+EzDepthHaze   shadow_quality        High                      Normal                    2 (quality)
+EzDepthHaze   fog_brightness        0.7                       1                         2
+EzDepthHaze   fog_color             0.97 1.05 0.97            1 1 1                     2
+EzDepthHaze   fog_start             7                         default 0                 2
+EzDepthHaze   fog_start_fade        6                         5                         2
+EzDepthHaze   fog_soften            8                         default 0                 2
+EzDepthHaze   fog_horizon           true                      default false             2
+EzDepthHaze   fog_phase             Own                       default Haze              2
+EzDepthHaze   fog_top_variation     700                       default 0                 2
+EzDepthHaze   fog_top_erosion       0.3                       default 0                 2
+EzDepthHaze   fog_far_light         Plate Sky                 default Off               2
+EzDepthHaze   fog_far_distance      70                        40                        2
+EzDepthHaze   fog_far_brightness    0.85                      1                         2
+EzDepthHaze   noise_stretch         15                        3                         2
+  (EzDepthHaze holds no easy_base in either file: it is rebased when EzMatch first drives it.)
+
+Counts: EzAtmosScatter 4 nodes x (2 group-1 + easy_base) + haze_height (2) [+ white_balance (2) on AtmosLatLong, CloudAtmos];
+EzDepthHaze 13 group 1, 21 group 2, 0 group 3.
+
+EzMatch stored Jacobian: rocky_sunset_looks_draft.nk holds no EzMatch node (no match_jac / match_log).
+The only saved Rocky script with EzMatch, rocky_sunset_ezmatch0101_draft.nk (saved by the v0110 run, EzMatch 0.11.0
+code), has match_jac {"haze": null, "glow": null}: no base Jacobian stored.

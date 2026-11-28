@@ -6,6 +6,24 @@ in words what is off and which knob to try. It is the measuring half of the ezTo
 
 ## Status
 
+v0.10.3: **match all keeps the sky**: after the sky-and-haze step, the sky step and the second
+pass, if the sky's typical miss went up by over 1 point from the run's start, that step's sky
+sliders go back (the haze's stay) and the report says so.
+
+v0.10.2: **starting look** + **apply starting look**: sets every tool's own starting look before
+match all (Aerial Sunset: EzAtmosScatter 1.3's haze by each node's role, EzDepthHaze 1.13's Aerial
+Sunset look, EzCloudGen 0.55's layer 1 off), and centres their Easy sliders on it.
+
+Acceptance 2 (the Rocky sunset photo, from true midday defaults): pick 'Aerial Sunset', press
+**apply starting look**, then **match all**. In NukeX that ends at sky 8.8%, glow 5.5%, horizon
+13.6% in 134 s, against 14.5 / 34.4 / 18.1 for the hand-made look (r27).
+
+Known limit: the haze ends at 21.9%, against r27's 13.5. The mid-distance haze stays a little too
+warm and contrasty and the far haze a little too flat and cool, which are contrast misses no
+single Easy slider fixes. The look also leaves the clouds off, so the photo's high cloud bands
+are not there: turn EzCloudGen's layer 1 on and pick a high type by hand. From midday defaults
+without the starting look, match all gets the sky to about 19% and the horizon to about 31%.
+
 v0.10.1: match all matches the picture, not the settings. A step that would hide sky the
 reference shows is refused; a slider the picture can't pin stays near where it was (the haze
 amount in the sky-and-haze stage, the clouds' softness, underside and lit); and if the picture's

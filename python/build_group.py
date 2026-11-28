@@ -20,7 +20,7 @@ import node_layout  # noqa: E402
 from ezmatch_lib import DEFAULT_BANDS, PROXY_W  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.10.1"
+VERSION = "0.10.3"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzMatch.gizmo")
@@ -143,6 +143,14 @@ def knob_lines():
     add('addUserKnob {1 clouds_node l "clouds node" t %s -STARTLINE}'
         % q("The EzCloudGen to drive. Empty: the nearest one above the comp input. Pick the layer to move "
             "with its 'easy layer' menu."))
+    add('addUserKnob {4 start_look l "starting look" t %s M {"Aerial Sunset"} +STARTLINE}'
+        % q("A starting point for a kind of shot, set on every tool before match all. Aerial Sunset: from "
+            "high above toward a low sun (EzAtmosScatter: thicker, taller haze; EzDepthHaze: its Aerial "
+            "Sunset look). From midday defaults the Easy sliders can't reach a sunset aerial."))
+    add('addUserKnob {22 start_look_btn l "apply starting look" t %s T %s -STARTLINE}'
+        % (q("Applies the starting look through each tool's own look (EzAtmosScatter 1.3+, EzDepthHaze "
+             "1.13+), centring their Easy sliders on it. 'undo match' doesn't undo it: use Nuke's undo."),
+           q(button("start_from_look"))))
     add('addUserKnob {22 match_all_btn l "match all" t %s T %s +STARTLINE}'
         % (q("Matches sky and haze together first (the sky's exposure and warmth, the haze's amount and "
              "warmth: the haze veils the sky and the sky lights the haze), then the clouds, the rest of the "
