@@ -884,14 +884,14 @@ def match_all():
 
 def start_from_look():
     """'apply starting look': each tool's own starting look (EzAtmosScatter's 'starting look',
-    EzDepthHaze's 'look' preset), through its stored code, then its Easy sliders centred on it."""
+    EzDepthHaze's 'look' preset, EzCloudGen's 'starting look' on layer 1), through its stored code, then its Easy sliders centred on it."""
     n = _group()
     name = n["start_look"].value() if n.knob("start_look") is not None else "Aerial Sunset"
     done, missing = [], []
     undo = nuke.Undo()
     undo.begin("EzMatch: starting look")
     try:
-        for kind in ("sky", "haze"):
+        for kind in ("sky", "haze", "clouds"):
             try:
                 nodes = find_tool(n, kind)
             except ValueError as e:
@@ -899,9 +899,10 @@ def start_from_look():
                 continue
             for h in nodes:
                 api = _api(h)
-                if kind == "sky":
+                if kind in ("sky", "clouds"):
                     if api is None or "apply_look" not in api or h.knob("easy_look") is None:
-                        missing.append("%s has no starting looks (EzAtmosScatter 1.3 or later)." % h.name())
+                        missing.append("%s has no starting looks (%s)." % (
+                            h.name(), "EzAtmosScatter 1.3 or later" if kind == "sky" else "EzCloudGen 0.55 or later"))
                         continue
                     h["easy_look"].setValue(name)
                     api["apply_look"](h, name)
