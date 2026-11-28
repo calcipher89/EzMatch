@@ -94,9 +94,13 @@ def readout_rows(ns, m):
     return ns["compare"](ref, comp, state=ns["_tool_state"](m)) if ref and comp else []
 
 
+HORIZON_KEYS = ["horizon toward sun L/sky", "horizon away L/sky", "horizon toward sun R/B", "horizon away R/B"]
+
+
 def typical(ns, m, kind):
     ref, comp = target_and_comp(ns, m)
-    keys = ns["TOOLS"][kind]["keys"]()
+    # 'horizon' is not a tool: the readout's four horizon keys (acceptance 3's close bar).
+    keys = HORIZON_KEYS if kind == "horizon" else ns["TOOLS"][kind]["keys"]()
     res = [r for r in ns["residuals"](ref, comp, keys) if r is not None]
     return math.sqrt(sum((math.exp(r) - 1) ** 2 for r in res) / len(res)) if res else float("nan")
 
