@@ -1,0 +1,67 @@
+Acceptance 3 round 2 (planner r19, Aerial Day). NukeX 15.1v3 GPU, 2026-11-28. Numbers only.
+Builds (branch claude/project-thread-qw87ta): EzAtmosScatter 1.4.0 (ffd8969; rebuilt d53c28d; pass 2 4a15498), EzDepthHaze 1.14.0 (4224d80;
+rebuilt 20dc722), EzCloudGen 0.56.0 (aa59137; rebuilt afaedcf; pass 3 bb849d5), EzMatch 0.10.5 (9b03c7a; pass 2 69f6f88; pass 3 be460e3).
+Scenes (_scenes/ezmatch_acceptance3, not in this repo): R1_round2.nk = R1_defaults.nk, R2_round2.nk = R2_fairweather_defaults.nk, every
+ezTools node upgraded to these groups (same knobs, Easy rebased at neutral); re-upgraded after each pass.
+In R2 the atmos node 'Atmos' (Lat-long, feeding EzDepthHaze and EzCloudGen) takes the 'lighting lat-long' row (the role rule picks
+Lat-long first), 'Sky' the sky row, 'SkyLatLong' the lighting row.
+
+1. CHECK (R2 from true defaults, measure): first readout line = "Clouds: EzCloudGen's layer 1 base (1400 m) is under the camera (4300 m),
+   so its clouds show only as a strip along the horizon. For cloud in the sky pick starting look 'Aerial Day' (or raise 'base' above the
+   camera), then match all."  PASS
+
+2. AERIAL DAY TUNING ON R2 (sky / haze / clouds / glow / horizon %, cloud cover comp vs ref 0.646)
+  pass 1 (as shipped: atmos sky 1.5/1.5/1.0, haze 1.0/1.5/0.5, light 1.0/1.5/1.0; EzDepthHaze kept 0.3 / 3000; EzCloudGen base camera+1700;
+          EzSunGlow core 0.5 bloom 0.1)
+     look only:        49.1 / 70.2 / 256.7 / 55.6 / 144.4, cover 0.519
+     + match all 162.8 s: 25.9 / 42.1 / 57.9 / 18.3 / 25.8, cover 0.657; overall 86% -> 32%
+  pass 2 (atmos all rows + sun_strength 0.5; EzSunGlow core 0.3 bloom 0.2)
+     look only:        50.4 / 72.2 / 120.1 / 35.0 / 144.5, cover 0.529
+     + match all 158.2 s: 22.7 / 24.4 / 60.2 / 24.0 / 29.5, cover 0.532; overall 79% -> 29%
+  pass 3 (EzSunGlow back to core 0.5 bloom 0.1; EzCloudGen base camera+1200)
+     look only:        50.9 / 67.8 / 137.8 / 34.8 / 156.4, cover 0.621
+     + match all 157.6 s: 34.3 / 53.9 / 102.9 / 56.6 / 20.4, cover 0.722; overall 80% -> 44%
+  Aim (sky/glow/horizon <= 15, haze <= 20, cover within 0.10) not met in any pass. Frozen after pass 3 (best numbers were pass 2's).
+
+3. R1 REGRESSION (Aerial Sunset + match all, 132.0 s): sky 8.8 / haze 21.9 / glow 5.5 / horizon 13.6 (target 8.8 / 21.9 / 5.5 / 13.6
+   within 1.0): PASS (identical).
+
+4. LAYER 1, SCRIPTED ARTIST
+  L1r2_R1 (R1_round2.nk): touches 5, model 50 s, machine 146.1 s, close True, kinds {'sky': 0.0879, 'haze': 0.2192, 'clouds': 0.5597, 'glow': 0.0552}, hints right 0/0
+    final sliders {"EzAtmosScatter": {"exposure": 0.312, "sky": 1.0, "haze": 1.0, "warmth": 0.182, "glow size": 1.0, "halo": 0.0}, "EzDepthHaze": {"haze": 1.233, "exposure": 0.0, "warmth": -0.109, "glow": 1.0}, "EzCloudGen": {"cover": 0.0, "size": 1.0, "softness": 0.0, "wisps": 0.0, "underside": 0.0, "lit": 0.0}, "EzSunGlow": {"sun core": 0.154, "core size": 1.5, "bloom": 0.176, "bloom size": 8.0}}
+  L1r2_R2 (R2_round2.nk): touches 17, model 170 s, machine 216.5 s, close False, kinds {'sky': 0.1565, 'haze': 0.2862, 'clouds': 0.546, 'glow': 0.4428}, hints right 4/5
+    RIGHT cloud dark L/sky | raise underside (EzCloudGen Easy): match clouds | EzCloudGen underside -0.284 -> -0.034 | key miss [15.95, 14.9] | kind miss [0.6193, 0.5861]
+    RIGHT sun clip radius %W | raise core size (EzSunGlow Easy): match sun glow | EzSunGlow core size 1.5 -> 1.926 | key miss [9.17, 9.05] | kind miss [0.4483, 0.4429]
+    RIGHT far toward sun detail | raise haze (EzDepthHaze Easy): match haze | EzDepthHaze haze 1.54 -> 1.978 | key miss [6.01, 4.69] | kind miss [0.2964, 0.2845]
+    RIGHT near away L/sky | lower exposure (EzDepthHaze Easy): match haze | EzDepthHaze exposure 0.339 -> 0.039 | key miss [5.82, 5.0] | kind miss [0.2845, 0.2862]
+    WRONG far away L/sky | lower exposure (EzDepthHaze Easy): match haze | EzDepthHaze exposure 0.039 -> -0.261 | key miss [4.45, 3.79] | kind miss [0.2862, 0.3062]
+    final sliders {"EzAtmosScatter": {"exposure": 1.424, "sky": 2.202, "haze": 0.858, "warmth": 1.0, "glow size": 1.326, "halo": 0.192}, "EzDepthHaze": {"haze": 1.978, "exposure": 0.039, "warmth": 1.0, "glow": 1.112}, "EzCloudGen": {"cover": 0.268, "size": 1.0, "softness": 0.061, "wisps": 0.0, "underside": -0.034, "lit": -0.123}, "EzSunGlow": {"sun core": 0.5, "core size": 1.926, "bloom": 0.1, "bloom size": 8.0}}
+  Bar (<= 15 touches; hints >= 80% of >= 3 scored, or n/a when closed with fewer):
+    R1: close in 5 touches, 0 hints scored: PASS (n/a).
+    R2: not close at 17 touches FAIL; hints 4/5 right = 80% PASS.
+
+PRE-FLIGHT LOG LINES
+PF R2day_p1 defaults: sky 23.9%, haze 45.0%, clouds nan%, glow 63.5%, horizon 45.7% | cloud cover comp nan ref 0.6459085979341896 | horizon clear comp/ref horizon away nan/1.00, horizon toward sun nan/1.00
+PF R2day_p1 look: EzMatch: starting look 'Aerial Day' on Sky (sky), SkyLatLong (lighting lat-long), Atmos (lighting lat-long), EzDepthHaze, EzCloudGen, EzSunGlow. |  | Now press match all.
+PF R2day_p1 look: sky 49.1%, haze 70.2%, clouds 256.7%, glow 55.6%, horizon 144.4% | cloud cover comp 0.5186952473594554 ref 0.6459085979341896 | horizon clear comp/ref horizon away 0.84/1.00, horizon toward sun 1.00/1.00
+PF R2day_p1 sliders after look: {"sky": [{"easy_exposure": 0.0, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.0, "easy_glow": 1.0, "easy_halo": 0.0}], "haze": [{"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0}], "clouds": [{"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}], "glow": [{"core": 0.5, "core_size": 1.5, "bloom": 0.1, "bloom_size": 8.0}]}
+PF R2day_p1 match all: 162.8 s
+PF R2day_p1 match_all: sky 25.9%, haze 42.1%, clouds 57.9%, glow 18.3%, horizon 25.8% | cloud cover comp 0.6571393235596522 ref 0.6459085979341896 | horizon clear comp/ref horizon away 0.49/1.00, horizon toward sun 0.88/1.00
+PF R2day_p2 defaults: sky 23.9%, haze 45.0%, clouds nan%, glow 63.5%, horizon 45.7% | cloud cover comp nan ref 0.6459085979341896 | horizon clear comp/ref horizon away nan/1.00, horizon toward sun nan/1.00
+PF R2day_p2 look: EzMatch: starting look 'Aerial Day' on Sky (sky), SkyLatLong (lighting lat-long), Atmos (lighting lat-long), EzDepthHaze, EzCloudGen, EzSunGlow. |  | Now press match all.
+PF R2day_p2 look: sky 50.4%, haze 72.2%, clouds 120.1%, glow 35.0%, horizon 144.5% | cloud cover comp 0.5292028715664853 ref 0.6459085979341896 | horizon clear comp/ref horizon away 0.80/1.00, horizon toward sun 1.00/1.00
+PF R2day_p2 sliders after look: {"sky": [{"easy_exposure": 0.0, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.0, "easy_glow": 1.0, "easy_halo": 0.0}], "haze": [{"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0}], "clouds": [{"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}], "glow": [{"core": 0.3, "core_size": 1.5, "bloom": 0.2, "bloom_size": 8.0}]}
+PF R2day_p2 match all: 158.2 s
+PF R2day_p2 match_all: sky 22.7%, haze 24.4%, clouds 60.2%, glow 24.0%, horizon 29.5% | cloud cover comp 0.5316687352777698 ref 0.6459085979341896 | horizon clear comp/ref horizon away 0.43/1.00, horizon toward sun 0.41/1.00
+PF R2day_p3 defaults: sky 23.9%, haze 45.0%, clouds nan%, glow 63.5%, horizon 45.7% | cloud cover comp nan ref 0.6459085979341896 | horizon clear comp/ref horizon away nan/1.00, horizon toward sun nan/1.00
+PF R2day_p3 look: EzMatch: starting look 'Aerial Day' on Sky (sky), SkyLatLong (lighting lat-long), Atmos (lighting lat-long), EzDepthHaze, EzCloudGen, EzSunGlow. |  | Now press match all.
+PF R2day_p3 look: sky 50.9%, haze 67.8%, clouds 137.8%, glow 34.8%, horizon 156.4% | cloud cover comp 0.6205696833256824 ref 0.6459085979341896 | horizon clear comp/ref horizon away 0.64/1.00, horizon toward sun 0.58/1.00
+PF R2day_p3 sliders after look: {"sky": [{"easy_exposure": 0.0, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.0, "easy_glow": 1.0, "easy_halo": 0.0}], "haze": [{"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0}], "clouds": [{"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}], "glow": [{"core": 0.5, "core_size": 1.5, "bloom": 0.1, "bloom_size": 8.0}]}
+PF R2day_p3 match all: 157.6 s
+PF R2day_p3 match_all: sky 34.3%, haze 53.9%, clouds 102.9%, glow 56.6%, horizon 20.4% | cloud cover comp 0.722137233456391 ref 0.6459085979341896 | horizon clear comp/ref horizon away 0.49/1.00, horizon toward sun 0.87/1.00
+PF R1r2 defaults: sky 24.6%, haze 23.2%, clouds nan%, glow 39.8%, horizon 53.7% | cloud cover comp nan ref 0.3892719668774078 | horizon clear comp/ref horizon away nan/0.50, horizon toward sun nan/1.00
+PF R1r2 look: EzMatch: starting look 'Aerial Sunset' on Atmos (sky), HazeAtmos (haze light), AtmosLatLong (lighting lat-long), CloudAtmos (sky), EzDepthHaze, EzCloudGen. |  | Now press match all.
+PF R1r2 look: sky 13.4%, haze 28.6%, clouds 54.4%, glow 34.5%, horizon 15.7% | cloud cover comp 0.0012272408571217777 ref 0.3892719668774078 | horizon clear comp/ref horizon away 0.95/0.50, horizon toward sun 0.81/1.00
+PF R1r2 sliders after look: {"sky": [{"easy_exposure": 0.0, "easy_sky": 1.0, "easy_haze": 1.0, "easy_warmth": 0.0, "easy_glow": 1.0, "easy_halo": 0.0}], "haze": [{"easy_haze": 1.0, "easy_exposure": 0.0, "easy_warmth": 0.0, "easy_glow": 1.0}], "clouds": [{"easy_cover": 0.0, "easy_softness": 0.0, "easy_underside": 0.0, "easy_lit": 0.0}], "glow": [{"core": 0.0, "core_size": 1.5, "bloom": 0.0, "bloom_size": 8.0}]}
+PF R1r2 match all: 132.0 s
+PF R1r2 match_all: sky 8.8%, haze 21.9%, clouds 56.0%, glow 5.5%, horizon 13.6% | cloud cover comp 0.001170705121774507 ref 0.3892719668774078 | horizon clear comp/ref horizon away 0.97/0.50, horizon toward sun 0.68/1.00

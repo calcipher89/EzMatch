@@ -1,0 +1,34 @@
+Acceptance 3 ship gate + layer 2 (planner r22). NukeX 15.1v3 GPU, 2026-11-28. Numbers only. Reference photo not in this repo.
+EzMatch 17c96a1 (test_hints PASS; grep "Aerial Day" in README.md python groups gizmos: nothing) + tests/nuke_artist.py 'horizon' close key
+(a5969ac). Tools on origin/main: EzAtmosScatter d031bf9 (1.3.0), EzDepthHaze bb7b2ed (1.13.0), EzCloudGen 423ed51 (0.55.0); their
+claude/project-thread-qw87ta branches untouched. R1_ship.nk = R1_round4.nk with those groups + EzMatch 17c96a1 (Easy rebased at neutral).
+
+GATE (R1_ship.nk)
+  nuke_looks.py (EZMATCH_ATMOS = Atmos HazeAtmos AtmosLatLong CloudAtmos): every check PASS except 'camera B: a warning in the status'
+    (FAIL; no error, miss falls 0.114 -> 0.106 in 129.2 s); match to look 57.8 s, sky rms 0.027, haze rms 0.045.
+  start_look menu: ['Aerial Sunset'] (one entry) PASS
+  look message: "starting look 'Aerial Sunset' on Atmos (sky), HazeAtmos (haze light), AtmosLatLong (lighting lat-long), CloudAtmos (sky),
+    EzDepthHaze, EzCloudGen." (no "has no ... look" line) PASS; roles as required PASS
+  look only: sky 13.4, haze 28.6, glow 34.5, horizon 15.7
+  match all: sky 8.8, haze 21.9, glow 5.5, horizon 13.6 (within 1.0 PASS), 131.9 s (<= 145 PASS)
+  layer 1 scripted (close sky .145 glow .344 horizon .181 haze .25): close in 5 touches, model 50 s, machine 146.1 s PASS
+
+LAYER 2 (R1; two fresh Claude artists through nuke_artist.py command mode; quick start card + panel/read/look only)
+  Close on R1: sky <= 14.5, glow <= 34.4, horizon <= 18.1, haze <= 25, no kind > 1 point worse than match all alone (8.8 / 21.9 / 5.5 / 13.6)
+  Final kinds below re-measured from each session's saved script (horizon = rms of the four horizon keys).
+  cold (L2_cold_R1): touches 15, model 330 s (5.5 min), machine 206.8 s, close yes:
+    sky 9.4, haze 20.5, glow 5.5, horizon 13.2 (clouds 57.7)
+  warm (practice L2_warm_D untimed: 9 touches, model 250 s, machine 192.7 s; then L2_warm_R1): touches 10, model 240 s (4.0 min),
+    machine 174.9 s, close yes: sky 8.8, haze 20.6, glow 5.5, horizon 11.4 (clouds 57.3)
+  warm vs cold modelled time: 240 vs 330 s = 27% faster (bar >= 30%: FAIL)
+  Bars: both close in <= 10 modelled minutes and <= 15 touches: PASS.
+
+QUIZ (case D on the shipped groups after match all; one slider moved 3 probe steps; one read + one look each)
+  Key: 1 EzAtmosScatter warmth lower; 2 EzAtmosScatter exposure raise; 3 EzDepthHaze haze lower; 4 EzDepthHaze warmth raise;
+       5 EzSunGlow sun core lower.
+  First quiz build was broken (quiz 1-3 readouts read the comp as 0.000: terminal-Nuke stale proxy); rebuilt with a render before measure.
+  cold, first pass (broken scenes; answered by comparing slider values across sessions): 5/5, not counted.
+  cold, redo on fixed scenes (own readout + image only): 1 right, 2 right, 3 WRONG (EzDepthHaze exposure lower), 4 right, 5 right = 4/5
+    (bar >= 4/5 PASS; quiz 2 and 5 answered from the image, the readout pointed at EzDepthHaze haze; the artist had seen the first pass).
+  warm (fixed scenes): 1 right, 2 WRONG (EzSunGlow bloom raise), 3 WRONG (EzDepthHaze exposure lower), 4 right,
+    5 WRONG (EzDepthHaze haze lower) = 2/5 (bar FAIL).

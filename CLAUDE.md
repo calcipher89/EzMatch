@@ -21,6 +21,8 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 tests/test_phantom_sunset.py               # hazy sunset sky (warm band fading with azimuth) isn't cloud
     python3 tests/test_hidden_anchor.py                # sky / haze / glow keys under a deck (demo render proxies)
     python3 tests/test_match_base.py                   # match all's sky + haze stage on a coupled stand-in
+    python3 tests/test_hints.py                        # every readout hint names an Easy slider and its tool
+    ARTIST_SCENE=scene.nk ARTIST_SCRIPTED=1 Nuke15.1.exe --nukex -i --gpu -t tests/nuke_artist.py   # acceptance 3 panel proxy
     EZMATCH_SCENE=scene.nk Nuke15.1.exe --nukex -i --gpu -t tests/nuke_looks.py   # looks end to end in NukeX
     EZCLOUDGEN_ROOT=... python3 tests/kernel_match_clouds.py  # match clouds on real EzCloudGen kernel renders (CPU, g++)
     python3 python/build_sunglow.py                   # writes groups/EzSunGlow_group.nk + gizmos/EzSunGlow.gizmo

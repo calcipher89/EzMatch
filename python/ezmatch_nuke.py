@@ -202,10 +202,41 @@ def _html(rows, top):
            "<tr><td><b>zone</b></td><td><b>yours</b></td><td><b>ref</b></td><td><b>looks</b></td>"
            "<td><b>try</b></td></tr>"]
     for r in shown:
+        if r.get("warning"):
+            out.append("<tr><td colspan=5><b>%s</b></td></tr>" % r["fix"])
+            continue
         out.append("<tr><td>%s</td><td>%.3g</td><td>%.3g</td><td><b>%s</b></td><td>%s</td></tr>"
                    % (r["key"], r["yours"], r["ref"], r["verdict"], r["fix"]))
     out.append("</table>")
     return "".join(out)
+
+
+def _tool_state(n):
+    """What the readout's hints depend on: EzSunGlow's core and bloom (a size slider does
+    nothing while its strength is 0)."""
+    try:
+        g = find_tool(n, "glow")[0]
+        return {"glow_core": g["core"].value(), "glow_bloom": g["bloom"].value()}
+    except Exception:
+        return {}
+
+
+def _deck_below_camera(n):
+    """A warning line when EzCloudGen's layer 1 is on with its base under the camera (an aerial
+    camera then sees no cloud in its sky, only a strip of tops along the horizon), else None."""
+    try:
+        h = find_tool(n, "clouds")[0]
+        api = _api(h)
+        if not h["l1_enable"].value() or api is None or "camera_height" not in api:
+            return None
+        cam, base = api["camera_height"](h), h["l1_base"].value()
+    except Exception:
+        return None
+    if base >= cam:
+        return None
+    return ("Clouds: EzCloudGen's layer 1 base (%.0f m) is under the camera (%.0f m), so its clouds show only "
+            "as a strip along the horizon. For cloud in the sky raise 'base' on "
+            "EzCloudGen above the camera, then match all." % (base, cam))
 
 
 def measure():
@@ -218,7 +249,12 @@ def measure():
         sky, sun = handles(n, COMP, img)
         res[COMP] = analyse(img, bands(n), sky=sky, sun=sun)
         t_read = time.time() - t0
-        rows = compare(res[REF]["desc"], res[COMP]["desc"])
+        rows = compare(res[REF]["desc"], res[COMP]["desc"], state=_tool_state(n))
+    deck = _deck_below_camera(n)
+    if deck:
+        rows = [r for r in rows if not (r.get("warning") and r["key"] == "clouds")]
+        rows.insert(0, {"key": "clouds", "ref": None, "yours": None, "miss": 99.0, "verdict": "deck under the camera",
+                        "fix": deck, "warning": True})
     n["readout"].setValue(_html(rows, int(n["readout_rows"].value())))
     n["last_measure"].setValue(json.dumps({"ref": res[REF]["desc"], "comp": res[COMP]["desc"]}, default=str))
     misses = len([r for r in rows if r["verdict"] not in ("ok", "not compared", "info")])
@@ -927,6 +963,11 @@ def match_all():
     return text
 
 
+# EzSunGlow's starting looks (its Easy knobs). Aerial Sunset leaves it as it is (match all finds
+# the glow from there). No look sets EzSunGlow yet; the parked day look's row is in planner r19.
+GLOW_LOOKS = {}
+
+
 def start_from_look():
     """'apply starting look': each tool's own starting look (EzAtmosScatter's 'starting look',
     EzDepthHaze's 'look' preset, EzCloudGen's 'starting look' on layer 1), through its stored code, then its Easy sliders centred on it."""
@@ -936,7 +977,7 @@ def start_from_look():
     undo = nuke.Undo()
     undo.begin("EzMatch: starting look")
     try:
-        for kind in ("sky", "haze", "clouds"):
+        for kind in ("sky", "haze", "clouds", "glow"):
             try:
                 nodes = find_tool(n, kind)
             except ValueError as e:
@@ -944,6 +985,16 @@ def start_from_look():
                 continue
             for h in nodes:
                 api = _api(h)
+                if kind == "glow":
+                    # EzSunGlow's Easy knobs are its look: set them directly (no row: left alone).
+                    row = GLOW_LOOKS.get(name)
+                    if row is None:
+                        continue
+                    for k_, v_ in row.items():
+                        if h.knob(k_) is not None:
+                            h[k_].setValue(v_)
+                    done.append(h.name())
+                    continue
                 if kind in ("sky", "clouds"):
                     if api is None or "apply_look" not in api or h.knob("easy_look") is None:
                         missing.append("%s has no starting looks (%s)." % (

@@ -1,0 +1,54 @@
+Acceptance 3 (planner r18), steps 0-2. EzMatch 0.10.4 (2b28be9), EzAtmosScatter 1.3.0, EzDepthHaze 1.13.0, EzCloudGen 0.55.0 (all main),
+NukeX 15.1v3 GPU, 2026-11-28. Numbers only. tests/test_hints.py PASS.
+
+SCENES (in _scenes/ezmatch_acceptance3, not in this repo)
+  R1 = R1_defaults.nk: Rocky true defaults (rocky_sunset_ezmatch_defaults.nk) with the main groups, EzSunGlow, EzMatch; reference Jeff's
+       photo (crop 3 / 22 px); atmos nodes Atmos HazeAtmos AtmosLatLong CloudAtmos.
+  R2 (first, fair weather) = R2_fairweather_defaults.nk; reference R2_ref.png (960x540, our own render):
+       nuke_acceptance.py demo terrain, case B: camera 4300 m, yaw -5, pitch 2, focal 35, sun (0.12, 0.2, -1);
+       EzCloudGen demo FairWeather: layer 1 Cumulus (base 6000 m kept above the camera, cover 0.321), layer 3 Cirrus (base 9000,
+       cover 0.220), highlight_rolloff 0.6; other tools at case B truth: sky exposure 0.25, warmth -0.15; haze 1.4, warmth 0.15;
+       clouds cover 0.1, lit 0.3; glow core 0.3, bloom 0.3.
+       Comp: same scene, every tool reset to fresh-node defaults except wiring (Sky / SkyLatLong / Atmos: 4 / 4 / 3 knobs;
+       EzDepthHaze 9; EzCloudGen 3: horizon_haze, l1_base -> 1400, l1_cover; EzSunGlow 0).
+  R2 (swapped, per the brief) = R2_defaults.nk: the same comp with reference = EzCloudGen's GoldenHour demo render (1920x1080,
+       EzCloudGen 0.53, sky only, horizon near the bottom).
+
+PRE-FLIGHT (match all alone; sky / haze / clouds / glow / horizon typical miss %, cloud cover comp vs ref)
+PF R1 defaults: sky 24.6%, haze 23.2%, clouds nan%, glow 39.8%, horizon 53.7% | cloud cover comp nan ref 0.3892719668774078 | horizon clear comp/ref horizon away nan/0.50, horizon toward sun nan/1.00
+PF R1 look: EzMatch: starting look 'Aerial Sunset' on Atmos (sky), HazeAtmos (haze light), AtmosLatLong (lighting lat-long), CloudAtmos (sky), EzDepthHaze, EzCloudGen. |  | Now press match all.
+PF R1 look: sky 13.4%, haze 28.6%, clouds 54.4%, glow 34.5%, horizon 15.7% | cloud cover comp 0.0012272408571217777 ref 0.3892719668774078 | horizon clear comp/ref horizon away 0.95/0.50, horizon toward sun 0.81/1.00
+PF R1 match all: 131.7 s
+PF R1 match_all: sky 8.8%, haze 21.9%, clouds 56.0%, glow 5.5%, horizon 13.6% | cloud cover comp 0.001170705121774507 ref 0.3892719668774078 | horizon clear comp/ref horizon away 0.97/0.50, horizon toward sun 0.68/1.00
+PF DONE
+PF R2 defaults: sky 23.9%, haze 45.0%, clouds nan%, glow 63.5%, horizon 45.7% | cloud cover comp nan ref 0.6459085979341896 | horizon clear comp/ref horizon away nan/1.00, horizon toward sun nan/1.00
+PF R2 match all: 118.2 s
+PF R2 match_all: sky 13.6%, haze 21.6%, clouds nan%, glow 77.9%, horizon 17.0% | cloud cover comp nan ref 0.6459085979341896 | horizon clear comp/ref horizon away nan/1.00, horizon toward sun nan/1.00
+PF DONE
+PF R2gh defaults: sky 29.6%, haze 42.7%, clouds nan%, glow 216.9%, horizon 20.0% | cloud cover comp nan ref 0.46047444845074453 | horizon clear comp/ref horizon away nan/0.19, horizon toward sun nan/0.48
+PF R2gh match all: 83.7 s
+PF R2gh match_all: sky 30.8%, haze 33.9%, clouds nan%, glow 308.2%, horizon 16.9% | cloud cover comp nan ref 0.46047444845074453 | horizon clear comp/ref horizon away nan/0.19, horizon toward sun nan/0.48
+PF DONE
+  R2 fair weather not close (haze 21.6 > 20, glow 77.9 > 15, comp shows no cloud vs ref cover 0.65: the default deck is under the
+  4300 m camera, which no Easy slider moves), so per the brief R2 was swapped for GoldenHour. GoldenHour is further off
+  (sky 30.8, haze 33.9, glow 308). Layer 1 ran on both R2s.
+
+LAYER 1, SCRIPTED ARTIST (touches / model s / machine s / close / per-kind typical miss / hints right)
+  L1_R1 (R1_defaults.nk): touches 5, model 50 s, machine 146.6 s, close True, kinds {'sky': 0.0879, 'haze': 0.2192, 'clouds': 0.5597, 'glow': 0.0552}, hints right 0/0
+    final sliders {"EzAtmosScatter": {"exposure": 0.312, "sky": 1.0, "haze": 1.0, "warmth": 0.182, "glow size": 1.0, "halo": 0.0}, "EzDepthHaze": {"haze": 1.233, "exposure": 0.0, "warmth": -0.109, "glow": 1.0}, "EzCloudGen": {"cover": 0.0, "size": 1.0, "softness": 0.0, "wisps": 0.0, "underside": 0.0, "lit": 0.0}, "EzSunGlow": {"sun core": 0.154, "core size": 1.5, "bloom": 0.176, "bloom size": 8.0}}
+  L1_R2 (R2_defaults.nk): touches 17, model 170 s, machine 126.0 s, close False, kinds {'sky': 0.3098, 'haze': 0.3108, 'clouds': nan, 'glow': 3.0609}, hints right 1/4
+    WRONG sun clip radius %W | lower core size (EzSunGlow Easy): match sun glow | EzSunGlow core size 1.5 -> 1.168 | key miss [21.28, 21.28] | kind miss [3.0818, 3.0818]
+    WRONG sky mid toward sun R/B | raise warmth (EzAtmosScatter Easy): match sky | EzAtmosScatter warmth 0.0 -> 0.2 | key miss [6.85, 6.85] | kind miss [0.3081, 0.3086]
+    RIGHT far toward sun R/B | lower warmth (EzDepthHaze Easy): match haze | EzDepthHaze warmth 0.933 -> 0.733 | key miss [6.52, 2.67] | kind miss [0.3389, 0.3108]
+    WRONG far toward sun contrast | lower haze (EzDepthHaze Easy): match haze | EzDepthHaze haze 0.564 -> 0.439 | key miss [4.71, 4.21] | kind miss [0.3108, 0.3361]
+    final sliders {"EzAtmosScatter": {"exposure": 0.0, "sky": 1.0, "haze": 1.0, "warmth": 0.0, "glow size": 1.0, "halo": 0.0}, "EzDepthHaze": {"haze": 0.564, "exposure": -0.745, "warmth": 0.733, "glow": 1.585}, "EzCloudGen": {"cover": 0.0, "size": 1.0, "softness": 0.0, "wisps": 0.0, "underside": 0.0, "lit": 0.0}, "EzSunGlow": {"sun core": 0.0, "core size": 1.5, "bloom": 0.0, "bloom size": 8.0}}
+  L1_R2fw (R2_fairweather_defaults.nk): touches 15, model 150 s, machine 149.5 s, close False, kinds {'sky': 0.1355, 'haze': 0.2164, 'clouds': nan, 'glow': 0.7789}, hints right 0/3
+    WRONG sun clip radius %W | lower core size (EzSunGlow Easy): match sun glow | EzSunGlow core size 1.5 -> 1.168 | key miss [16.7, 16.7] | kind miss [0.7789, 0.7789]
+    WRONG near away detail | raise haze (EzDepthHaze Easy): match haze | EzDepthHaze haze 0.588 -> 0.754 | key miss [15.86, 15.15] | kind miss [0.2164, 0.2706]
+    WRONG near away L/sky | lower exposure or haze (EzDepthHaze Easy): match haze | EzDepthHaze exposure -0.029 -> -0.329 | key miss [4.03, 2.98] | kind miss [0.2164, 0.24]
+    final sliders {"EzAtmosScatter": {"exposure": 0.015, "sky": 1.313, "haze": 1.002, "warmth": 0.017, "glow size": 1.018, "halo": 0.027}, "EzDepthHaze": {"haze": 0.588, "exposure": -0.029, "warmth": 1.0, "glow": 1.05}, "EzCloudGen": {"cover": 0.0, "size": 1.0, "softness": 0.0, "wisps": 0.0, "underside": 0.0, "lit": 0.0}, "EzSunGlow": {"sun core": 0.0, "core size": 1.5, "bloom": 0.0, "bloom size": 8.0}}
+  Close bars: R1 sky 0.145, glow 0.344, haze 0.25 (with the Aerial Sunset starting look); R2 sky 0.15, glow 0.15, haze 0.20 (no look).
+BAR: hints right >= 80% per reference, close in <= 15 touches.
+  R1: close in 5 touches (look + match all; the readout had no hint left to follow: 0 hints). PASS on touches; hints n/a.
+  R2 GoldenHour: 1/4 right (25%) FAIL; not close at 17 touches FAIL.
+  R2 fair weather: 0/3 right (0%) FAIL; not close at 15 touches FAIL.

@@ -2,9 +2,52 @@
 
 A small Nuke node that compares your comp with a reference image, zone by zone, and tells you
 in words what is off and which knob to try. It is the measuring half of the ezTools'
-"match the reference" workflow (EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts).
+"match the reference" workflow (EzAtmosScatter, EzDepthHaze, EzCloudGen, EzSunGlow).
+
+## Quick start (10 minutes)
+
+1. Plug your comp into **comp** and the reference image into **ref** (crop top / bottom for
+   letterbox bars).
+2. Press **detect regions**. Pick **view: Regions (Reference)** and **Regions (Comp)** and check
+   the horizon line and the sun ring; drag the handles if they're off.
+3. Sunset or sunrise from high above: pick starting look **Aerial Sunset**, press **apply
+   starting look**. Any other shot: skip the look. Then press **match all** (2 to 3 minutes).
+4. Read the **readout**. Each line names a zone, what's off, and the fix, e.g.
+   *far away R/B 0.71 vs 0.62: too warm: lower warmth (EzDepthHaze Easy): match haze*. Nudge
+   that Easy slider on that tool (or press the match button named), then press **measure**.
+   **undo match** puts every slider a match moved back.
+
+Which Easy slider does what:
+
+| tool (Easy tab) | slider | moves |
+|---|---|---|
+| EzAtmosScatter | exposure / warmth | sky brightness / sky warmth (sky and horizon R/B) |
+| EzAtmosScatter | sky / haze | bluer air / whiter, thicker air |
+| EzAtmosScatter | glow size / halo | glow round the sun in the sky |
+| EzDepthHaze | haze | land contrast and crispness (more haze: flatter, softer) |
+| EzDepthHaze | exposure / warmth | land brightness against the sky / land warmth (far and mid R/B) |
+| EzDepthHaze | glow | land brighter and warmer toward the sun |
+| EzCloudGen | cover / softness / underside / lit | how much cloud / edges / dark undersides / sunlit side |
+| EzSunGlow | sun core, core size / bloom, bloom size | the white core / the wide glare round the sun |
+
+A line that says "no Easy slider" names an Advanced knob; "framing, not a tool" means the
+camera or the handles.
 
 ## Status
+
+v0.10.5: the readout warns when EzCloudGen's
+deck is under the camera, or the reference has cloud in the sky and the comp none, and names the
+fix; a glow hint names the strength slider while it's at 0; a hint that would move a slider
+against a bigger miss's hint on the same slider says so (the match button balances those). When the comp's sky is clipped to white and the reference's isn't, the
+readout's first line says to lower EzAtmosScatter's exposure (clouds and the sun glow can't be
+read on a white sky). If the sky goes white after match all, press undo match or lower exposure.
+Known limit: day shots with cumulus have no starting look yet. From defaults, match all brings the
+sky, haze and horizon close (our test render: 5 / 19 / 10 %) but not the sun glow (70 %) or the
+cloud. If the sky goes white, press undo match.
+
+v0.10.4: every readout hint names an Easy slider and its tool (sky and horizon warmth and
+brightness to EzAtmosScatter, the land's to EzDepthHaze), or says there's no Easy slider for it;
+the panel intro and this README start with the four-step quick start.
 
 v0.10.3: **match all keeps the sky**: after the sky-and-haze step, the sky step and the second
 pass, if the sky's typical miss went up by over 1 point from the run's start, that step's sky
@@ -107,7 +150,7 @@ BlinkScript, and all its code lives on the node.
    to match, and drag the two horizon points and the sun in the viewer. Untick **in frame** when
    the sun is outside the picture (put its handle just outside, on its side).
 4. Press **measure**. The readout lists the biggest differences, for example
-   *far toward sun contrast 0.32 vs 0.21: too crisp: raise haze (EzDepthHaze)*.
+   *far toward sun contrast 0.32 vs 0.21: too crisp: raise haze (EzDepthHaze Easy): match haze*.
 
 5. Press **match haze** to let EzMatch move the EzDepthHaze's Easy sliders for you (below).
 

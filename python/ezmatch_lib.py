@@ -663,6 +663,8 @@ INFO_ONLY = ("sun x", "sun height")
 
 # Artist words and the slider to move, per measurement family.  Each entry:
 # (substring of key, what "too high" means, what "too low" means, fix if high, fix if low)
+# Every fix names an Easy slider and its tool ("<raise/lower> <slider> (<Tool> Easy)") and the
+# match button that moves it, or says there's no Easy slider for it (tests/test_hints.py).
 ADVICE = [
     ("cloud cover", "too much cloud", "too little cloud", "lower cover (EzCloudGen Easy): match clouds",
      "raise cover (EzCloudGen Easy): match clouds"),
@@ -674,28 +676,87 @@ ADVICE = [
      "lower softness (EzCloudGen Easy): match clouds", "raise softness (EzCloudGen Easy): match clouds"),
     ("cloud streaks", "clouds too streaky", "clouds not streaky enough",
      "lower wisps (EzCloudGen Easy)", "raise wisps (EzCloudGen Easy)"),
-    ("cloud", "cloud too warm", "cloud too cool", "lower warmth (EzAtmosScatter): the sun colours the clouds",
-     "raise warmth (EzAtmosScatter): the sun colours the clouds"),
-    ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter): match sky",
-     "raise exposure (EzAtmosScatter): match sky"),
+    ("cloud", "cloud too warm", "cloud too cool", "lower warmth (EzAtmosScatter Easy): the sun colours the clouds",
+     "raise warmth (EzAtmosScatter Easy): the sun colours the clouds"),
+    ("sky brightness", "too bright", "too dark", "lower exposure (EzAtmosScatter Easy): match sky",
+     "raise exposure (EzAtmosScatter Easy): match sky"),
     ("detail", "too crisp/sharp", "too soft",
-     "raise haze or texture softness", "lower haze, raise texture detail"),
+     "raise haze (EzDepthHaze Easy): match haze",
+     "lower haze (EzDepthHaze Easy): match haze; if still soft, the scene's texture, not a tool"),
     ("contrast", "too crisp", "too flat",
-     "raise haze (EzDepthHaze) or lower 'haze fades by'", "lower haze (EzDepthHaze)"),
-    (" L/sky", "too bright", "too dark", "lower exposure / haze (EzDepthHaze)",
-     "raise exposure (EzDepthHaze) or haze"),
-    ("R/B", "too warm", "too cool", "lower warmth", "raise warmth"),
-    ("G/M", "too green", "too magenta", "lower sky depth / raise ozone (EzAtmosScatter)",
-     "raise sky depth (EzAtmosScatter)"),
-    ("glow", "glow too wide", "glow too tight", "lower glow size / bloom: match sun glow",
-     "raise glow size / bloom (EzSunGlow): match sun glow"),
-    ("clip radius", "sun core too big", "sun core too small", "lower sun core (EzSunGlow) or exposure",
-     "raise sun core (EzSunGlow): match sun glow"),
-    ("sun", "sun too far right/low", "sun too far left/high", "move sun", "move sun"),
+     "raise haze (EzDepthHaze Easy): match haze", "lower haze (EzDepthHaze Easy): match haze"),
+    (" L/sky", "too bright", "too dark", "lower exposure (EzDepthHaze Easy): match haze",
+     "raise exposure (EzDepthHaze Easy): match haze"),
+    ("R/B", "too warm", "too cool", "lower warmth (EzDepthHaze Easy): match haze",
+     "raise warmth (EzDepthHaze Easy): match haze"),
+    ("G/M", "too green", "too magenta", "no Easy slider: raise 'ozone' (EzAtmosScatter Advanced)",
+     "no Easy slider: lower 'ozone' (EzAtmosScatter Advanced)"),
+    ("glow", "glow too wide", "glow too tight", "lower bloom size or bloom (EzSunGlow Easy): match sun glow",
+     "raise bloom size or bloom (EzSunGlow Easy): match sun glow"),
+    ("clip radius", "sun core too big", "sun core too small", "lower core size (EzSunGlow Easy): match sun glow",
+     "raise core size (EzSunGlow Easy): match sun glow"),
+    ("sun", "sun too far right/low", "sun too far left/high",
+     "framing, not a tool: move the sun handle or the camera", "framing, not a tool: move the sun handle or the camera"),
 ]
+# The sky's own zones (sky ..., horizon ...) are EzAtmosScatter's: its fixes replace the land's.
+ADVICE_SKY = {
+    " L/sky": ("lower exposure (EzAtmosScatter Easy): match sky", "raise exposure (EzAtmosScatter Easy): match sky"),
+    "R/B": ("lower warmth (EzAtmosScatter Easy): match sky", "raise warmth (EzAtmosScatter Easy): match sky"),
+    "contrast": ("raise haze (EzAtmosScatter Easy): match sky", "lower haze (EzAtmosScatter Easy): match sky"),
+}
 
 
-def compare(ref, comp, top=8):
+def advice(k, miss, state=None):
+    """(verdict, fix) for a key that misses by `miss` tolerances (sign: too high > 0). state: what
+    the tools are set to, where a hint depends on it ({"glow_core": .., "glow_bloom": ..}): a size
+    slider does nothing while its strength is 0, so the hint names the strength."""
+    state = state or {}
+    sky_zone = k.startswith("sky ") or k.startswith("horizon ")
+    for sub, hi, lo, fhi, flo in ADVICE:
+        if sub in k:
+            if sky_zone and sub in ADVICE_SKY:
+                fhi, flo = ADVICE_SKY[sub]
+            if sub == "clip radius" and state.get("glow_core") == 0:
+                flo = "raise sun core (EzSunGlow Easy): match sun glow"
+                fhi = "lower exposure (EzAtmosScatter Easy): match sky"
+            if sub == "glow" and state.get("glow_bloom") == 0:
+                flo = "raise bloom (EzSunGlow Easy): match sun glow"
+            return (hi, fhi) if miss > 0 else (lo, flo)
+    return "ok", ""
+
+
+FIX_RE = None
+
+
+def _fix_slider(fix):
+    """(tool, first slider, +1/-1) a fix names, or None."""
+    import re
+    global FIX_RE
+    FIX_RE = FIX_RE or re.compile(r"^(raise|lower) (.+?) \((\w+) Easy\)")
+    m = FIX_RE.match(fix or "")
+    if not m:
+        return None
+    return m.group(3), m.group(2).split(" or ")[0], 1 if m.group(1) == "raise" else -1
+
+
+ONE_SIDE_EXPOSURE = False  # planner r20: a land L/sky exposure hint on one side only is demoted (off: the round-2 replay could not show it marking the wrong row)
+ONE_SIDE_TOL = 0.5         # the other side must miss the same way by this many tolerances
+
+SKY_ZONES_ALL = ("sky low away", "sky low toward sun", "sky mid away", "sky mid toward sun", "horizon away",
+                 "horizon toward sun")
+SKY_CLIPPED = ("lower exposure (EzAtmosScatter Easy): match sky. The comp's sky is clipped to white, so clouds and "
+               "sun glow can't be read.")
+
+NO_CLOUD = ("Clouds: the reference has cloud in the sky and the comp none (EzCloudGen's layer 1 may be "
+            "off, or its deck under the camera). Turn layer 1 on and raise 'base' on EzCloudGen above the "
+            "camera, then match all.")
+
+
+def compare(ref, comp, top=8, state=None):
+    """Rows per key, worst first. A hint that moves a slider the opposite way to a bigger miss's
+    hint on the same slider is marked 'conflict' (and says so): match <tool> balances those. With
+    cloud in the reference's sky and none in the comp's, the cloud hints are dropped and the first
+    row says why (NO_CLOUD)."""
     rows = []
     for k, rv in ref.items():
         cv = comp.get(k)
@@ -719,12 +780,58 @@ def compare(ref, comp, top=8):
             miss = (cv / rv - 1.0) / tol if abs(rv) > 1e-6 else 0.0
         verdict, fix = "ok", ""
         if abs(miss) > 1.0:
-            for sub, hi, lo, fhi, flo in ADVICE:
-                if sub in k:
-                    verdict, fix = (hi, fhi) if miss > 0 else (lo, flo)
-                    break
+            verdict, fix = advice(k, miss, state)
         rows.append({"key": k, "ref": rv, "yours": cv, "miss": miss, "verdict": verdict, "fix": fix})
     rows.sort(key=lambda r: -abs(r["miss"]))
+    no_cloud = (ref.get("cloud cover") or 0) > 0.1 and comp.get("cloud cover") is not None and \
+        (comp.get("cloud cover") or 0) <= 0.01
+    clipped = [z for z in SKY_ZONES_ALL
+               if (comp.get(z + " raw L") or 0.0) >= ANCHOR_CLIP and 1e-6 < (ref.get(z + " raw L") or 0.0) < ANCHOR_CLIP]
+    if len(clipped) >= 2:
+        # A white sky hides the clouds and reads as a huge sun core: say so first, and drop the
+        # hints that can't work until it's down (acceptance 3, a day sky after match all).
+        for r in rows:
+            if (r["key"].startswith("cloud") or "clip radius" in r["key"]) and \
+                    r["verdict"] not in ("ok", "not compared", "info"):
+                r["verdict"], r["fix"] = "not compared", ""
+        rows.insert(0, {"key": "sky clipped", "ref": None, "yours": None, "miss": 98.0,
+                        "verdict": "the comp's sky is clipped to white (%s)" % ", ".join(clipped),
+                        "fix": SKY_CLIPPED, "warning": True})
+    if no_cloud and len(clipped) < 2:
+        for r in rows:
+            if r["key"].startswith("cloud") and r["verdict"] not in ("ok", "not compared", "info"):
+                r["verdict"], r["fix"] = "not compared", ""
+        rows.insert(0, {"key": "clouds", "ref": ref.get("cloud cover"), "yours": comp.get("cloud cover"),
+                        "miss": 99.0, "verdict": "no cloud in the comp's sky", "fix": NO_CLOUD, "warning": True})
+    if ONE_SIDE_EXPOSURE:
+        # A land zone's L/sky exposure hint keeps its rank only when the zone's other side (toward
+        # the sun / away) misses the same way: one side alone is the haze's glow, which match haze
+        # balances (acceptance 3: a second exposure step on 'far away L/sky' raised the haze miss).
+        by_key = dict((r["key"], r) for r in rows)
+        for r in rows:
+            k = r["key"]
+            if not k.endswith(" L/sky") or k.startswith("sky ") or k.startswith("horizon ") or \
+                    r["verdict"] in ("ok", "not compared", "info") or "exposure" not in (r.get("fix") or ""):
+                continue
+            other = k.replace("toward sun", "@").replace("away", "toward sun").replace("@", "away")
+            o = by_key.get(other)
+            if o is None or o["miss"] * r["miss"] <= 0 or abs(o["miss"]) < ONE_SIDE_TOL:
+                r["conflict"] = other
+                r["fix"] += " (one side only: leave exposure, match haze balances the two sides)"
+    seen = {}
+    for r in rows:
+        if r.get("conflict"):
+            continue
+        f = _fix_slider(r.get("fix"))
+        if f is None or r["verdict"] in ("ok", "not compared", "info"):
+            continue
+        tool, slider, sign = f
+        first = seen.get((tool, slider))
+        if first is None:
+            seen[(tool, slider)] = (sign, r["key"])
+        elif first[0] != sign:
+            r["conflict"] = first[1]
+            r["fix"] += " (conflicts with '%s': leave %s, the match button balances these)" % (first[1], slider)
     return rows
 
 
@@ -732,6 +839,9 @@ def format_rows(rows, top=8):
     out = []
     for r in rows[:top]:
         if r["verdict"] in ("ok", "not compared", "info"):
+            continue
+        if r.get("warning"):
+            out.append(r["fix"])
             continue
         out.append("%-34s %6.3f vs %6.3f  %s: %s" % (r["key"], r["yours"], r["ref"], r["verdict"], r["fix"]))
     return "\n".join(out) or "all measured zones within tolerance"
