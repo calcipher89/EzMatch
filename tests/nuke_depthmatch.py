@@ -105,7 +105,13 @@ def scene():
 
 def load_node():
     before = set(n.name() for n in nuke.allNodes())
-    nuke.nodePaste(GROUP)
+    if GROUP.endswith(".gizmo"):
+        # As an artist gets it: the gizmo from the plugin path, by class (a pasted .gizmo file
+        # would save without its knobs).
+        nuke.pluginAddPath(os.path.dirname(os.path.abspath(GROUP)).replace("\\", "/"))
+        nuke.createNode(os.path.splitext(os.path.basename(GROUP))[0], inpanel=False)
+    else:
+        nuke.nodePaste(GROUP)
     new = [n for n in nuke.allNodes() if n.name() not in before]
     node = [n for n in new if n.knob("ezdm_code") is not None][0]
     return node
