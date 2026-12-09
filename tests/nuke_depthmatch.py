@@ -201,6 +201,27 @@ def main():
                     errs.append(abs(out3.sample("depth.Z", px + 0.5, py + 0.5) - z) / z)
         check(g["median"](errs) <= 0.03, "keyed, frame %d: median <= 3%% (%.2f%%)" % (f, 100 * g["median"](errs)))
 
+    # A second keyed fit on other frames replaces the keys (no stale ones left).
+    node["fit_frames"].setValue("5-35x15")
+    run_code(node, "fit_button")
+    keys = sorted(int(k.x) for k in node["z_2"].animation(0).keys())
+    check(keys == [5, 20, 35], "a second keyed fit leaves only its own keys (%s)" % keys)
+
+    # Save, reopen and render: the result must come back from the saved knobs alone.
+    probe = [(px + 0.5, py + 0.5) for py in range(60, H, 211) for px in range(50, W, 377)]
+    before = render(node, 20)
+    vals = [before.sample("depth.Z", x, y) for x, y in probe]
+    path = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_saved.nk").replace("\\", "/")
+    name = node.name()
+    nuke.scriptSaveAs(path, overwrite=1)
+    nuke.scriptClear()
+    nuke.scriptOpen(path)
+    node = nuke.toNode(name)
+    after = render(node, 20)
+    worst = max(abs(after.sample("depth.Z", x, y) - v) / max(abs(v), 1e-9) for (x, y), v in zip(probe, vals))
+    check(worst <= 1e-6, "saved, reopened and rendered: same depth (worst %.2g)" % worst)
+    ml = nuke.toNode("ML")
+
     # Error view renders.
     node["view"].setValue("Error vs CG")
     out4 = render(node, 1, "rgb")
