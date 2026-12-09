@@ -122,6 +122,7 @@ def run_code(node, func):
 def render(node, frame, channels="depth"):
     path = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_out.exr").replace("\\", "/")
     w = nuke.nodes.Write(inputs=[node], file=path, file_type="exr", channels=channels)
+    w["datatype"].setValue("32 bit float")  # half floats would round depth to 5e-4
     nuke.execute(w, frame, frame)
     nuke.delete(w)
     r = nuke.nodes.Read(file=path)
@@ -170,7 +171,7 @@ def main():
                 errs_out.append(e)
     med = g["median"](errs)
     print("on the CG: median %.2f%%, p90 %.2f%% (%d samples)" % (100 * med, 100 * g["quantile"](errs, 0.9), len(errs)))
-    check(med <= 0.03, "result matches the CG, median <= 3% (%.2f%%)" % (100 * med))
+    check(med <= 0.03, "result matches the CG, median <= 3%% (%.2f%%)" % (100 * med))
     check(worst_expr <= 1e-4, "rendered expression == library curve (worst %.2g)" % worst_expr)
     if errs_out:
         mo = g["median"](errs_out)
@@ -179,7 +180,7 @@ def main():
     # Far distance caps the sky.
     node["far"].setValue(500)
     out2 = render(node, 1)
-    sky = out2.sample("depth.Z", W / 2.0, H - 20.5)
+    sky = out2.sample("depth.Z", W - 20.5, H - 20.5)  # top right: sky (the wall is mid-top)
     check(abs(sky - 500) < 1e-3, "far distance 500 caps the sky (%.4g)" % sky)
     node["far"].setValue(0)
 

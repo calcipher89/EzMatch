@@ -35,6 +35,9 @@ camera or the handles.
 
 ## Status
 
+New in this repo: **EzDepthMatch 0.1.0**, which remaps a plate's ML depth (0 to 1) into the
+matchmove's CG depth with one button (see EzDepthMatch below). EzMatch itself is unchanged.
+
 v0.10.5: the readout warns when EzCloudGen's
 deck is under the camera, or the reference has cloud in the sky and the comp none, and names the
 fix; a glow hint names the strength slider while it's at 0; a hint that would move a slider
@@ -265,6 +268,36 @@ colour (**tint**). **shoulder** rolls the brightest values into **white point** 
 their colour, and still clips the very brightest to white. Everything at 0 passes the image
 through exactly. The **Glow only** view shows just what it adds.
 
+### EzDepthMatch
+
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.1.0): remaps a plate's
+machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
+distances everywhere in the frame. It does automatically what a hand-made "multi sample"
+remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
+both be trusted.
+
+1. Plug the plate stream carrying the ML depth into **ml** and the matchmove's depth into **cg**
+   (all CG elements merged in deep and flattened, or a single render; 0 where there's no
+   geometry). Optional: a **matte** whose alpha holds CG out of the fit.
+2. Set **ML channel** (e.g. rgba.red) and **CG channel** (e.g. depth.Z). **ML near is** and **CG
+   depth is** (1/Z from DeepToImage or ScanlineRender, or Z) are read from the numbers on Auto.
+3. Press **fit to CG**. depth.Z comes out remapped, in the CG's units, over the whole frame.
+   **view: Error vs CG** shows green where they agree, red where the result is farther, blue nearer.
+
+The fit: the CG is cut into its surfaces, and pixels near silhouettes and edges (**edge
+margin**), sky (**sky from ML**) and the matte are left out. Pixels are grouped by CG depth
+(even steps of log depth), each group gives a point (its median ML and median depth), the points
+are made to rise, and pixels far off the curve are dropped and the curve fitted again. The
+**readout** gives the typical error in metres, the bias near, middle and far, and names any
+surface the ML has on a different curve from the rest (a person the model puts 5 % nearer than
+the ground they stand on), so you can fix its matchmove or hold it out with the matte.
+
+The curve's points are knobs (**Points** tab, up to 12): one expression applies them, so the node
+renders on the farm without Python, and you can type or key them, or edit the **curve** text and
+press **apply curve**. Past the farthest CG the last slope carries on; **far distance** caps it
+(and the sky). **fit frames** (e.g. 1001-1100x10) fits on several frames: **one curve** pools them,
+**keyed per frame** keeps the curve's shape and keys its depths on each frame, for ML that drifts.
+
 ### Views
 
 | view | shows |
@@ -345,6 +378,12 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `python/ezmatch_nuke.py`: the buttons, stored on the node.
 - `python/build_group.py`: writes the Group and gizmo (plain Python, no Nuke needed).
 - `python/build_sunglow.py`: writes the EzSunGlow Group and gizmo (no Nuke needed).
+- `python/build_depthmatch.py`, `python/ezdepthmatch_lib.py`, `python/ezdepthmatch_nuke.py`:
+  EzDepthMatch's Group and gizmo, its fit (pure Python) and its buttons.
+- `tests/test_depthmatch.py`: EzDepthMatch's fit on synthetic scenes (`tests/depthmatch_synth.py`:
+  four model-like ML curves, a misaligned matchmove, an object the ML has wrong, a drifting
+  normalisation) and its render expression against the library. `tests/nuke_depthmatch.py`: the
+  same end to end in NukeX on an Expression-built scene.
 - `python/ezmatch_offline.py`, `python/ezmatch_overlay.py`: the same measurements on image
   files, and a Regions overlay, for testing outside Nuke.
 - `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution
@@ -378,5 +417,6 @@ Test images must be synthetic or your own renders; do not commit references or p
 
     python3 python/build_group.py
     python3 python/build_sunglow.py
+    python3 python/build_depthmatch.py
 
 Bump `VERSION` in `python/build_group.py` and the Status line above for each release.

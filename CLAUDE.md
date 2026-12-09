@@ -26,6 +26,9 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     EZMATCH_SCENE=scene.nk Nuke15.1.exe --nukex -i --gpu -t tests/nuke_looks.py   # looks end to end in NukeX
     EZCLOUDGEN_ROOT=... python3 tests/kernel_match_clouds.py  # match clouds on real EzCloudGen kernel renders (CPU, g++)
     python3 python/build_sunglow.py                   # writes groups/EzSunGlow_group.nk + gizmos/EzSunGlow.gizmo
+    python3 python/build_depthmatch.py                # writes groups/EzDepthMatch_group.nk + gizmos/EzDepthMatch.gizmo
+    python3 tests/test_depthmatch.py                  # EzDepthMatch fit on synthetic depth + expression == library
+    Nuke15.1.exe --nukex -i -t tests/nuke_depthmatch.py [group or gizmo]   # EzDepthMatch end to end in NukeX
 
 No CI. Test in NukeX 15.1 by importing the built group.
 
