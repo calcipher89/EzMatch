@@ -1,0 +1,244 @@
+"""Write groups/EzDepthMatch_group.nk and gizmos/EzDepthMatch.gizmo.
+
+Plain Python, no Nuke needed (Nuke nodes only, no BlinkScript, so there is no kernel hash):
+
+    python3 python/build_depthmatch.py
+
+EzDepthMatch remaps a plate's machine-learning depth (relative, 0 to 1) into the matchmove's
+CG depth: 'fit to CG' fits one rising curve from ML to depth on every pixel where the CG
+render and the ML can both be trusted, and the node applies it to the whole frame with a plain
+expression (no Python at render time, so it renders on the farm).
+
+Inputs: 0 ml (the plate stream carrying the ML depth; passes through with depth.Z replaced),
+1 cg (the matchmove render's depth), 2 matte (optional: alpha over 0.5 holds CG out of the fit).
+"""
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "python"))
+import node_layout  # noqa: E402
+import ezdepthmatch_lib as lib  # noqa: E402
+from build_group import q  # noqa: E402
+
+# Shown on the node; bump it with each release.
+VERSION = "0.1.0"
+
+GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
+GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
+
+PROXY_W = 320
+VIEWS = ["Result", "Error vs CG"]
+
+
+def code():
+    parts = []
+    for name in ("ezdepthmatch_lib.py", "ezdepthmatch_nuke.py"):
+        with open(os.path.join(ROOT, "python", name)) as f:
+            src = f.read()
+        if name == "ezdepthmatch_nuke.py":
+            src = src.replace("import nuke\n", "", 1)
+        parts.append("# ---- %s\n%s" % (name, src))
+    return "VERSION = %r\n\n" % VERSION + "\n\n".join(parts)
+
+
+def button(func):
+    """A button's script: load the stored code into its own namespace, then call func."""
+    return ("def _ezdm_run():\n"
+            "    g = {'nuke': nuke, '__name__': 'ezdepthmatch'}\n"
+            "    exec(nuke.thisNode()['ezdm_code'].value(), g)\n"
+            "    g['%s']()\n"
+            "_ezdm_run()\n" % func)
+
+
+# Show only the points in use (unused ones sit past ML 2).
+KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
+                "if _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n"
+                "    _n = nuke.thisNode()\n"
+                "    for _i in range(1, %d):\n"
+                "        _on = _n['ml_%%d' %% _i].value() <= 2.0\n"
+                "        _n['ml_%%d' %% _i].setVisible(_on)\n"
+                "        _n['z_%%d' %% _i].setVisible(_on)\n" % (lib.MAX_KNOTS + 1))
+
+
+def knob_lines():
+    k = []
+    add = k.append
+    add('addUserKnob {20 ezdepthmatch l EzDepthMatch}')
+    add('addUserKnob {26 intro l "" +STARTLINE T %s}'
+        % q("1. Plug the plate with its ML depth into <b>ml</b> and the matchmove's depth render into <b>cg</b>. "
+            "2. Set the two channels. 3. Press <b>fit to CG</b>. "
+            "The ML depth comes out in depth.Z, in the CG's units, everywhere in the frame. "
+            "Check <b>view: Error vs CG</b>: green where they agree, red where the result is farther, blue nearer."))
+    add('addUserKnob {4 view t %s M {%s}}' % (
+        q("Result: the ml input with depth.Z replaced by the remapped depth. Error vs CG: over the CG, green "
+          "where the result agrees, red where it is farther than the CG, blue where nearer (full at 10%); "
+          "elsewhere the ML depth, dimmed."),
+        " ".join('"%s"' % v for v in VIEWS)))
+    add('addUserKnob {1 ml_channel l "ML channel" t %s}'
+        % q("The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."))
+    add('ml_channel rgba.red')
+    add('addUserKnob {1 cg_channel l "CG channel" t %s -STARTLINE}'
+        % q("The cg input's depth channel. 0 means no geometry there (a deep merge flattened with "
+            "DeepToImage gives 0 outside the CG)."))
+    add('cg_channel depth.Z')
+    add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
+        % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
+    add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z (DeepToImage, Scanline)" '
+        '"Z (distance)"}}'
+        % q("How the CG depth is stored. Auto: values under 1 read as 1/Z (anything past one scene unit), "
+            "above 1 as Z."))
+    add('addUserKnob {1 fit_frames l "fit frames" t %s}'
+        % q("Frames to fit on. Blank: the current frame. e.g. 1001-1100x10, or 1001 1050 1100 (up to 60)."))
+    add('addUserKnob {4 fit_mode l "" t %s -STARTLINE M {"one curve" "keyed per frame"}}'
+        % q("One curve: every frame's pixels make one curve for the shot (steadiest). Keyed per frame: the "
+            "same curve shape, with its depths keyed on each fitted frame, for ML that drifts over the shot."))
+    add('addUserKnob {22 fit_btn l "fit to CG" t %s T %s +STARTLINE}'
+        % (q("Reads the ML and the CG on a small grid, fits the curve on every pixel where both can be "
+             "trusted (edges, sky and pixels that disagree are left out), and sets the points. Undoable."),
+           q(button("fit_button"))))
+    add('addUserKnob {26 readout_div l Readout}')
+    add('addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}')
+    add('addUserKnob {26 range_div l Range}')
+    add('addUserKnob {7 far l "far distance" t %s R 0 10000}'
+        % q("Caps the depth, in the CG's units (the sky and anything past it get this). 0: off, the curve "
+            "carries on with its last slope past the farthest CG."))
+    add('far 0')
+    add('addUserKnob {7 sky_ml l "sky from ML" t %s -STARTLINE R 0.9 1}'
+        % q("ML at or past this (counted from near) is sky: it is left out of the fit, and gets the depth "
+            "of this value (then 'far distance' if that is lower)."))
+    add('sky_ml 0.99')
+
+    add('addUserKnob {20 advanced l Advanced n 1}')
+    add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
+                                          "fewer is steadier." % lib.MAX_KNOTS))
+    add('points 8')
+    add('addUserKnob {3 edge_margin l "edge margin" t %s -STARTLINE}'
+        % q("Pixels (on a %d-wide grid) left out round the CG's silhouettes and edges, where the ML is soft "
+            "and the matchmove may be off." % PROXY_W))
+    add('edge_margin 2')
+    add('addUserKnob {7 units_to_metres l "units to metres" t %s R 0 1}'
+        % q("For the readout only: scene units to metres (0.1 for decimetres)."))
+    add('units_to_metres 0.1')
+    add('addUserKnob {4 output_as l "output as" t %s -STARTLINE M {"Z (distance)" "1/Z"}}'
+        % q("How depth.Z is written. Z for EzDepthHaze and most tools; 1/Z like Nuke's ScanlineRender."))
+    add('addUserKnob {43 curve t %s +STARTLINE}'
+        % q("The fitted points, one 'ML depth' pair per line. Edit and press apply curve to set them by hand "
+            "(like a multi-sample remap)."))
+    add('curve "0  0\\n1  1"')
+    add('addUserKnob {22 apply_btn l "apply curve" t %s T %s +STARTLINE}'
+        % (q("Sets the points from the curve text above."), q(button("apply_curve"))))
+    add('addUserKnob {20 endGroup n -1}')
+
+    add('addUserKnob {20 points_tab l Points}')
+    add('addUserKnob {26 points_intro l "" +STARTLINE T %s}'
+        % q("The curve the node renders with: straight lines between points, the end lines carried on. "
+            "Set by fit to CG; you can type or key them."))
+    vals = lib.knob_values([(0.0, 0.0), (1.0, 1.0)])
+    for i, (x, z) in enumerate(vals):
+        add('addUserKnob {7 ml_%d l "point %d  ML" R 0 1}' % (i + 1, i + 1))
+        add('ml_%d %g' % (i + 1, x))
+        add('addUserKnob {7 z_%d l depth -STARTLINE R 0 1000}' % (i + 1))
+        add('z_%d %g' % (i + 1, z))
+
+    add('addUserKnob {20 about l About}')
+    add('addUserKnob {26 version l version T %s}' % q("EzDepthMatch " + VERSION))
+    add('addUserKnob {6 ml_flip l "ML flipped" +INVISIBLE}')
+    add('addUserKnob {6 cg_inverse l "CG is 1/Z" +INVISIBLE}')
+    add('cg_inverse true')
+    add('addUserKnob {22 ezdm_code +INVISIBLE T %s}' % q(code()))
+    return k
+
+
+def curve_expression():
+    names = [("parent.ml_%d" % (i + 1), "parent.z_%d" % (i + 1)) for i in range(lib.MAX_KNOTS)]
+    return lib.expression(names, "d")
+
+
+def proxy(src):
+    return ['type "to box"', "box_width %d" % PROXY_W,
+            'box_height {{"max(rint(%d*%s.height/max(%s.width,1)),1)"}}' % (PROXY_W, src, src),
+            "box_fixed true", "resize distort", "filter Impulse", "black_outside false"]
+
+
+def nodes():
+    """(name, class, [input names], [knob lines]) in creation order. Two-input merges take B first."""
+    ml_val = "[value parent.ml_channel]"
+    cg_val = "A.[value parent.cg_channel]"
+    rel = ("cz > 0 ? ((parent.output_as ? 1/max(B.depth.Z, 1e-12) : B.depth.Z) - cz)/cz : 0")
+    return [
+        ("ml", "Input", [], ["inputs 0"]),
+        ("cg", "Input", [], ["inputs 0", "number 1"]),
+        ("matte", "Input", [], ["inputs 0", "number 2"]),
+        ("WithDepth", "AddChannels", ["ml"], ["channels depth"]),
+        # The remap: only knob values, no Python, so it renders anywhere.
+        ("Remap", "Expression", ["WithDepth"],
+         ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
+          "temp_name1 d", "temp_expr1 %s" % q("min(parent.ml_flip ? 1 - m : m, parent.sky_ml)"),
+          "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
+          "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
+          "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
+        ("ErrorView", "MergeExpression", ["Remap", "cg"],
+         ["inputs 2",
+          "temp_name0 c", "temp_expr0 %s" % q(cg_val),
+          "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
+          "temp_name2 e", "temp_expr2 %s" % q(rel),
+          "temp_name3 m", "temp_expr3 %s" % q("B.%s" % ml_val),
+          "expr0 %s" % q("cz > 0 ? clamp(e/0.1, 0, 1) : 0.35*m"),
+          "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
+          "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
+          "channel3 none"]),
+        ("ViewOutput", "Switch", ["Remap", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
+        # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
+        ("ProxyML", "Reformat", ["ml"], proxy("ml")),
+        ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
+        ("ProxyMatte", "Reformat", ["matte"], proxy("ml")),
+        ("Output1", "Output", ["ViewOutput"], []),
+    ]
+
+
+MODULES = [
+    ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
+    ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"WithDepth|Remap"),
+    ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
+    ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
+    ("Output", 0x6a4a4aff, r"Output\d*"),
+]
+HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view"}, "direct": []}
+
+
+def write(path, kind):
+    out = ["version 15.1 v3", "%s {" % kind, " name EzDepthMatch1",
+           " knobChanged " + q(KNOB_CHANGED), " tile_color 0x4a7a9aff",
+           " note_font_size 14"]
+    out += [" " + line for line in knob_lines()]
+    out.append("}")
+    var = {}
+    for name, cls, ins, knobs in nodes():
+        for i in reversed(ins):
+            out.append("push $" + var[i])
+        out.append(" %s {" % cls)
+        for line in knobs:
+            out.append("  " + line)
+        out.append("  name " + name)
+        out.append("  xpos 0")
+        out.append("  ypos 0")
+        out.append(" }")
+        var[name] = "N%08x" % (0x2e900000 + len(var))
+        out.append("set %s [stack 0]" % var[name])
+    out.append("end_group")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("\n".join(out) + "\n")
+    problems = node_layout.apply_nk(path, **HINTS)
+    for p in problems:
+        print("%s: %s" % (path, p))
+    print("wrote %s (%d layout problems)" % (os.path.relpath(path, ROOT), len(problems)))
+    return problems
+
+
+if __name__ == "__main__":
+    bad = write(GROUP_PATH, "Group") + write(GIZMO_PATH, "Gizmo")
+    sys.exit(1 if bad else 0)
