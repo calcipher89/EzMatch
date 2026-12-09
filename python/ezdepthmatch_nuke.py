@@ -66,6 +66,11 @@ def read_grids(n, frame):
     pt = n.node("ProxyMatte") if has_matte else None
     fmt = pm.format()
     w, h = fmt.width(), fmt.height()
+    fa, fb = n.input(0).format(), n.input(1).format()
+    if (fa.width(), fa.height()) != (fb.width(), fb.height()):
+        raise RuntimeError("The CG's format (%dx%d) isn't the plate's (%dx%d), so their pixels don't line up. "
+                           "Reformat or crop the CG to the plate's format first (overscan in the bounding box "
+                           "is fine)." % (fb.width(), fb.height(), fa.width(), fa.height()))
     if not getattr(nuke, "GUI", True):
         for p in (pm, pc, pt):
             if p is not None:
@@ -123,6 +128,21 @@ def _kinds(n, ml, cg, w, h):
     return flip, inv
 
 
+def _clear_keys(n):
+    for i in range(MAX_KNOTS):
+        n["ml_%d" % (i + 1)].clearAnimated()
+        n["z_%d" % (i + 1)].clearAnimated()
+
+
+def _linear_keys(n):
+    """Linear between keys, so the curve keeps rising between fitted frames."""
+    for i in range(MAX_KNOTS):
+        k = n["z_%d" % (i + 1)]
+        if k.isAnimated():
+            for a in k.animations():
+                a.changeInterpolation(a.keys(), nuke.LINEAR)
+
+
 def _set_knots(n, knots, frame=None):
     vals = knob_values(knots)
     for i, (x, z) in enumerate(vals):
@@ -140,13 +160,14 @@ def _set_knots(n, knots, frame=None):
             kz.setValueAt(z, frame)
 
 
-def knots_now(n):
+def knots_now(n, frame=None):
     out = []
     for i in range(MAX_KNOTS):
-        x = n["ml_%d" % (i + 1)].value()
+        kx, kz = n["ml_%d" % (i + 1)], n["z_%d" % (i + 1)]
+        x = kx.value() if frame is None else kx.getValueAt(frame)
         if x > 2.0:
             break
-        out.append((x, n["z_%d" % (i + 1)].value()))
+        out.append((x, kz.value() if frame is None else kz.getValueAt(frame)))
     return out
 
 
@@ -220,23 +241,31 @@ def _fit(n):
         n["ml_flip"].setValue(bool(flip))
         n["cg_inverse"].setValue(bool(inv))
         keyed = int(n["fit_mode"].getValue()) == 1 and len(per) > 1
+        _clear_keys(n)
         if keyed:
             for f, ps in per:
                 _set_knots(n, refit_scale(knots, ps) if len(ps) >= 100 else knots, f)
+            _linear_keys(n)
         else:
             _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
     finally:
         undo.end()
     lab, pairs_here, f_here = labels
-    kept_here = [True] * len(pairs_here)
-    shown = knots_now(n) if keyed else knots
+    start = 0
+    for f, ps in per:
+        if f == f_here:
+            break
+        start += len(ps)
+    kept_here = kept[start:start + len(pairs_here)]
+    shown = knots_now(n, f_here) if keyed else knots
     rows = report(shown, pairs_here, kept_here, w, h, lab, n["units_to_metres"].value() or 0.1)
     rows.insert(0, ("read", "ML %s (%s is near), CG %s as %s; %d frame%s, %.1f s." % (
         n["ml_channel"].value(), "1" if flip else "0", n["cg_channel"].value(), "1/Z" if inv else "Z",
         len(frames), "" if len(frames) == 1 else "s", time.time() - t0)))
     if keyed:
-        rows.insert(1, ("keys", "one curve shape, its depths keyed on each fitted frame."))
+        rows.insert(1, ("keys", "one curve shape, its depths keyed on each fitted frame; the readout is for "
+                                "frame %d." % f_here))
     n["readout"].setValue(_html(rows))
     return "\n".join("%s: %s" % r for r in rows)
 

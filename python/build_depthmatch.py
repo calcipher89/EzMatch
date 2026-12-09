@@ -79,15 +79,15 @@ def knob_lines():
         % q("The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."))
     add('ml_channel rgba.red')
     add('addUserKnob {1 cg_channel l "CG channel" t %s -STARTLINE}'
-        % q("The cg input's depth channel. 0 means no geometry there (a deep merge flattened with "
-            "DeepToImage gives 0 outside the CG)."))
+        % q("The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format "
+            "as the plate."))
     add('cg_channel depth.Z')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
-    add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z (DeepToImage, Scanline)" '
-        '"Z (distance)"}}'
-        % q("How the CG depth is stored. Auto: values under 1 read as 1/Z (anything past one scene unit), "
-            "above 1 as Z."))
+    add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
+        % q("How the CG depth is stored: 1/Z (ScanlineRender, or a DeepToImage with 1/depth.Z), or Z "
+            "(distance, e.g. a raw DeepToImage or Arnold's Z). Auto: values under 1 read as 1/Z (anything past "
+            "one scene unit), above 1 as Z."))
     add('addUserKnob {1 fit_frames l "fit frames" t %s}'
         % q("Frames to fit on. Blank: the current frame. e.g. 1001-1100x10, or 1001 1050 1100 (up to 60)."))
     add('addUserKnob {4 fit_mode l "" t %s -STARTLINE M {"one curve" "keyed per frame"}}'

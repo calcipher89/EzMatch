@@ -5,8 +5,9 @@ render has true depth, but only where its geometry is. We fit one curve from ML 
 using every pixel where both are trustworthy, and the node then applies that curve to the
 whole frame with a plain expression (so it renders on the farm without Python).
 
-The curve is a list of points (knots), (ml, z): straight lines between them, and the first and
-last segments carry on past the ends (the same form as a hand-made "multi sample" remap).
+The curve is a list of points (knots), (ml, z): straight lines between them, the last segment
+carrying on past the far end (the same form as a hand-made "multi sample" remap). Before the
+first point it carries on in log depth, so nothing nearer than the CG reaches 0.
 It always rises (farther ML never gives nearer depth).
 
 Grids are flat lists, top row first, w * h long. Depth z is in scene units (Planar Z).
@@ -47,6 +48,11 @@ def evaluate(knots, d):
         return 0.0
     if n == 1:
         return knots[0][1]
+    (x0, z0), (x1, z1) = knots[0], knots[1]
+    if d < x0:
+        # Nearer than the nearest CG: carry on in log depth with the first segment's slope, so
+        # plate content in front of every CG comes out nearer but never at or under 0.
+        return z0 * math.exp(max((d - x0) * (z1 - z0) / (x1 - x0) / max(z0, 1e-12), -50.0))
     i = 0
     while i < n - 2 and d >= knots[i + 1][0]:
         i += 1
@@ -202,7 +208,7 @@ def detect_kinds(ml, cg, w, h):
     than one scene unit); a straight Z pass gives distances. The middle covered value says which:
     below 1 reads as 1/Z (at Jeff's studio, decimetres, that is anything past 10 cm).
     ML: whichever direction makes depth rise with ML (rank correlation with true depth)."""
-    vals = [v for v in cg if _finite(v) and v > 0]
+    vals = [v for v in cg if _finite(v) and 1e-9 < v < 1e9]
     if not vals:
         return False, False
     inverse = median(vals) < 1.0
@@ -246,6 +252,8 @@ def make_pairs(ml, cg, w, h, ml_flip=False, cg_inverse=False, sky_ml=0.99, margi
     for i, v in enumerate(cg):
         if _finite(v) and v > 0:
             inv[i] = v if cg_inverse else 1.0 / v
+            if inv[i] < 1e-9:
+                inv[i] = None  # "empty" written as a huge distance
     bad = [inv[i] is None for i in range(w * h)]
     edge = [False] * (w * h)
     for row in range(h):
@@ -308,7 +316,9 @@ def expression(knot_names, ml_expr="d"):
     out = segs[-1]
     for i in range(len(segs) - 2, -1, -1):
         out = "%s<%s ? %s : (%s)" % (ml_expr, knot_names[i + 1][0], segs[i], out)
-    return out
+    (x0, z0), (x1, z1) = knot_names[0], knot_names[1]
+    near = "%s*exp(max((%s-%s)*(%s-%s)/(%s-%s)/max(%s, 1e-12), -50))" % (z0, ml_expr, x0, z1, z0, x1, x0, z0)
+    return "%s<%s ? %s : (%s)" % (ml_expr, x0, near, out)
 
 
 def knob_values(knots):
@@ -380,8 +390,9 @@ def report(knots, pairs, kept, w, h, labels=None, to_metres=0.1, unit_name="m"):
                                   "the CG at that depth. The ML or the matchmove is off there." % (
                                       nm, z * to_metres, unit_name, n, abs(100 * m), "farther" if m > 0 else "nearer")))
     lo_d, hi_d = knots[0][0], knots[-1][0]
-    rows.append(("range", "the CG covers ML %.3f to %.3f (%.1f to %.1f %s). Past that the curve carries on "
-                          "with the last slope; type a far distance to cap it." % (
+    rows.append(("range", "the CG covers ML %.3f to %.3f (%.1f to %.1f %s). Farther than that the curve carries "
+                          "on with the last slope (type a far distance to cap it); nearer, nothing was measured, so "
+                          "plate content in front of the CG is a guess." % (
                               lo_d, hi_d, knots[0][1] * to_metres, knots[-1][1] * to_metres, unit_name)))
     return rows
 

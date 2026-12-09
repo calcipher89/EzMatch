@@ -161,7 +161,7 @@ def nuke_eval(expr, names):
                     take()
                     args.append(ternary())
                 assert take() == ("op", ")")
-                return {"min": min, "max": max}[t[1]](*args)
+                return {"min": min, "max": max, "exp": math.exp}[t[1]](*args)
             return names[t[1]]
         raise ValueError("bad token %r" % (t,))
 
@@ -230,6 +230,17 @@ def main():
     flip, inv, pairs, knots, kept, med, _ = run(z, obj, hold_cg, ml_bad, "wall held out", IDEAL)
     check(med <= 1.5 * max(clean_med, 0.004), "holding the wrong wall out brings the fit back to clean")
 
+    print("\n4c. Plate content nearer than every CG")
+    far_cg = [v if v > 0 and 1.0 / v > 150 else 0.0 for v in cg]
+    ml = S.ml_render(z, obj, W, H)
+    flip, inv, pairs, knots, kept, _, _ = run(z, obj, far_cg, ml, "CG only past 15 m", IDEAL)
+    near = [(IDEAL[i], z[i]) for i in range(W * H) if obj[i] == 1 and 50 < z[i] < 150]
+    vals = [L.evaluate(knots, d) for d, _ in near]
+    e = [abs(v - t) / t for v, (_, t) in zip(vals, near)]
+    print("  ground at 5-15 m: median %.1f%%, worst %.1f%%, nearest out %.2f m" % (
+        100 * L.median(e), 100 * max(e), 0.1 * min(vals)))
+    check(min(vals) > 0 and L.median(e) < 0.4, "nearer than the CG: stays above 0, median within 40%")
+
     print("\n5. Sky and the expression")
     ml = S.ml_render(z, obj, W, H)
     flip, inv, pairs, knots, kept, _, _ = run(z, obj, cg, ml, "power 0.3", IDEAL)
@@ -240,7 +251,7 @@ def main():
     for (xn, zn), (x, zz) in zip(names, vals):
         env[xn], env[zn] = x, zz
     worst = 0.0
-    for k in range(-50, 1051):
+    for k in list(range(-50, 1051)) + [-2000, -500]:
         d = k / 1000.0
         env["d"] = d
         got = nuke_eval(curve, env)
@@ -251,7 +262,7 @@ def main():
 
     print("\n6. Jeff's manual curve as knots")
     jeff = [(0.057, 24.367), (0.33, 30.83), (0.71, 34.882)]
-    for d, want in ((0.0, 24.367 - 0.057 * 23.673992673992664), (0.5, 30.83 + 0.17 * 10.663157894736843),
+    for d, want in ((0.2, 24.367 + 0.143 * 23.673992673992664), (0.5, 30.83 + 0.17 * 10.663157894736843),
                     (0.95, 34.882 + 0.24 * 10.663157894736843)):
         check(abs(L.evaluate(jeff, d) - want) < 1e-3, "manual knots evaluate like his expression at ML %.2f" % d)
 
