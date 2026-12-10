@@ -63,8 +63,9 @@ SHOW_HANDLES = ("_n = nuke.thisNode()\n"
                 "    else:\n"
                 "        _h.setFlag(nuke.INVISIBLE)\n" % (lib.MAX_KNOTS + 1))
 
-# Show only the points in use (unused ones sit past ML 2), and copy each channel menu's pick into
-# the hidden full-name knob the expressions read (the menu says depth for depth.Z).
+# Show only the points in use (unused ones sit past ML 2). The channel menus list their own input's
+# channels (filled when the panel opens or an input changes); a pick goes into the hidden ml_chan /
+# cg_chan, which the expressions read and the script saves (the menus themselves aren't saved).
 KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "_n = nuke.thisNode()\n"
                 "if _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n"
@@ -72,10 +73,18 @@ KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "        _on = _n['ml_%%d' %% _i].value() <= 2.0\n"
                 "        for _p in ('ml_', 'z_'):\n"
                 "            _n[_p + str(_i)].setVisible(_on)\n"
-                "if _k in ('showPanel', 'ml_channel', 'cg_channel'):\n"
-                "    for _c in ('ml_', 'cg_'):\n"
-                "        _v = _n[_c + 'channel'].value()\n"
-                "        _n[_c + 'chan'].setValue(_v if '.' in _v else {'depth': 'depth.Z'}.get(_v, _v))\n"
+                "for _i, _c in ((0, 'ml_'), (1, 'cg_')):\n"
+                "    _m, _h = _n[_c + 'channel'], _n[_c + 'chan']\n"
+                "    if _k in ('showPanel', 'inputChange'):\n"
+                "        try:\n"
+                "            _l = sorted(_n.input(_i).channels()) if _n.input(_i) is not None else []\n"
+                "        except Exception:\n"
+                "            _l = []\n"
+                "        _v = _h.value()\n"
+                "        _m.setValues(_l + ([_v] if _v and _v not in _l else []))\n"
+                "        _m.setValue(_v)\n"
+                "    elif _k == _c + 'channel' and _m.value():\n"
+                "        _h.setValue(_m.value())\n"
                 % (lib.MAX_KNOTS + 1)) + \
     "if nuke.thisKnob().name() == 'showPanel':\n" + "".join("    " + l + "\n" for l in SHOW_HANDLES.splitlines())
 
@@ -95,14 +104,12 @@ def knob_lines():
           "where the result agrees, red where it is farther than the CG, blue where nearer (full at 10%); "
           "elsewhere the ML depth, dimmed."),
         " ".join('"%s"' % v for v in VIEWS)))
-    add('addUserKnob {11 ml_channel l "ML channel" t %s}'
+    add('addUserKnob {4 ml_channel l "ML channel" t %s +DO_NOT_WRITE M {rgba.red}}'
         % q("The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."))
-    add('ml_channel rgba.red')
-    add('addUserKnob {11 cg_channel l "CG channel" t %s}'
+    add('addUserKnob {4 cg_channel l "CG channel" t %s +DO_NOT_WRITE M {depth.Z}}'
         % q("The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format "
             "as the plate."))
-    add('cg_channel depth.Z')
-    # The channel menus give short names (depth for depth.Z); the expressions read these.
+    # What the menus picked, in full (the menus are refilled from the inputs, so not saved).
     add('addUserKnob {1 ml_chan +INVISIBLE}')
     add('ml_chan rgba.red')
     add('addUserKnob {1 cg_chan +INVISIBLE}')

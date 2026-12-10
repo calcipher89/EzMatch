@@ -33,14 +33,8 @@ def _check_channel(n, idx, knob, what):
     src = n.input(idx)
     if src is None:
         raise RuntimeError("Plug the %s into the '%s' input." % (what, ("ml", "cg")[idx]))
-    c = n[knob].value().strip()
+    c = n[knob[:3] + "chan"].value().strip()  # what the menu picked, in full
     chans = _channels(src)
-    if "." not in c:  # the channel menu gives short names: depth for depth.Z
-        c = {"depth": "depth.Z"}.get(c, c)
-        if c not in chans:
-            c = ([x for x in chans if x.split(".")[0] == c] or [c])[0]
-    if c in chans and n[knob[:3] + "chan"].value() != c:
-        n[knob[:3] + "chan"].setValue(c)  # what the expressions read
     if c not in chans:
         hint = [x for x in chans if "depth" in x.lower() or x.startswith("rgba.")][:12]
         raise RuntimeError("The %s input has no channel '%s' (pick one in the '%s' menu). It has: %s"

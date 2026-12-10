@@ -234,7 +234,7 @@ def main():
         nuke.thisNode, nuke.thisKnob = old0
     run_code(node, "fit_button")
 
-    # Channel menus: a pick sets the channel the expressions read (depth comes back as depth.Z).
+    # Channel menus: each lists its own input's channels; a pick sets the channel read.
     class _K(object):
         def __init__(self, name):
             self._n = name
@@ -245,14 +245,19 @@ def main():
     old = (nuke.thisNode, nuke.thisKnob)
     try:
         nuke.thisNode = lambda: node
+        nuke.thisKnob = lambda: _K("inputChange")
+        exec(kc, {"nuke": nuke})
+        menu = node["cg_channel"].values()
+        check("depth.Z" in menu and node["cg_channel"].value() == "depth.Z",
+              "CG menu lists the cg input's channels (%d) showing depth.Z" % len(menu))
+        check("rgba.red" in node["ml_channel"].values(), "ML menu lists the ml input's channels")
         nuke.thisKnob = lambda: _K("cg_channel")
         node["cg_channel"].setValue("rgba.alpha")
         exec(kc, {"nuke": nuke})
         check(node["cg_chan"].value() == "rgba.alpha", "picking rgba.alpha sets the CG channel read")
         node["cg_channel"].setValue("depth.Z")
         exec(kc, {"nuke": nuke})
-        check(node["cg_chan"].value() == "depth.Z", "picking depth.Z sets the CG channel read (%s, menu %s)"
-              % (node["cg_chan"].value(), node["cg_channel"].value()))
+        check(node["cg_chan"].value() == "depth.Z", "picking depth.Z sets the CG channel read")
     finally:
         nuke.thisNode, nuke.thisKnob = old
 
