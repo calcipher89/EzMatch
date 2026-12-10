@@ -146,6 +146,7 @@ def main():
     node.setInput(0, ml)
     node.setInput(1, cg)
     print("loaded %s (%s) in %.1f s" % (node.name(), node["version"].value(), time.time() - t0))
+    check(not any(node["pt_%d" % (i + 1)].visible() for i in range(12)), "a fresh node shows no handles")
 
     t = time.time()
     g = run_code(node, "fit_button")
@@ -211,6 +212,26 @@ def main():
     run_code(node, "points_button")
     e = err_at(1)
     check(e <= 0.03, "fit from points: median <= 3%% (%.2f%%)" % (100 * e))
+    # A handle dragged into the sky is left out but stays visible, and pressing again (with the
+    # panel's knobChanged firing on the point knobs) keeps every handle.
+    class _K0(object):
+        def name(self):
+            return "ml_1"
+    old0 = (nuke.thisNode, nuke.thisKnob)
+    try:
+        nuke.thisNode = lambda: node
+        nuke.thisKnob = lambda: _K0()
+        vis0 = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+        node["pt_%d" % (vis0[-1] + 1)].setValue([W - 20.5, H - 20.5])
+        run_code(node, "points_button")
+        exec(node["knobChanged"].value(), {"nuke": nuke})
+        vis1 = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+        run_code(node, "points_button")
+        vis2 = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+        check(vis1 == vis0 and vis2 == vis0 and "left out" in node["readout"].value(),
+              "fit from points twice with a handle in the sky keeps all %d handles" % len(vis0))
+    finally:
+        nuke.thisNode, nuke.thisKnob = old0
     run_code(node, "fit_button")
 
     # Channel menus: filled from each input's channels; picking sets the channel.

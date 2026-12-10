@@ -38,7 +38,9 @@ camera or the handles.
 EzDepthMatch 0.2.0: channel menus filled from each input; **analyze range** fits one curve for a
 frame range and keys the ML's drift (gain and offset) only where it changes, like a camera
 tracker's key frames; the curve's points show as handles in the viewer, and **fit from points**
-refits through them; **temporal smooth** steadies depth that shimmers frame to frame.
+refits through them; **temporal smooth** steadies depth that shimmers frame to frame. The 0.1.0 knobs
+'fit frames' and 'fit mode' are gone (analyze range replaces them); a 0.1.0 script warns about
+them on load, and its fitted points still render.
 
 EzDepthMatch 0.1.0 (new in this repo): remaps a plate's ML depth (0 to 1) into the matchmove's CG
 depth with one button (see EzDepthMatch below). EzMatch itself is unchanged.

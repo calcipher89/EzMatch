@@ -59,7 +59,7 @@ KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "if _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n"
                 "    for _i in range(1, %d):\n"
                 "        _on = _n['ml_%%d' %% _i].value() <= 2.0\n"
-                "        for _p in ('ml_', 'z_', 'pt_'):\n"
+                "        for _p in ('ml_', 'z_'):\n"
                 "            _n[_p + str(_i)].setVisible(_on)\n"
                 "if _k in ('showPanel', 'inputChange'):\n"
                 "    for _i, _m in ((0, 'ml_pick'), (1, 'cg_pick')):\n"
@@ -190,7 +190,7 @@ def knob_lines():
         add('ml_%d %g' % (i + 1, x))
         add('addUserKnob {7 z_%d l depth -STARTLINE R 0 1000}' % (i + 1))
         add('z_%d %g' % (i + 1, z))
-        add('addUserKnob {12 pt_%d l "" t %s -STARTLINE}'
+        add('addUserKnob {12 pt_%d l "" t %s -STARTLINE +INVISIBLE}'
             % (i + 1, q("Where point %d was read in the frame (a viewer handle). Drag it and press fit from "
                         "points to sample there instead." % (i + 1))))
 

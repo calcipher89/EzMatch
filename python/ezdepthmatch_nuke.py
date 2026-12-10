@@ -281,15 +281,16 @@ def _analyze(n):
             if f != int(nuke.frame()):
                 nuke.frame(f)
             ml, cg, hold, w, h = read_grids(n, f, stride=2)
-            if flip is None:
-                flip, inv = _kinds(n, ml, cg, w, h)
+            # Kinds come from the first frame with enough CG (geometry may enter late).
+            fl, iv = (flip, inv) if flip is not None else _kinds(n, ml, cg, w, h)
             if hold is not None:
                 cg = [0.0 if hd else v for v, hd in zip(cg, hold)]
-            pairs = make_pairs(ml, cg, w, h, flip, inv, n["sky_ml"].value(),
+            pairs = make_pairs(ml, cg, w, h, fl, iv, n["sky_ml"].value(),
                                max(int(n["edge_margin"].value()) // 2, 1))
             if len(pairs) < 100:
                 skipped.append(f)
                 continue
+            flip, inv = fl, iv
             per.append((f, pairs))
             if last is None or abs(f - here) < abs(last[2] - here):
                 last = (cg, pairs, f, w, h)
@@ -431,6 +432,8 @@ def apply_curve():
             n["z_%d" % (i + 1)].clearAnimated()
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
+        for i in range(MAX_KNOTS):
+            n["pt_%d" % (i + 1)].setVisible(False)  # typed points were not read anywhere
     finally:
         undo.end()
     n["readout"].setValue(_html([("curve", "%d points set by hand." % len(knots))]))
