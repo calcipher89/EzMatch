@@ -157,18 +157,23 @@ def knots_now(n, frame=None):
     return out
 
 
-def handle_on(k):
-    """A point handle is in use when its knob is shown. The INVISIBLE flag is what a saved script
-    keeps (a fresh node starts with it set), so it is the source of truth; visible() follows it."""
-    return not k.getFlag(nuke.INVISIBLE)
+def handle_on(n, i):
+    """Point handle i (from 1) is in use when it is listed in the hidden 'pt_shown' knob, a value
+    that a gizmo instance saves (its knob flags are not saved; onCreate re-applies them)."""
+    return str(i) in n["pt_shown"].value().split()
 
 
-def show_handle(k, on):
+def show_handle(n, i, on):
+    k = n["pt_%d" % i]
     if on:
         k.clearFlag(nuke.INVISIBLE)
     else:
         k.setFlag(nuke.INVISIBLE)
     k.setVisible(on)
+    s = [t for t in n["pt_shown"].value().split() if t != str(i)]
+    if on:
+        s.append(str(i))
+    n["pt_shown"].setValue(" ".join(sorted(s, key=int)))
 
 
 def _set_points(n, pts, w, h):
@@ -180,9 +185,9 @@ def _set_points(n, pts, w, h):
         if i < len(pts):
             x, row = pts[i]
             k.setValue([(x + 0.5) / w * W, (1.0 - (row + 0.5) / h) * H])
-            show_handle(k, True)
+            show_handle(n, i + 1, True)
         else:
-            show_handle(k, False)
+            show_handle(n, i + 1, False)
 
 
 def _html(rows):
@@ -393,7 +398,7 @@ def _fit_points(n):
     samples, missed = [], []
     for i in range(MAX_KNOTS):
         k = n["pt_%d" % (i + 1)]
-        if not handle_on(k):
+        if not handle_on(n, i + 1):
             continue
         X, Y = k.getValue(0), k.getValue(1)
         cgv = [v for v in _sample_box(n.input(1), cg_c, X, Y) if v > 0 and v == v and v < 1e30]
@@ -447,7 +452,7 @@ def apply_curve():
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         for i in range(MAX_KNOTS):
-            show_handle(n["pt_%d" % (i + 1)], False)  # typed points were not read anywhere
+            show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
         undo.end()
     n["readout"].setValue(_html([("curve", "%d points set by hand." % len(knots))]))

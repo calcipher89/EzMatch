@@ -51,6 +51,18 @@ def button(func):
             "_ezdm_run()\n" % func)
 
 
+# Point handles in use are listed in the hidden 'pt_shown' knob (a value, so a gizmo instance saves
+# it; knob flags are only saved by a Group). This puts the knobs' INVISIBLE flags back from it, on
+# create (also on script load) and when the panel opens.
+SHOW_HANDLES = ("_n = nuke.thisNode()\n"
+                "_s = _n['pt_shown'].value().split()\n"
+                "for _i in range(1, %d):\n"
+                "    _h = _n['pt_' + str(_i)]\n"
+                "    if str(_i) in _s:\n"
+                "        _h.clearFlag(nuke.INVISIBLE)\n"
+                "    else:\n"
+                "        _h.setFlag(nuke.INVISIBLE)\n" % (lib.MAX_KNOTS + 1))
+
 # Show only the points in use (unused ones sit past ML 2), and fill the channel menus from
 # each input's own channels (the menus only pick: the string knobs beside them are what the
 # expressions read, so nothing depends on a menu's saved value).
@@ -71,7 +83,8 @@ KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "        _n[_m].setValue(0)\n"
                 "if _k in ('ml_pick', 'cg_pick') and _n[_k].value() != 'pick...':\n"
                 "    _n[_k[:2] + '_channel'].setValue(_n[_k].value())\n"
-                "    _n[_k].setValue(0)\n" % (lib.MAX_KNOTS + 1))
+                "    _n[_k].setValue(0)\n" % (lib.MAX_KNOTS + 1)) + \
+    "if nuke.thisKnob().name() == 'showPanel':\n" + "".join("    " + l + "\n" for l in SHOW_HANDLES.splitlines())
 
 
 def knob_lines():
@@ -196,6 +209,7 @@ def knob_lines():
 
     add('addUserKnob {20 about l About}')
     add('addUserKnob {26 version l version T %s}' % q("EzDepthMatch " + VERSION))
+    add('addUserKnob {1 pt_shown l "handles shown" +INVISIBLE}')
     add('addUserKnob {6 ml_flip l "ML flipped" +INVISIBLE}')
     add('addUserKnob {6 cg_inverse l "CG is 1/Z" +INVISIBLE}')
     add('cg_inverse true')
@@ -290,7 +304,7 @@ HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view", "Tempo
 
 def write(path, kind):
     out = ["version 15.1 v3", "%s {" % kind, " name EzDepthMatch1",
-           " knobChanged " + q(KNOB_CHANGED), " tile_color 0x4a7a9aff",
+           " knobChanged " + q(KNOB_CHANGED), " onCreate " + q(SHOW_HANDLES), " tile_color 0x4a7a9aff",
            " note_font_size 14"]
     out += [" " + line for line in knob_lines()]
     out.append("}")
