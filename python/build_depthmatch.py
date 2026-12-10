@@ -251,7 +251,7 @@ def temporal_nodes():
         wn = "(%s)/%d" % (GATE % ("Ag", "Ag"), k)
         num = "%s + wp*Ar + wn*Ag" % ("c" if k == 1 else "B.red")
         den = "%s + wp + wn" % ("1" if k == 1 else "B.green")
-        dis = ["disable {{parent.smooth_frames < %d}}" % k] if k > 1 else []
+        dis = ["disable {{\"parent.smooth_frames < %d\"}}" % k] if k > 1 else []
         out += [
             ("Prev%d" % k, "TimeOffset", ["Remap"], ["time_offset %d" % k] + dis),
             ("Next%d" % k, "TimeOffset", ["Remap"], ["time_offset %d" % -k] + dis),

@@ -330,7 +330,7 @@ set N1a70000e [stack 0]
 push $N1a70000e
  TimeOffset {
   time_offset 2
-  disable {{parent.smooth_frames < 2}}
+  disable {{"parent.smooth_frames < 2"}}
   name Prev2
   xpos 540
   ypos 456
@@ -346,7 +346,7 @@ set N1a700010 [stack 0]
 push $N1a700010
  TimeOffset {
   time_offset -2
-  disable {{parent.smooth_frames < 2}}
+  disable {{"parent.smooth_frames < 2"}}
   name Next2
   xpos 720
   ypos 456
@@ -362,7 +362,7 @@ push $N1a70000f
   expr1 A.depth.Z
   channel2 none
   channel3 none
-  disable {{parent.smooth_frames < 2}}
+  disable {{"parent.smooth_frames < 2"}}
   name Neighbours2
   xpos 540
   ypos 516
@@ -378,7 +378,7 @@ set N1a700013 [stack 0]
 push $N1a700013
  TimeOffset {
   time_offset 3
-  disable {{parent.smooth_frames < 3}}
+  disable {{"parent.smooth_frames < 3"}}
   name Prev3
   xpos 900
   ypos 456
@@ -394,7 +394,7 @@ set N1a700015 [stack 0]
 push $N1a700015
  TimeOffset {
   time_offset -3
-  disable {{parent.smooth_frames < 3}}
+  disable {{"parent.smooth_frames < 3"}}
   name Next3
   xpos 1080
   ypos 456
@@ -410,7 +410,7 @@ push $N1a700014
   expr1 A.depth.Z
   channel2 none
   channel3 none
-  disable {{parent.smooth_frames < 3}}
+  disable {{"parent.smooth_frames < 3"}}
   name Neighbours3
   xpos 900
   ypos 516
@@ -475,7 +475,7 @@ push $N1a700019
   expr2 c
   channel3 depth
   expr3 "(B.red + wp*Ar + wn*Ag)/(B.green + wp + wn)"
-  disable {{parent.smooth_frames < 2}}
+  disable {{"parent.smooth_frames < 2"}}
   name Smooth2
   xpos 360
   ypos 636
@@ -508,7 +508,7 @@ push $N1a70001b
   expr2 c
   channel3 depth
   expr3 "(B.red + wp*Ar + wn*Ag)/(B.green + wp + wn)"
-  disable {{parent.smooth_frames < 3}}
+  disable {{"parent.smooth_frames < 3"}}
   name Smooth3
   xpos 360
   ypos 696
