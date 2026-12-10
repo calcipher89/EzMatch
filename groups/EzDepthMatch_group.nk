@@ -26,7 +26,7 @@ Group {
  addUserKnob {7 key_tol l "key within %" t "auto keys: add keys until every analyzed frame is within this much depth of its own fit." -STARTLINE R 0.5 10}
  key_tol 2.5
  addUserKnob {22 analyze_btn l "analyze range" t "Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable." T "def _ezdm_run():\n    g = \{'nuke': nuke, '__name__': 'ezdepthmatch'\}\n    exec(nuke.thisNode()\['ezdm_code'].value(), g)\n    g\['analyze_button']()\n_ezdm_run()\n" +STARTLINE}
- addUserKnob {6 temporal l "temporal smooth" t "Averages the depth with the frames before and after where they agree within 'smooth up to' (fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. Renders three frames of the input." +STARTLINE}
+ addUserKnob {6 temporal l "temporal smooth" t "Averages the depth with the frames before and after where they agree within 'smooth up to' (fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. Renders three frames of the input. Needs ML from footage (a Read); an ML made by an Expression that uses frame isn't offset by Nuke's TimeOffset, so it is left as it is." +STARTLINE}
  addUserKnob {7 smooth_tol l "smooth up to %" t "Neighbouring frames that differ by under half this (relative depth) are averaged in fully, by more than this not at all." -STARTLINE R 1 20}
  smooth_tol 6
  addUserKnob {26 readout_div l Readout}
@@ -266,7 +266,7 @@ push $N1a700006
 set N1a700007 [stack 0]
 push $N1a700007
  TimeOffset {
-  time_offset -1
+  time_offset 1
   name PrevFrame
   xpos 180
   ypos 456
@@ -288,7 +288,7 @@ push $N1a700009
 set N1a70000a [stack 0]
 push $N1a70000a
  TimeOffset {
-  time_offset 1
+  time_offset -1
   name NextFrame
   xpos 360
   ypos 456
@@ -298,9 +298,9 @@ push $N1a70000b
 push $N1a700008
  MergeExpression {
   inputs 2
-  channel0 rgba.red
+  channel0 {rgba.red -rgba.green -rgba.blue none}
   expr0 B.depth.Z
-  channel1 rgba.green
+  channel1 {-rgba.red rgba.green -rgba.blue none}
   expr1 A.depth.Z
   channel2 none
   channel3 none

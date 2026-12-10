@@ -270,6 +270,18 @@ def main():
     run_code(node, "analyze_button")
 
     # Temporal smooth: frame-to-frame change on still pixels drops; the depth stays put.
+    # Real ML is footage: Nuke's TimeOffset doesn't offset an Expression that uses 'frame'
+    # when the same tree also reads it at the current frame, so write the ML out and read it.
+    seq = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_ml.####.exr").replace("\\", "/")
+    wml = nuke.nodes.Write(inputs=[ml], file=seq, file_type="exr", channels="rgba")
+    wml["datatype"].setValue("32 bit float")
+    nuke.execute(wml, 27, 34)
+    nuke.delete(wml)
+    rml = nuke.nodes.Read(file=seq, first=27, last=34, format="ezdm_test")
+    rml["origfirst"].setValue(27)
+    rml["origlast"].setValue(34)
+    rml["on_error"].setValue("black")
+    node.setInput(0, rml)
     probe = [(px + 0.5, py + 0.5) for py in range(20, H // 2, 23) for px in range(13, W, 29)
              if true_z(px, py)[1] != "sky"]
 
@@ -287,6 +299,8 @@ def main():
           % (100 * j_off, 100 * j_on, 100 * move))
     check(j_on <= 0.7 * j_off, "temporal smooth cuts frame-to-frame jitter by 30% or more")
     check(move <= 0.06, "temporal smooth moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move))
+    node["temporal"].setValue(False)
+    node.setInput(0, ml)
 
     # Save, reopen and render: the result must come back from the saved knobs alone.
     probe = [(px + 0.5, py + 0.5) for py in range(60, H, 211) for px in range(50, W, 377)]

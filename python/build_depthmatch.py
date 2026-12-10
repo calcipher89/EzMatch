@@ -135,7 +135,8 @@ def knob_lines():
     add('addUserKnob {6 temporal l "temporal smooth" t %s +STARTLINE}'
         % q("Averages the depth with the frames before and after where they agree within 'smooth up to' "
             "(fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. "
-            "Renders three frames of the input."))
+            "Renders three frames of the input. Needs ML from footage (a Read); an ML made by an Expression "
+            "that uses frame isn't offset by Nuke's TimeOffset, so it is left as it is."))
     add('addUserKnob {7 smooth_tol l "smooth up to %%" t %s -STARTLINE R 1 20}'
         % q("Neighbouring frames that differ by under half this (relative depth) are averaged in fully, by "
             "more than this not at all."))
@@ -237,11 +238,13 @@ def nodes():
           "channel1 none", "channel2 none", "channel3 none"]),
         # Temporal smooth: the frames before and after, weighted 1 within half of 'smooth up to'
         # (relative depth), fading to 0 at it.
-        ("PrevFrame", "TimeOffset", ["Remap"], ["time_offset -1"]),
-        ("NextFrame", "TimeOffset", ["Remap"], ["time_offset 1"]),
+        # (TimeOffset shows its input at frame - offset.)
+        ("PrevFrame", "TimeOffset", ["Remap"], ["time_offset 1"]),
+        ("NextFrame", "TimeOffset", ["Remap"], ["time_offset -1"]),
         # Previous frame's depth in red, next frame's in green, on a side stream (no new layers).
         ("Neighbours", "MergeExpression", ["PrevFrame", "NextFrame"],
-         ["inputs 2", "channel0 rgba.red", "expr0 B.depth.Z", "channel1 rgba.green", "expr1 A.depth.Z",
+         ["inputs 2", "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 B.depth.Z",
+          "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 A.depth.Z",
           "channel2 none", "channel3 none"]),
         ("Smooth", "MergeExpression", ["Remap", "Neighbours"],
          ["inputs 2",
