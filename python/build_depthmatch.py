@@ -213,7 +213,7 @@ def proxy(src):
             "box_fixed true", "resize distort", "filter Impulse", "black_outside false"]
 
 
-GATE = "depth.Z > 0 && %s > 0 ? 1 - clamp((abs(%s - depth.Z)/depth.Z - t/2)/(t/2), 0, 1) : 0"
+GATE = "c > 0 && %s > 0 ? 1 - clamp((abs(%s - c)/c - t/2)/(t/2), 0, 1) : 0"
 
 
 def nodes():
@@ -239,20 +239,20 @@ def nodes():
         # (relative depth), fading to 0 at it.
         ("PrevFrame", "TimeOffset", ["Remap"], ["time_offset -1"]),
         ("NextFrame", "TimeOffset", ["Remap"], ["time_offset 1"]),
-        ("WithTemporal", "AddChannels", ["Remap"], ["channels ezdm_prev", "channels2 ezdm_next"]),
-        ("GetPrev", "MergeExpression", ["WithTemporal", "PrevFrame"],
-         ["inputs 2", "channel0 ezdm_prev", "expr0 A.depth.Z", "channel1 none", "channel2 none", "channel3 none"]),
-        ("GetNext", "MergeExpression", ["GetPrev", "NextFrame"],
-         ["inputs 2", "channel0 ezdm_next", "expr0 A.depth.Z", "channel1 none", "channel2 none", "channel3 none"]),
-        ("Smooth", "Expression", ["GetNext"],
-         ["temp_name0 t", "temp_expr0 %s" % q("max(parent.smooth_tol, 0.01)/100"),
-          "temp_name1 wp", "temp_expr1 %s" % q(GATE % ("ezdm_prev.Z", "ezdm_prev.Z")),
-          "temp_name2 wn", "temp_expr2 %s" % q(GATE % ("ezdm_next.Z", "ezdm_next.Z")),
+        # Previous frame's depth in red, next frame's in green, on a side stream (no new layers).
+        ("Neighbours", "MergeExpression", ["PrevFrame", "NextFrame"],
+         ["inputs 2", "channel0 rgba.red", "expr0 B.depth.Z", "channel1 rgba.green", "expr1 A.depth.Z",
+          "channel2 none", "channel3 none"]),
+        ("Smooth", "MergeExpression", ["Remap", "Neighbours"],
+         ["inputs 2",
+          "temp_name0 t", "temp_expr0 %s" % q("max(parent.smooth_tol, 0.01)/100"),
+          "temp_name1 c", "temp_expr1 B.depth.Z",
+          "temp_name2 wp", "temp_expr2 %s" % q(GATE % ("Ar", "Ar")),
+          "temp_name3 wn", "temp_expr3 %s" % q(GATE % ("Ag", "Ag")),
           "channel0 depth",
-          "expr0 %s" % q("(depth.Z + wp*ezdm_prev.Z + wn*ezdm_next.Z)/(1 + wp + wn)"),
+          "expr0 %s" % q("(c + wp*Ar + wn*Ag)/(1 + wp + wn)"),
           "channel1 none", "channel2 none", "channel3 none"]),
-        ("DropTemporal", "Remove", ["Smooth"], ["channels ezdm_prev", "channels2 ezdm_next"]),
-        ("TemporalSwitch", "Switch", ["Remap", "DropTemporal"], ["inputs 2", "which {{parent.temporal}}"]),
+        ("TemporalSwitch", "Switch", ["Remap", "Smooth"], ["inputs 2", "which {{parent.temporal}}"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
         ("ErrorView", "MergeExpression", ["TemporalSwitch", "cg"],
          ["inputs 2",
@@ -276,7 +276,7 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"WithDepth|Remap"),
-    ("Temporal smooth", 0x4a4a6aff, r"PrevFrame|NextFrame|WithTemporal|GetPrev|GetNext|Smooth|DropTemporal|TemporalSwitch"),
+    ("Temporal smooth", 0x4a4a6aff, r"PrevFrame|NextFrame|Neighbours|Smooth|TemporalSwitch"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
@@ -286,8 +286,7 @@ HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view", "Tempo
 
 
 def write(path, kind):
-    out = ["version 15.1 v3", "add_layer {ezdm_prev ezdm_prev.Z}", "add_layer {ezdm_next ezdm_next.Z}",
-           "%s {" % kind, " name EzDepthMatch1",
+    out = ["version 15.1 v3", "%s {" % kind, " name EzDepthMatch1",
            " knobChanged " + q(KNOB_CHANGED), " tile_color 0x4a7a9aff",
            " note_font_size 14"]
     out += [" " + line for line in knob_lines()]
