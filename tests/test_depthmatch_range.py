@@ -137,6 +137,13 @@ def main():
     cut = 1 - std(out) / std(still[1:-1])
     print("  still pixel shimmer: %.2f%% -> %.2f%% (cut %.0f%%)" % (std(still) , std(out), 100 * cut))
     check(cut >= 0.40, "still pixel shimmer cut by 40% or more")
+    out3 = [L.temporal_smooth_n(still[i], [(still[i - k], still[i + k]) for k in (1, 2, 3)], 0.06)
+            for i in range(3, len(still) - 3)]
+    cut3 = 1 - std(out3) / std(still[3:-3])
+    print("  3 frames each side: cut %.0f%%" % (100 * cut3))
+    check(cut3 > cut, "3 frames each side cut more than 1 (%.0f%% > %.0f%%)" % (100 * cut3, 100 * cut))
+    edge3 = L.temporal_smooth_n(100.0, [(30.0, 30.0), (30.0, 30.0), (30.0, 30.0)], 0.06)
+    check(edge3 == 100.0, "3 frames each side leaves a moving edge alone")
     edge = L.temporal_smooth(30.0, 100.0, 30.0, 0.06)
     check(edge == 100.0, "a moving edge (100 between 30s) is left alone")
     half = L.temporal_smooth(103.0, 100.0, 97.0, 0.06)

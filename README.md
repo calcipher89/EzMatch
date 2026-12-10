@@ -38,7 +38,7 @@ camera or the handles.
 EzDepthMatch 0.2.0: channel menus filled from each input; **analyze range** fits one curve for a
 frame range and keys the ML's drift (gain and offset) only where it changes, like a camera
 tracker's key frames; the curve's points show as handles in the viewer, and **fit from points**
-refits through them; **temporal smooth** steadies depth that shimmers frame to frame. The 0.1.0 knobs
+refits through them; **temporal smooth** steadies depth that shimmers frame to frame (1 to 3 frames each side). The 0.1.0 knobs
 'fit frames' and 'fit mode' are gone (analyze range replaces them); a 0.1.0 script warns about
 them on load, and its fitted points still render.
 
@@ -317,7 +317,9 @@ sky). Nearer than the nearest CG the curve carries on in log depth, so it never 
 
 **temporal smooth** averages each pixel's depth with the frames before and after where they
 agree within half of **smooth up to %** (fading out up to it): still and slow areas stop
-shimmering, moving edges stay sharp. It renders three frames of the input.
+shimmering, moving edges stay sharp. **frames each side** (1 to 3) sets how many frames before
+and after are blended in, nearer ones counting more (1/distance); it reads 2 x that + 1 frames of
+the input per frame. It needs ML from footage (a Read).
 
 ### Views
 

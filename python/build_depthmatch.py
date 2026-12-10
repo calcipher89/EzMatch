@@ -146,14 +146,18 @@ def knob_lines():
              "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
     add('addUserKnob {6 temporal l "temporal smooth" t %s +STARTLINE}'
-        % q("Averages the depth with the frames before and after where they agree within 'smooth up to' "
+        % q("Averages the depth with the frames before and after (see frames each side) where they agree within 'smooth up to' "
             "(fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. "
-            "Renders three frames of the input. Needs ML from footage (a Read); an ML made by an Expression "
+            "Needs ML from footage (a Read); an ML made by an Expression "
             "that uses frame isn't offset by Nuke's TimeOffset, so it is left as it is."))
     add('addUserKnob {7 smooth_tol l "smooth up to %%" t %s -STARTLINE R 1 20}'
         % q("Neighbouring frames that differ by under half this (relative depth) are averaged in fully, by "
             "more than this not at all."))
     add('smooth_tol 6')
+    add('addUserKnob {3 smooth_frames l "frames each side" t %s -STARTLINE}'
+        % q("How many frames before and after to blend in (1 to %d). Nearer frames count more (1/distance). "
+            "More frames steady slower flicker but read more frames per render (2 x this + 1)." % SMOOTH_MAX))
+    add('smooth_frames 1')
     add('addUserKnob {26 readout_div l Readout}')
     add('addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}')
     add('addUserKnob {26 range_div l Range}')
@@ -229,6 +233,51 @@ def proxy(src):
 
 
 GATE = "c > 0 && %s > 0 ? 1 - clamp((abs(%s - c)/c - t/2)/(t/2), 0, 1) : 0"
+SMOOTH_MAX = 3
+
+
+def temporal_nodes():
+    """Temporal smooth, one stage per frame distance k (1 to SMOOTH_MAX): the frames k before and
+    after (TimeOffset shows its input at frame - offset), each weighted 1/k where it is within
+    half of 'smooth up to' of this frame (relative depth), fading to 0 at it. A stage carries the
+    weighted sum in red, the weight in green and this frame's depth in blue, with the average in
+    depth; stages past 'frames each side' are disabled (they pass the last average through and
+    read no neighbours). SmoothOut puts the average back on the unsmoothed stream (its rgba)."""
+    out, chain, prev = [], [], "Remap"
+    one = lambda ch: "{%s none}" % " ".join(("" if c == ch else "-") + "rgba." + c
+                                           for c in ("red", "green", "blue"))
+    for k in range(1, SMOOTH_MAX + 1):
+        wp = "(%s)/%d" % (GATE % ("Ar", "Ar"), k)
+        wn = "(%s)/%d" % (GATE % ("Ag", "Ag"), k)
+        num = "%s + wp*Ar + wn*Ag" % ("c" if k == 1 else "B.red")
+        den = "%s + wp + wn" % ("1" if k == 1 else "B.green")
+        dis = ["disable {{parent.smooth_frames < %d}}" % k] if k > 1 else []
+        out += [
+            ("Prev%d" % k, "TimeOffset", ["Remap"], ["time_offset %d" % k] + dis),
+            ("Next%d" % k, "TimeOffset", ["Remap"], ["time_offset %d" % -k] + dis),
+            # Frame k before in red, frame k after in green, on a side stream (no new layers).
+            ("Neighbours%d" % k, "MergeExpression", ["Prev%d" % k, "Next%d" % k],
+             ["inputs 2", "channel0 %s" % one("red"), "expr0 B.depth.Z",
+              "channel1 %s" % one("green"), "expr1 A.depth.Z", "channel2 none", "channel3 none"] + dis),
+        ]
+        chain += [
+            ("Smooth%d" % k, "MergeExpression", [prev, "Neighbours%d" % k],
+             ["inputs 2",
+              "temp_name0 t", "temp_expr0 %s" % q("max(parent.smooth_tol, 0.01)/100"),
+              "temp_name1 c", "temp_expr1 %s" % ("B.depth.Z" if k == 1 else "B.blue"),
+              "temp_name2 wp", "temp_expr2 %s" % q(wp),
+              "temp_name3 wn", "temp_expr3 %s" % q(wn),
+              "channel0 %s" % one("red"), "expr0 %s" % q(num),
+              "channel1 %s" % one("green"), "expr1 %s" % q(den),
+              "channel2 %s" % one("blue"), "expr2 c",
+              "channel3 depth", "expr3 %s" % q("(%s)/(%s)" % (num, den))] + dis),
+        ]
+        prev = "Smooth%d" % k
+    out += chain
+    out.append(("SmoothOut", "MergeExpression", ["Remap", prev],
+                ["inputs 2", "channel0 depth", "expr0 A.depth.Z",
+                 "channel1 none", "channel2 none", "channel3 none"]))
+    return out
 
 
 def nodes():
@@ -250,26 +299,9 @@ def nodes():
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
-        # Temporal smooth: the frames before and after, weighted 1 within half of 'smooth up to'
-        # (relative depth), fading to 0 at it.
-        # (TimeOffset shows its input at frame - offset.)
-        ("PrevFrame", "TimeOffset", ["Remap"], ["time_offset 1"]),
-        ("NextFrame", "TimeOffset", ["Remap"], ["time_offset -1"]),
-        # Previous frame's depth in red, next frame's in green, on a side stream (no new layers).
-        ("Neighbours", "MergeExpression", ["PrevFrame", "NextFrame"],
-         ["inputs 2", "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 B.depth.Z",
-          "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 A.depth.Z",
-          "channel2 none", "channel3 none"]),
-        ("Smooth", "MergeExpression", ["Remap", "Neighbours"],
-         ["inputs 2",
-          "temp_name0 t", "temp_expr0 %s" % q("max(parent.smooth_tol, 0.01)/100"),
-          "temp_name1 c", "temp_expr1 B.depth.Z",
-          "temp_name2 wp", "temp_expr2 %s" % q(GATE % ("Ar", "Ar")),
-          "temp_name3 wn", "temp_expr3 %s" % q(GATE % ("Ag", "Ag")),
-          "channel0 depth",
-          "expr0 %s" % q("(c + wp*Ar + wn*Ag)/(1 + wp + wn)"),
-          "channel1 none", "channel2 none", "channel3 none"]),
-        ("TemporalSwitch", "Switch", ["Remap", "Smooth"], ["inputs 2", "which {{parent.temporal}}"]),
+        # Temporal smooth: up to SMOOTH_MAX frames each side (see temporal_nodes()).
+        ] + temporal_nodes() + [
+        ("TemporalSwitch", "Switch", ["Remap", "SmoothOut"], ["inputs 2", "which {{parent.temporal}}"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
         ("ErrorView", "MergeExpression", ["TemporalSwitch", "cg"],
          ["inputs 2",
@@ -293,7 +325,7 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"WithDepth|Remap"),
-    ("Temporal smooth", 0x4a4a6aff, r"PrevFrame|NextFrame|Neighbours|Smooth|TemporalSwitch"),
+    ("Temporal smooth", 0x4a4a6aff, r"Prev\d|Next\d|Neighbours\d|Smooth.*|TemporalSwitch"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),

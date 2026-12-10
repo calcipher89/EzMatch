@@ -320,6 +320,13 @@ def main():
           % (100 * j_off, 100 * j_on, 100 * move))
     check(j_on <= 0.7 * j_off, "temporal smooth cuts frame-to-frame jitter by 30% or more")
     check(move <= 0.06, "temporal smooth moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move))
+    node["smooth_frames"].setValue(3)
+    j_3, v_3 = jitter()
+    move3 = max(abs(p - q) / p for p, q in zip(v_off, v_3) if p > 0)
+    print("3 frames each side: frame-to-frame change %.3f%%; largest change %.2f%%" % (100 * j_3, 100 * move3))
+    check(j_3 < j_on, "3 frames each side steadies more than 1 (%.3f%% < %.3f%%)" % (100 * j_3, 100 * j_on))
+    check(move3 <= 0.06, "3 frames each side moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move3))
+    node["smooth_frames"].setValue(1)
     node["temporal"].setValue(False)
     node.setInput(0, ml)
 
