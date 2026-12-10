@@ -508,3 +508,172 @@ def parse_curve(text):
             continue
         dedup.append(p)
     return dedup[:MAX_KNOTS]
+
+
+# ---- over a frame range: one curve, and the ML's own drift as a gain and offset per frame
+
+def invert(knots, z):
+    """The ML value the curve maps to depth z (the curve rises, so this is unique)."""
+    (x0, z0), (x1, z1) = knots[0], knots[1]
+    if z < z0:
+        s = (z1 - z0) / (x1 - x0)
+        if s <= 0 or z <= 0:
+            return x0
+        return x0 + math.log(z / z0) * z0 / s
+    for i in range(len(knots) - 1):
+        (xa, za), (xb, zb) = knots[i], knots[i + 1]
+        if z < zb or i == len(knots) - 2:
+            return xa + (z - za) * (xb - xa) / max(zb - za, 1e-12)
+    return knots[-1][0]
+
+
+def fit_gain(knots, pairs, iterations=3, max_pairs=4000):
+    """The frame's ML drift: (gain, offset) so that curve(gain * ml + offset) fits its CG best.
+    The ML a model writes is renormalised per frame or per chunk; that drift is exactly a gain
+    and offset on its 0-1 value. Robust least squares of the ML the curve wants for each CG
+    depth against the ML the frame has, dropping pairs over 3 robust deviations."""
+    if len(pairs) < 50 or len(knots) < 2:
+        return 1.0, 0.0
+    step = max(1, len(pairs) // max_pairs)
+    pts = [(p[0], invert(knots, p[1])) for p in pairs[::step]]
+    keep = [True] * len(pts)
+    a, b = 1.0, 0.0
+    for _ in range(iterations + 1):
+        sel = [p for p, k in zip(pts, keep) if k]
+        n = float(len(sel))
+        if n < 20:
+            break
+        mx = sum(p[0] for p in sel) / n
+        my = sum(p[1] for p in sel) / n
+        sxx = sum((p[0] - mx) ** 2 for p in sel)
+        if sxx < 1e-12:
+            a, b = 1.0, my - mx
+        else:
+            a = sum((p[0] - mx) * (p[1] - my) for p in sel) / sxx
+            b = my - a * mx
+        res = [p[1] - (a * p[0] + b) for p in pts]
+        mad = median([abs(r) for r, k in zip(res, keep) if k])
+        thr = max(3 * 1.4826 * mad, 1e-4)
+        keep = [abs(r) <= thr for r in res]
+    if a <= 0:
+        return 1.0, 0.0
+    return a, b
+
+
+def apply_gain(pairs, a, b):
+    return [(a * p[0] + b,) + tuple(p[1:]) for p in pairs]
+
+
+def fit_range(per_frame, n_points=8, rounds=2, max_pairs=60000):
+    """One curve for a frame range plus each frame's (gain, offset).
+    per_frame: [(frame, pairs)]. Alternates: curve on every frame's pairs (each corrected by its
+    gain and offset), then each frame's gain and offset against that curve. The gains are
+    centred so their median is 1 and offset 0 (the curve stays in the ML's own units).
+    The curve is fitted on at most max_pairs of the pooled pairs (evenly thinned).
+    Returns (knots, {frame: (a, b)}, kept flags over the thinned pooled pairs)."""
+    ab = dict((f, (1.0, 0.0)) for f, _ in per_frame)
+    knots, kept = [], []
+    for r in range(rounds + 1):
+        pooled = []
+        total = sum(len(ps) for _, ps in per_frame)
+        step = max(1, total // max_pairs)
+        for f, ps in per_frame:
+            pooled += apply_gain(ps[::step], *ab[f])
+        knots, kept = fit(pooled, n_points)
+        if len(knots) < 2 or r == rounds:
+            break
+        for f, ps in per_frame:
+            ab[f] = fit_gain(knots, ps) if len(ps) >= 100 else ab[f]
+        # Centre: the curve absorbs the median gain and offset.
+        am = median([v[0] for v in ab.values()])
+        bm = median([v[1] for v in ab.values()])
+        ab = dict((f, (a / am, (b - bm) / am)) for f, (a, b) in ab.items())
+    return knots, ab, kept
+
+
+def _ab_miss(knots, ab1, ab2, probes):
+    """Largest relative depth difference between two (gain, offset)s over probe ML values."""
+    worst = 0.0
+    for d in probes:
+        z1 = evaluate(knots, ab1[0] * d + ab1[1])
+        z2 = evaluate(knots, ab2[0] * d + ab2[1])
+        worst = max(worst, abs(z1 - z2) / max(abs(z1), 1e-12))
+    return worst
+
+
+def choose_keys(knots, ab, tol=0.025):
+    """Key frames for the (gain, offset) curves, like a camera tracker's: start from the first
+    and last frame and keep adding the frame where straight interpolation between keys misses
+    its own fit by most, until every frame is within tol (relative depth, over the curve's own
+    ML range). A steady ML gets no keys: [] means one (gain, offset) for the shot."""
+    frames = sorted(ab)
+    if len(frames) < 2:
+        return []
+    probes = [k[0] for k in knots]
+    mid = (median([ab[f][0] for f in frames]), median([ab[f][1] for f in frames]))
+    if all(_ab_miss(knots, ab[f], mid, probes) <= tol for f in frames):
+        return []
+    keys = [frames[0], frames[-1]]
+
+    def interp(f):
+        i = max(j for j in range(len(keys)) if keys[j] <= f)
+        if keys[i] == f or i == len(keys) - 1:
+            return ab[keys[i]]
+        f0, f1 = keys[i], keys[i + 1]
+        t = (f - f0) / float(f1 - f0)
+        return (ab[f0][0] + t * (ab[f1][0] - ab[f0][0]), ab[f0][1] + t * (ab[f1][1] - ab[f0][1]))
+
+    while True:
+        worst, wf = 0.0, None
+        for f in frames:
+            if f in keys:
+                continue
+            m = _ab_miss(knots, ab[f], interp(f), probes)
+            if m > worst:
+                worst, wf = m, f
+        if wf is None or worst <= tol:
+            return keys
+        keys = sorted(keys + [wf])
+
+
+def pick_points(knots, pairs, kept):
+    """A pixel to show for each curve point: among the kept pairs, the one nearest the point
+    (in ML and in relative depth). [(x, row)] on the grid, one per point."""
+    out = []
+    use = [p for p, k in zip(pairs, kept) if k] or pairs
+    for x, z in knots:
+        best = min(use, key=lambda p: max(abs(p[0] - x) / 0.01, abs(p[1] - z) / max(z, 1e-9) / 0.02))
+        out.append((best[2], best[3]))
+    return out
+
+
+def knots_from_samples(samples):
+    """Curve points straight from sampled (ml, z) pairs (a manual multi-sample fit): sorted by
+    depth and made to rise. Pairs whose ML doesn't rise with depth are pooled."""
+    ks = [[d, z, 1] for d, z in sorted(samples, key=lambda s: s[1])]
+    return [(a, b) for a, b, _ in _monotone(ks)] if len(ks) >= 2 else []
+
+
+def temporal_smooth(prev, cur, nxt, tol):
+    """One frame each side; see temporal_smooth_n."""
+    return temporal_smooth_n(cur, [(prev, nxt)], tol)
+
+
+def temporal_smooth_n(cur, sides, tol):
+    """The render-time temporal filter, in Python (the node does the same with nodes). sides[k-1]
+    is (frame k before, frame k after). Each is weighted 1/k when it is within tol/2 of this
+    frame (relative), fading to 0 at tol, so still areas lose their shimmer and moving edges stay."""
+    if cur <= 0:
+        return cur
+
+    def w(o):
+        if o is None or o <= 0:
+            return 0.0
+        r = abs(o - cur) / cur
+        return 1.0 - min(max((r - tol / 2.0) / (tol / 2.0), 0.0), 1.0)
+    num, den = cur, 1.0
+    for k, (p, n) in enumerate(sides, 1):
+        wp, wn = w(p) / k, w(n) / k
+        num += wp * (p or 0) + wn * (n or 0)
+        den += wp + wn
+    return num / den

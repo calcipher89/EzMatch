@@ -28,6 +28,7 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 python/build_sunglow.py                   # writes groups/EzSunGlow_group.nk + gizmos/EzSunGlow.gizmo
     python3 python/build_depthmatch.py                # writes groups/EzDepthMatch_group.nk + gizmos/EzDepthMatch.gizmo
     python3 tests/test_depthmatch.py                  # EzDepthMatch fit on synthetic depth + expression == library
+    python3 tests/test_depthmatch_range.py            # EzDepthMatch frame ranges: auto keys, points, temporal filter
     Nuke15.1.exe --nukex -i -t tests/nuke_depthmatch.py [group or gizmo]   # EzDepthMatch end to end in NukeX
 
 No CI. Test in NukeX 15.1 by importing the built group.

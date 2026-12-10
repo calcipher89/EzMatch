@@ -35,8 +35,15 @@ camera or the handles.
 
 ## Status
 
-New in this repo: **EzDepthMatch 0.1.0**, which remaps a plate's ML depth (0 to 1) into the
-matchmove's CG depth with one button (see EzDepthMatch below). EzMatch itself is unchanged.
+EzDepthMatch 0.2.0: channel menus filled from each input; **analyze range** fits one curve for a
+frame range and keys the ML's drift (gain and offset) only where it changes, like a camera
+tracker's key frames; the curve's points show as handles in the viewer, and **fit from points**
+refits through them; **temporal smooth** steadies depth that shimmers frame to frame (1 to 3 frames each side). The 0.1.0 knobs
+'fit frames' and 'fit mode' are gone (analyze range replaces them); a 0.1.0 script warns about
+them on load, and its fitted points still render.
+
+EzDepthMatch 0.1.0 (new in this repo): remaps a plate's ML depth (0 to 1) into the matchmove's CG
+depth with one button (see EzDepthMatch below). EzMatch itself is unchanged.
 
 v0.10.5: the readout warns when EzCloudGen's
 deck is under the camera, or the reference has cloud in the sky and the comp none, and names the
@@ -270,7 +277,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.1.0): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.2.0): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
@@ -278,11 +285,13 @@ both be trusted.
 
 1. Plug the plate stream carrying the ML depth into **ml** and the matchmove's depth into **cg**
    (all CG elements merged in deep and flattened, or a single render; 0 where there's no
-   geometry). Optional: a **matte** whose alpha holds CG out of the fit.
-2. Set **ML channel** (e.g. rgba.red) and **CG channel** (e.g. depth.Z). **ML near is** and **CG
-   depth is** (1/Z from DeepToImage or ScanlineRender, or Z) are read from the numbers on Auto.
-3. Press **fit to CG**. depth.Z comes out remapped, in the CG's units, over the whole frame.
-   **view: Error vs CG** shows green where they agree, red where the result is farther, blue nearer.
+   geometry; same format as the plate). Optional: a **matte** whose alpha holds CG out of the fit.
+2. Pick **ML channel** and **CG channel** from the menus beside them (each lists its own input's
+   channels). **ML near is** and **CG depth is** (1/Z or Z) are read from the numbers on Auto.
+3. Press **fit to CG** for this frame, or set **frames** / **to** / **step** (0 and 0: the script's
+   range) and press **analyze range** for the shot. depth.Z comes out remapped, in the CG's
+   units, over the whole frame. **view: Error vs CG** shows green where they agree, red where the
+   result is farther, blue nearer.
 
 The fit: the CG is cut into its surfaces, and pixels near silhouettes and edges (**edge
 margin**), sky (**sky from ML**) and the matte are left out. Pixels are grouped by CG depth
@@ -292,11 +301,25 @@ are made to rise, and pixels far off the curve are dropped and the curve fitted 
 surface the ML has on a different curve from the rest (a person the model puts 5 % nearer than
 the ground they stand on), so you can fix its matchmove or hold it out with the matte.
 
-The curve's points are knobs (**Points** tab, up to 12): one expression applies them, so the node
-renders on the farm without Python, and you can type or key them, or edit the **curve** text and
-press **apply curve**. Past the farthest CG the last slope carries on; **far distance** caps it
-(and the sky). **fit frames** (e.g. 1001-1100x10) fits on several frames: **one curve** pools them,
-**keyed per frame** keeps the curve's shape and keys its depths on each frame, for ML that drifts.
+Over a range, the curve is one for the shot and the model's drift (it renormalises its 0-1 per
+frame or per chunk) is followed as a gain and offset on the ML (**ml gain**, **ml offset**).
+**keys: auto** keys them only where the drift changes, like a camera tracker's key frames, until
+every frame read is within **key within %** of its own fit (none if the ML holds steady); **every
+frame read** keys each one; **none** fits one curve.
+
+The curve's points are knobs (**Points** tab, up to 12), and each has a handle (**pt_N**) on the
+pixel it was read from, shown in the viewer while the panel is open. Drag handles to areas you
+trust and press **fit from points** to put the curve straight through them at this frame (like
+the manual multi-sample). One expression applies the knobs, so the node renders on the farm
+without Python; you can also type or key them, or edit the **curve** text and press **apply
+curve**. Past the farthest CG the last slope carries on; **far distance** caps it (and the
+sky). Nearer than the nearest CG the curve carries on in log depth, so it never reaches 0.
+
+**temporal smooth** averages each pixel's depth with the frames before and after where they
+agree within half of **smooth up to %** (fading out up to it): still and slow areas stop
+shimmering, moving edges stay sharp. **frames each side** (1 to 3) sets how many frames before
+and after are blended in, nearer ones counting more (1/distance); it reads 2 x that + 1 frames of
+the input per frame. It needs ML from footage (a Read).
 
 ### Views
 
@@ -382,8 +405,9 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
   EzDepthMatch's Group and gizmo, its fit (pure Python) and its buttons.
 - `tests/test_depthmatch.py`: EzDepthMatch's fit on synthetic scenes (`tests/depthmatch_synth.py`:
   four model-like ML curves, a misaligned matchmove, an object the ML has wrong, a drifting
-  normalisation) and its render expression against the library. `tests/nuke_depthmatch.py`: the
-  same end to end in NukeX on an Expression-built scene.
+  normalisation) and its render expression against the library. `tests/test_depthmatch_range.py`:
+  frame ranges (drift steps, auto keys, a steady ML), the point handles and fit from points, and
+  the temporal filter. `tests/nuke_depthmatch.py`: end to end in NukeX on an Expression-built scene.
 - `python/ezmatch_offline.py`, `python/ezmatch_overlay.py`: the same measurements on image
   files, and a Regions overlay, for testing outside Nuke.
 - `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution

@@ -92,10 +92,10 @@ def scene():
     for c in ("channel1", "channel2", "channel3"):
         cg[c].setValue("none")
     # ML: z^0.3 into 0-1 (sky 1) plus noise, in rgba.red, animated slowly over frames
-    # (a 1% drift of its range per 10 frames, as a model's normalisation might).
+    # (its range steps up 8% at frame 25, as a model renormalising at a chunk boundary would).
     ml = nuke.nodes.Expression(inputs=[zn], name="ML")
     ml["temp_name0"].setValue("hi")
-    ml["temp_expr0"].setValue("%g * (1 + 0.001*(frame - 1))" % HI)
+    ml["temp_expr0"].setValue("%g * (frame < 25 ? 1 : 1.08)" % HI)
     ml["expr0"].setValue("r >= 1e8 ? 1 : clamp((pow(r, 0.3) - %g)/(hi - %g) + 0.004*(random(x*0.37, y*0.71, frame) - 0.5), 0, 1)"
                          % (LO, LO))
     for c in ("channel1", "channel2", "channel3"):
@@ -146,6 +146,7 @@ def main():
     node.setInput(0, ml)
     node.setInput(1, cg)
     print("loaded %s (%s) in %.1f s" % (node.name(), node["version"].value(), time.time() - t0))
+    check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)), "a fresh node shows no handles")
 
     t = time.time()
     g = run_code(node, "fit_button")
@@ -190,28 +191,144 @@ def main():
     check(abs(sky - 500) < 1e-3, "far distance 500 caps the sky (%.4g)" % sky)
     node["far"].setValue(0)
 
-    # Keyed over frames.
-    node["fit_frames"].setValue("1-41x10")
-    node["fit_mode"].setValue("keyed per frame")
-    t = time.time()
-    run_code(node, "fit_button")
-    print("keyed fit over 5 frames in %.1f s" % (time.time() - t))
-    check(node["z_2"].isAnimated(), "keyed fit keys the depths")
-    for f in (1, 41):
-        out3 = render(node, f)
-        errs = []
-        for py in range(20, H // 2, 37):
+    # The points: visible handles on the CG.
+    vis = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
+    on_cg = [i for i in vis if cg.sample("depth.Z", node["pt_%d" % (i + 1)].getValue(0),
+                                         node["pt_%d" % (i + 1)].getValue(1)) > 0]
+    check(len(vis) == len(knots) and len(on_cg) == len(vis),
+          "a handle per point (%d of %d), all on the CG (%d)" % (len(vis), len(knots), len(on_cg)))
+
+    def err_at(frame, rows=H):
+        o = render(node, frame)
+        e = []
+        for py in range(20, rows, 37):
             for px in range(13, W, 41):
                 z, what = true_z(px, py)
                 if what != "sky" and (what != "ground" or z < 600):
-                    errs.append(abs(out3.sample("depth.Z", px + 0.5, py + 0.5) - z) / z)
-        check(g["median"](errs) <= 0.03, "keyed, frame %d: median <= 3%% (%.2f%%)" % (f, 100 * g["median"](errs)))
+                    e.append(abs(o.sample("depth.Z", px + 0.5, py + 0.5) - z) / z)
+        return g["median"](e)
 
-    # A second keyed fit on other frames replaces the keys (no stale ones left).
-    node["fit_frames"].setValue("5-35x15")
+    # Fit from points: through the handles, like the manual multi-sample.
+    run_code(node, "points_button")
+    e = err_at(1)
+    check(e <= 0.03, "fit from points: median <= 3%% (%.2f%%)" % (100 * e))
+    # A handle dragged into the sky is left out but stays visible, and pressing again (with the
+    # panel's knobChanged firing on the point knobs) keeps every handle.
+    class _K0(object):
+        def name(self):
+            return "ml_1"
+    old0 = (nuke.thisNode, nuke.thisKnob)
+    try:
+        nuke.thisNode = lambda: node
+        nuke.thisKnob = lambda: _K0()
+        vis0 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
+        node["pt_%d" % (vis0[-1] + 1)].setValue([W - 20.5, H - 20.5])
+        run_code(node, "points_button")
+        exec(node["knobChanged"].value(), {"nuke": nuke})
+        vis1 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
+        run_code(node, "points_button")
+        vis2 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
+        check(vis1 == vis0 and vis2 == vis0 and "left out" in node["readout"].value(),
+              "fit from points twice with a handle in the sky keeps all %d handles" % len(vis0))
+    finally:
+        nuke.thisNode, nuke.thisKnob = old0
     run_code(node, "fit_button")
-    keys = sorted(int(k.x) for k in node["z_2"].animation(0).keys())
-    check(keys == [5, 20, 35], "a second keyed fit leaves only its own keys (%s)" % keys)
+
+    # Channel menus: filled from each input's channels; picking sets the channel.
+    class _K(object):
+        def __init__(self, name):
+            self._n = name
+
+        def name(self):
+            return self._n
+    kc = node["knobChanged"].value()
+    old = (nuke.thisNode, nuke.thisKnob)
+    try:
+        nuke.thisNode = lambda: node
+        nuke.thisKnob = lambda: _K("inputChange")
+        exec(kc, {"nuke": nuke})
+        menu = node["cg_pick"].values()
+        check("depth.Z" in menu and "rgba.red" not in [m for m in node["ml_pick"].values() if m == "depth.Z"],
+              "CG menu lists the cg input's channels (%d)" % (len(menu) - 1))
+        # Python setValue can fire the node's own knobChanged too, so name the knob first.
+        nuke.thisKnob = lambda: _K("cg_channel")
+        node["cg_channel"].setValue("")
+        nuke.thisKnob = lambda: _K("cg_pick")
+        node["cg_pick"].setValue("depth.Z")
+        exec(kc, {"nuke": nuke})
+        check(node["cg_channel"].value() == "depth.Z", "picking depth.Z sets the CG channel")
+    finally:
+        nuke.thisNode, nuke.thisKnob = old
+
+    # Analyze the range: one curve and auto keys on the ML's drift (a step at frame 25).
+    node["first_frame"].setValue(1)
+    node["last_frame"].setValue(50)
+    node["step"].setValue(1)
+    node["keys"].setValue("auto")
+    t = time.time()
+    run_code(node, "analyze_button")
+    dt = time.time() - t
+    print(node["readout"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top>", "")
+          .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))
+    keys = sorted(int(k.x) for k in node["ml_gain"].animation(0).keys()) if node["ml_gain"].isAnimated() else []
+    print("analyze 50 frames in %.1f s; keys %s" % (dt, keys))
+    check(dt < 60, "analyze 50 frames under 60 s (%.1f s)" % dt)
+    check(0 < len(keys) <= 6 and any(23 <= k <= 26 for k in keys), "auto keys round the step at 25 (%s)" % keys)
+    for f in (10, 24, 26, 45):
+        e = err_at(f, H // 2)
+        check(e <= 0.03, "analyzed, frame %d: median <= 3%% (%.2f%%)" % (f, 100 * e))
+    # A second analysis on another range replaces the keys.
+    node["first_frame"].setValue(30)
+    node["last_frame"].setValue(50)
+    node["step"].setValue(5)
+    node["keys"].setValue("every frame read")
+    run_code(node, "analyze_button")
+    keys = sorted(int(k.x) for k in node["ml_gain"].animation(0).keys())
+    check(keys == [30, 35, 40, 45, 50], "a second analysis leaves only its own keys (%s)" % keys)
+    node["first_frame"].setValue(1)
+    node["step"].setValue(1)
+    node["keys"].setValue("auto")
+    run_code(node, "analyze_button")
+
+    # Temporal smooth: frame-to-frame change on still pixels drops; the depth stays put.
+    # Real ML is footage: Nuke's TimeOffset doesn't offset an Expression that uses 'frame'
+    # when the same tree also reads it at the current frame, so write the ML out and read it.
+    seq = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_ml.####.exr").replace("\\", "/")
+    wml = nuke.nodes.Write(inputs=[ml], file=seq, file_type="exr", channels="rgba")
+    wml["datatype"].setValue("32 bit float")
+    nuke.execute(wml, 27, 34)
+    nuke.delete(wml)
+    rml = nuke.nodes.Read(file=seq, first=27, last=34, format="ezdm_test")
+    rml["origfirst"].setValue(27)
+    rml["origlast"].setValue(34)
+    rml["on_error"].setValue("black")
+    node.setInput(0, rml)
+    probe = [(px + 0.5, py + 0.5) for py in range(20, H // 2, 23) for px in range(13, W, 29)
+             if true_z(px, py)[1] != "sky"]
+
+    def jitter():
+        a, b = render(node, 30), None
+        va = [a.sample("depth.Z", x, y) for x, y in probe]
+        b = render(node, 31)
+        vb = [b.sample("depth.Z", x, y) for x, y in probe]
+        return g["median"]([abs(p - q) / p for p, q in zip(va, vb) if p > 0]), va
+    j_off, v_off = jitter()
+    node["temporal"].setValue(True)
+    j_on, v_on = jitter()
+    move = max(abs(p - q) / p for p, q in zip(v_off, v_on) if p > 0)
+    print("frame-to-frame change: off %.3f%%, on %.3f%%; largest change from smoothing %.2f%%"
+          % (100 * j_off, 100 * j_on, 100 * move))
+    check(j_on <= 0.7 * j_off, "temporal smooth cuts frame-to-frame jitter by 30% or more")
+    check(move <= 0.06, "temporal smooth moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move))
+    node["smooth_frames"].setValue(3)
+    j_3, v_3 = jitter()
+    move3 = max(abs(p - q) / p for p, q in zip(v_off, v_3) if p > 0)
+    print("3 frames each side: frame-to-frame change %.3f%%; largest change %.2f%%" % (100 * j_3, 100 * move3))
+    check(j_3 < j_on, "3 frames each side steadies more than 1 (%.3f%% < %.3f%%)" % (100 * j_3, 100 * j_on))
+    check(move3 <= 0.06, "3 frames each side moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move3))
+    node["smooth_frames"].setValue(1)
+    node["temporal"].setValue(False)
+    node.setInput(0, ml)
 
     # Save, reopen and render: the result must come back from the saved knobs alone.
     probe = [(px + 0.5, py + 0.5) for py in range(60, H, 211) for px in range(50, W, 377)]
@@ -219,6 +336,7 @@ def main():
     vals = [before.sample("depth.Z", x, y) for x, y in probe]
     path = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_saved.nk").replace("\\", "/")
     name = node.name()
+    shown = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
     nuke.scriptSaveAs(path, overwrite=1)
     nuke.scriptClear()
     nuke.scriptOpen(path)
@@ -226,7 +344,10 @@ def main():
     after = render(node, 20)
     worst = max(abs(after.sample("depth.Z", x, y) - v) / max(abs(v), 1e-9) for (x, y), v in zip(probe, vals))
     check(worst <= 1e-6, "saved, reopened and rendered: same depth (worst %.2g)" % worst)
+    shown2 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
+    check(shown and shown2 == shown, "the shown handles survive save and reopen (%d)" % len(shown2))
     ml = nuke.toNode("ML")
+    cg = nuke.toNode("CG")
 
     # Error view renders.
     node["view"].setValue("Error vs CG")

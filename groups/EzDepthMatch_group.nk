@@ -1,21 +1,37 @@
 version 15.1 v3
 Group {
  name EzDepthMatch1
- knobChanged "_k = nuke.thisKnob().name()\nif _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n    _n = nuke.thisNode()\n    for _i in range(1, 13):\n        _on = _n\['ml_%d' % _i].value() <= 2.0\n        _n\['ml_%d' % _i].setVisible(_on)\n        _n\['z_%d' % _i].setVisible(_on)\n"
+ knobChanged "_k = nuke.thisKnob().name()\n_n = nuke.thisNode()\nif _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n    for _i in range(1, 13):\n        _on = _n\['ml_%d' % _i].value() <= 2.0\n        for _p in ('ml_', 'z_'):\n            _n\[_p + str(_i)].setVisible(_on)\nif _k in ('showPanel', 'inputChange'):\n    for _i, _m in ((0, 'ml_pick'), (1, 'cg_pick')):\n        try:\n            _c = sorted(_n.input(_i).channels()) if _n.input(_i) is not None else \[]\n        except Exception:\n            _c = \[]\n        _n\[_m].setValues(\['pick...'] + _c)\n        _n\[_m].setValue(0)\nif _k in ('ml_pick', 'cg_pick') and _n\[_k].value() != 'pick...':\n    _n\[_k\[:2] + '_channel'].setValue(_n\[_k].value())\n    _n\[_k].setValue(0)\nif nuke.thisKnob().name() == 'showPanel':\n    _n = nuke.thisNode()\n    _s = _n\['pt_shown'].value().split()\n    for _i in range(1, 13):\n        _h = _n\['pt_' + str(_i)]\n        if str(_i) in _s:\n            _h.clearFlag(nuke.INVISIBLE)\n        else:\n            _h.setFlag(nuke.INVISIBLE)\n"
+ onCreate "_n = nuke.thisNode()\n_s = _n\['pt_shown'].value().split()\nfor _i in range(1, 13):\n    _h = _n\['pt_' + str(_i)]\n    if str(_i) in _s:\n        _h.clearFlag(nuke.INVISIBLE)\n    else:\n        _h.setFlag(nuke.INVISIBLE)\n"
  tile_color 0x4a7a9aff
  note_font_size 14
  addUserKnob {20 ezdepthmatch l EzDepthMatch}
- addUserKnob {26 intro l "" +STARTLINE T "1. Plug the plate with its ML depth into <b>ml</b> and the matchmove's depth render into <b>cg</b>. 2. Set the two channels. 3. Press <b>fit to CG</b>. The ML depth comes out in depth.Z, in the CG's units, everywhere in the frame. Check <b>view: Error vs CG</b>: green where they agree, red where the result is farther, blue nearer."}
+ addUserKnob {26 intro l "" +STARTLINE T "1. Plug the plate with its ML depth into <b>ml</b> and the matchmove's depth render into <b>cg</b>. 2. Pick the two channels from the menus. 3. Press <b>fit to CG</b> (this frame), or set the frames and press <b>analyze range</b> for the shot. The ML depth comes out in depth.Z, in the CG's units, everywhere in the frame. Check <b>view: Error vs CG</b>: green where they agree, red where the result is farther, blue nearer."}
  addUserKnob {4 view t "Result: the ml input with depth.Z replaced by the remapped depth. Error vs CG: over the CG, green where the result agrees, red where it is farther than the CG, blue where nearer (full at 10%); elsewhere the ML depth, dimmed." M {"Result" "Error vs CG"}}
  addUserKnob {1 ml_channel l "ML channel" t "The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."}
  ml_channel rgba.red
- addUserKnob {1 cg_channel l "CG channel" t "The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format as the plate." -STARTLINE}
+ addUserKnob {4 ml_pick l "" t "The ml input's channels: pick one to set the ML channel." -STARTLINE M {"pick..."}}
+ addUserKnob {1 cg_channel l "CG channel" t "The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format as the plate." +STARTLINE}
  cg_channel depth.Z
+ addUserKnob {4 cg_pick l "" t "The cg input's channels: pick one to set the CG channel." -STARTLINE M {"pick..."}}
  addUserKnob {4 ml_near l "ML near is" t "Which end of the ML is near. Auto reads it from the numbers when you fit." M {Auto "0 (near is dark)" "1 (near is bright)"}}
  addUserKnob {4 cg_kind l "CG depth is" t "How the CG depth is stored: 1/Z (ScanlineRender, or a DeepToImage with 1/depth.Z), or Z (distance, e.g. a raw DeepToImage or Arnold's Z). Auto: values under 1 read as 1/Z (anything past one scene unit), above 1 as Z." -STARTLINE M {Auto "1/Z" "Z (distance)"}}
- addUserKnob {1 fit_frames l "fit frames" t "Frames to fit on. Blank: the current frame. e.g. 1001-1100x10, or 1001 1050 1100 (up to 60)."}
- addUserKnob {4 fit_mode l "" t "One curve: every frame's pixels make one curve for the shot (steadiest). Keyed per frame: the same curve shape, with its depths keyed on each fitted frame, for ML that drifts over the shot." -STARTLINE M {"one curve" "keyed per frame"}}
- addUserKnob {22 fit_btn l "fit to CG" t "Reads the ML and the CG on a small grid, fits the curve on every pixel where both can be trusted (edges, sky and pixels that disagree are left out), and sets the points. Undoable." T "def _ezdm_run():\n    g = \{'nuke': nuke, '__name__': 'ezdepthmatch'\}\n    exec(nuke.thisNode()\['ezdm_code'].value(), g)\n    g\['fit_button']()\n_ezdm_run()\n" +STARTLINE}
+ addUserKnob {22 fit_btn l "fit to CG" t "This frame: reads the ML and the CG on a small grid, fits the curve on every pixel where both can be trusted (edges, sky and pixels that disagree are left out), sets the points and puts their handles in the viewer. Clears any keys. Undoable." T "def _ezdm_run():\n    g = \{'nuke': nuke, '__name__': 'ezdepthmatch'\}\n    exec(nuke.thisNode()\['ezdm_code'].value(), g)\n    g\['fit_button']()\n_ezdm_run()\n" +STARTLINE}
+ addUserKnob {22 points_btn l "fit from points" t "Like a multi-sample remap: reads the ML and the CG in a small box under each point handle in the viewer (drag them where you trust the CG) and puts the curve straight through them, at this frame." T "def _ezdm_run():\n    g = \{'nuke': nuke, '__name__': 'ezdepthmatch'\}\n    exec(nuke.thisNode()\['ezdm_code'].value(), g)\n    g\['points_button']()\n_ezdm_run()\n" -STARTLINE}
+ addUserKnob {26 analyze_div l "Frame range"}
+ addUserKnob {3 first_frame l "frames" t "First frame to analyze. 0 and 0: the script's range."}
+ addUserKnob {3 last_frame l "to" t "Last frame to analyze." -STARTLINE}
+ addUserKnob {3 step t "Analyze every step-th frame (the last frame always)." -STARTLINE}
+ step 1
+ addUserKnob {4 keys t "The curve is one for the shot; the ML's own drift over the shot (a model renormalising) is followed with 'ml gain' and 'ml offset'. auto: keys where the drift changes, like a camera tracker's key frames (none if the ML holds steady). every frame read: a key on each analyzed frame (steadiest match, follows every wobble). none: one curve, no keys." M {auto "every frame read" "none (one curve)"}}
+ addUserKnob {7 key_tol l "key within %" t "auto keys: add keys until every analyzed frame is within this much depth of its own fit." -STARTLINE R 0.5 10}
+ key_tol 2.5
+ addUserKnob {22 analyze_btn l "analyze range" t "Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable." T "def _ezdm_run():\n    g = \{'nuke': nuke, '__name__': 'ezdepthmatch'\}\n    exec(nuke.thisNode()\['ezdm_code'].value(), g)\n    g\['analyze_button']()\n_ezdm_run()\n" +STARTLINE}
+ addUserKnob {6 temporal l "temporal smooth" t "Averages the depth with the frames before and after (see frames each side) where they agree within 'smooth up to' (fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. Needs ML from footage (a Read); an ML made by an Expression that uses frame isn't offset by Nuke's TimeOffset, so it is left as it is." +STARTLINE}
+ addUserKnob {7 smooth_tol l "smooth up to %" t "Neighbouring frames that differ by under half this (relative depth) are averaged in fully, by more than this not at all." -STARTLINE R 1 20}
+ smooth_tol 6
+ addUserKnob {3 smooth_frames l "frames each side" t "How many frames before and after to blend in (1 to 3). Nearer frames count more (1/distance). More frames steady slower flicker but read more frames per render (2 x this + 1)." -STARTLINE}
+ smooth_frames 1
  addUserKnob {26 readout_div l Readout}
  addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}
  addUserKnob {26 range_div l Range}
@@ -36,61 +52,77 @@ Group {
  addUserKnob {22 apply_btn l "apply curve" t "Sets the points from the curve text above." T "def _ezdm_run():\n    g = \{'nuke': nuke, '__name__': 'ezdepthmatch'\}\n    exec(nuke.thisNode()\['ezdm_code'].value(), g)\n    g\['apply_curve']()\n_ezdm_run()\n" +STARTLINE}
  addUserKnob {20 endGroup n -1}
  addUserKnob {20 points_tab l Points}
- addUserKnob {26 points_intro l "" +STARTLINE T "The curve the node renders with: straight lines between points, the end lines carried on. Set by fit to CG; you can type or key them."}
+ addUserKnob {26 points_intro l "" +STARTLINE T "The curve the node renders with: straight lines between points, the end lines carried on. Set by fit to CG or analyze range; you can type or key them. Their handles show in the viewer while this panel is open."}
+ addUserKnob {7 ml_gain l "ml gain" t "The ML is read as ml * gain + offset before the curve. 'analyze range' keys these to follow the model's drift over the shot." R 0.5 1.5}
+ ml_gain 1
+ addUserKnob {7 ml_offset l "ml offset" t "See ml gain." -STARTLINE R -0.2 0.2}
  addUserKnob {7 ml_1 l "point 1  ML" R 0 1}
  ml_1 0
  addUserKnob {7 z_1 l depth -STARTLINE R 0 1000}
  z_1 0
+ addUserKnob {12 pt_1 l "" t "Where point 1 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_2 l "point 2  ML" R 0 1}
  ml_2 1
  addUserKnob {7 z_2 l depth -STARTLINE R 0 1000}
  z_2 1
+ addUserKnob {12 pt_2 l "" t "Where point 2 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_3 l "point 3  ML" R 0 1}
  ml_3 3
  addUserKnob {7 z_3 l depth -STARTLINE R 0 1000}
  z_3 3
+ addUserKnob {12 pt_3 l "" t "Where point 3 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_4 l "point 4  ML" R 0 1}
  ml_4 4
  addUserKnob {7 z_4 l depth -STARTLINE R 0 1000}
  z_4 4
+ addUserKnob {12 pt_4 l "" t "Where point 4 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_5 l "point 5  ML" R 0 1}
  ml_5 5
  addUserKnob {7 z_5 l depth -STARTLINE R 0 1000}
  z_5 5
+ addUserKnob {12 pt_5 l "" t "Where point 5 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_6 l "point 6  ML" R 0 1}
  ml_6 6
  addUserKnob {7 z_6 l depth -STARTLINE R 0 1000}
  z_6 6
+ addUserKnob {12 pt_6 l "" t "Where point 6 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_7 l "point 7  ML" R 0 1}
  ml_7 7
  addUserKnob {7 z_7 l depth -STARTLINE R 0 1000}
  z_7 7
+ addUserKnob {12 pt_7 l "" t "Where point 7 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_8 l "point 8  ML" R 0 1}
  ml_8 8
  addUserKnob {7 z_8 l depth -STARTLINE R 0 1000}
  z_8 8
+ addUserKnob {12 pt_8 l "" t "Where point 8 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_9 l "point 9  ML" R 0 1}
  ml_9 9
  addUserKnob {7 z_9 l depth -STARTLINE R 0 1000}
  z_9 9
+ addUserKnob {12 pt_9 l "" t "Where point 9 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_10 l "point 10  ML" R 0 1}
  ml_10 10
  addUserKnob {7 z_10 l depth -STARTLINE R 0 1000}
  z_10 10
+ addUserKnob {12 pt_10 l "" t "Where point 10 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_11 l "point 11  ML" R 0 1}
  ml_11 11
  addUserKnob {7 z_11 l depth -STARTLINE R 0 1000}
  z_11 11
+ addUserKnob {12 pt_11 l "" t "Where point 11 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {7 ml_12 l "point 12  ML" R 0 1}
  ml_12 12
  addUserKnob {7 z_12 l depth -STARTLINE R 0 1000}
  z_12 12
+ addUserKnob {12 pt_12 l "" t "Where point 12 was read in the frame (a viewer handle). Drag it and press fit from points to sample there instead." -STARTLINE +INVISIBLE}
  addUserKnob {20 about l About}
- addUserKnob {26 version l version T "EzDepthMatch 0.1.0"}
+ addUserKnob {26 version l version T "EzDepthMatch 0.2.0"}
+ addUserKnob {1 pt_shown l "handles shown" +INVISIBLE}
  addUserKnob {6 ml_flip l "ML flipped" +INVISIBLE}
  addUserKnob {6 cg_inverse l "CG is 1/Z" +INVISIBLE}
  cg_inverse true
- addUserKnob {22 ezdm_code +INVISIBLE T "VERSION = '0.1.0'\n\n# ---- ezdepthmatch_lib.py\n\"\"\"EzDepthMatch's numbers, in plain Python (no numpy, no Nuke).\n\nThe problem: a plate's machine-learning depth (ML) is relative, 0 to 1. The matchmove's CG\nrender has true depth, but only where its geometry is. We fit one curve from ML to CG depth\nusing every pixel where both are trustworthy, and the node then applies that curve to the\nwhole frame with a plain expression (so it renders on the farm without Python).\n\nThe curve is a list of points (knots), (ml, z): straight lines between them, the last segment\ncarrying on past the far end (the same form as a hand-made \"multi sample\" remap). Before the\nfirst point it carries on in log depth, so nothing nearer than the CG reaches 0.\nIt always rises (farther ML never gives nearer depth).\n\nGrids are flat lists, top row first, w * h long. Depth z is in scene units (Planar Z).\n\"\"\"\nimport math\n\nMAX_KNOTS = 12\nTAIL = 0.03\n\n\n# ---- small statistics\n\ndef median(v):\n    return quantile(v, 0.5)\n\n\ndef quantile(v, q):\n    if not v:\n        return 0.0\n    s = sorted(v)\n    pos = q * (len(s) - 1)\n    i = int(math.floor(pos))\n    j = min(i + 1, len(s) - 1)\n    t = pos - i\n    return s\[i] * (1 - t) + s\[j] * t\n\n\ndef _finite(v):\n    return v is not None and not (math.isnan(v) or math.isinf(v))\n\n\n# ---- the curve\n\ndef evaluate(knots, d):\n    \"\"\"Depth for ML value d: linear between knots, the end segments extended.\"\"\"\n    n = len(knots)\n    if n == 0:\n        return 0.0\n    if n == 1:\n        return knots\[0]\[1]\n    (x0, z0), (x1, z1) = knots\[0], knots\[1]\n    if d < x0:\n        # Nearer than the nearest CG: carry on in log depth with the first segment's slope, so\n        # plate content in front of every CG comes out nearer but never at or under 0.\n        return z0 * math.exp(max((d - x0) * (z1 - z0) / (x1 - x0) / max(z0, 1e-12), -50.0))\n    i = 0\n    while i < n - 2 and d >= knots\[i + 1]\[0]:\n        i += 1\n    (x0, z0), (x1, z1) = knots\[i], knots\[i + 1]\n    return z0 + (d - x0) * (z1 - z0) / (x1 - x0)\n\n\ndef _pav(vals, weights):\n    \"\"\"Pool-adjacent-violators: the closest non-decreasing sequence (weighted least squares).\"\"\"\n    blocks = \[]  # \[value, weight, count]\n    for v, w in zip(vals, weights):\n        blocks.append(\[v, w, 1])\n        while len(blocks) > 1 and blocks\[-2]\[0] > blocks\[-1]\[0]:\n            v2, w2, c2 = blocks.pop()\n            v1, w1, c1 = blocks.pop()\n            blocks.append(\[(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, c1 + c2])\n    out = \[]\n    for v, w, c in blocks:\n        out += \[v] * c\n    return out\n\n\ndef _bin_knots(pairs, n_points, min_per_bin):\n    \"\"\"Knots from depth-quantile bins: each bin's median ML and median CG depth, with its pixel\n    count. Binned by the CG depth, which is exact, not by the ML, which is noisy: binning by a\n    noisy value flattens the curve (the ML's noise would smear every bin into its neighbours).\"\"\"\n    pts = sorted((p\[1], p\[0]) for p in pairs)\n    if len(pts) < 2 * max(min_per_bin // 2, 2):\n        return \[]\n    n = len(pts)\n    n_bins = max(2, min(n_points, n // max(min_per_bin, 1)))\n    # The two end bins are thin (TAIL of the pixels each, at least min_per_bin), so the end\n    # knots sit near the nearest and farthest CG instead of a wide bin's middle; past them the\n    # curve carries on straight, which is only a guess. In between, bins are even steps of\n    # log depth (even in relative terms, so a big near ground plane doesn't take every knot);\n    # a bin with too few pixels joins the next.\n    tail = min(max(TAIL, min_per_bin / float(n)), 0.25)\n    lo_i, hi_i = int(tail * n), max(int((1 - tail) * n), int(tail * n) + 1)\n    bounds = \[0, lo_i]\n    if n_bins > 2:\n        z0, z1 = math.log(max(pts\[lo_i]\[0], 1e-12)), math.log(max(pts\[hi_i - 1]\[0], 1e-12))\n        j = lo_i\n        for k in range(1, n_bins - 2):\n            cut = math.exp(z0 + (z1 - z0) * k / float(n_bins - 2))\n            while j < hi_i and pts\[j]\[0] < cut:\n                j += 1\n            bounds.append(j)\n    bounds += \[hi_i, n]\n    chunks = \[]\n    for a, b in zip(bounds, bounds\[1:]):\n        if b - a <= 0:\n            continue\n        if chunks and (b - a < min_per_bin or len(chunks\[-1]) < min_per_bin) and a != hi_i and \\\n                chunks\[-1] is not None and len(chunks) > 1:\n            chunks\[-1] = chunks\[-1] + pts\[a:b]\n        else:\n            chunks.append(pts\[a:b])\n    knots = \[]\n    for chunk in chunks:\n        knots.append(\[median(\[c\[1] for c in chunk]), median(\[c\[0] for c in chunk]), len(chunk)])\n    return knots\n\n\ndef _monotone(knots):\n    \"\"\"Knots in depth order made into a rising curve: the ML must rise with depth (PAV on the\n    ML), knots that end up at one ML pool into one, and knots closer in ML than a quarter of\n    the average spacing merge (a slope over a tiny ML step is all noise).\"\"\"\n    if len(knots) < 2:\n        return knots\n    d = _pav(\[k\[0] for k in knots], \[k\[2] for k in knots])\n    ks = \[\[dd, k\[1], k\[2]] for k, dd in zip(knots, d)]\n    span = ks\[-1]\[0] - ks\[0]\[0]\n    gap = max(span / (4.0 * len(ks)), 1e-6)\n    pooled = \[ks\[0]]\n    for k in ks\[1:]:\n        m = pooled\[-1]\n        if k\[0] - m\[0] < gap:\n            w = m\[2] + k\[2]\n            pooled\[-1] = \[(m\[0] * m\[2] + k\[0] * k\[2]) / w, (m\[1] * m\[2] + k\[1] * k\[2]) / w, w]\n        else:\n            pooled.append(k)\n    if len(pooled) == 1:\n        # The ML doesn't change over the CG: no slope to read. Keep a flat-ish pair of points.\n        x, z0 = pooled\[0]\[0], pooled\[0]\[1]\n        return \[\[x - 1e-3, z0, 1], \[x + 1e-3, z0 * (1 + 1e-6) + 1e-9, 1]]\n    rise = 1e-4 * max(abs(pooled\[-1]\[1] - pooled\[0]\[1]), 1e-6)\n    for i in range(1, len(pooled)):\n        if pooled\[i]\[1] < pooled\[i - 1]\[1] + rise:\n            pooled\[i]\[1] = pooled\[i - 1]\[1] + rise\n    return pooled\n\n\ndef fit(pairs, n_points=8, iterations=3, min_per_bin=25, reject=3.0):\n    \"\"\"Fit the curve to (ml, z, ...) pairs, robust to wrong pixels.\n\n    Each pass bins the kept pairs by ML, takes median depth per bin, makes it rise, then drops\n    pairs whose depth is off the curve by more than `reject` robust standard deviations\n    (relative error, at least 2 %). Returns (knots as \[(ml, z)], kept flags).\"\"\"\n    n_points = max(2, min(int(n_points), MAX_KNOTS))\n    keep = \[True] * len(pairs)\n    knots = \[]\n    for it in range(iterations + 1):\n        kept = \[p for p, k in zip(pairs, keep) if k]\n        k = _bin_knots(kept, n_points, min_per_bin)\n        if len(k) < 2:\n            break\n        knots = _monotone(k)\n        if it == iterations:\n            break\n        curve = \[(a, b) for a, b, _ in knots]\n        rel = \[p\[1] / max(evaluate(curve, p\[0]), 1e-12) - 1.0 for p in pairs]\n        mid = median(\[r for r, kk in zip(rel, keep) if kk])\n        mad = median(\[abs(r - mid) for r, kk in zip(rel, keep) if kk])\n        thr = max(reject * 1.4826 * mad, 0.02)\n        keep = \[abs(r - mid) <= thr for r in rel]\n    return \[(a, b) for a, b, _ in knots], keep\n\n\ndef refit_scale(knots, pairs, min_per_knot=10):\n    \"\"\"For keyed fits: the knots' ML positions stay, and each knot's depth is rescaled by the\n    median ratio of CG to curve among the pairs nearest that knot (then made to rise again).\n    Keeps the shape of the shot fit and follows a frame's drift.\"\"\"\n    if len(knots) < 2 or not pairs:\n        return list(knots)\n    ratios = \[\[] for _ in knots]\n    for p in pairs:\n        f = evaluate(knots, p\[0])\n        if f <= 0:\n            continue\n        i = min(range(len(knots)), key=lambda j: abs(knots\[j]\[0] - p\[0]))\n        ratios\[i].append(p\[1] / f)\n    all_r = \[r for rs in ratios for r in rs]\n    if not all_r:\n        return list(knots)\n    whole = median(all_r)\n    out = \[]\n    for (x, z), rs in zip(knots, ratios):\n        s = median(rs) if len(rs) >= min_per_knot else whole\n        out.append(\[x, z * s])\n    # Same points as the shot fit (keys line up across frames); depths kept rising.\n    rise = 1e-4 * max(abs(out\[-1]\[1] - out\[0]\[1]), 1e-6)\n    for i in range(1, len(out)):\n        out\[i]\[1] = max(out\[i]\[1], out\[i - 1]\[1] + rise)\n    return \[(a, b) for a, b in out]\n\n\n# ---- reading the grids\n\ndef detect_kinds(ml, cg, w, h):\n    \"\"\"(ml_flip, cg_inverse) from the numbers.\n\n    CG: deep-to-image renders and ScanlineRender give 1/Z (values under 1 for anything farther\n    than one scene unit); a straight Z pass gives distances. The middle covered value says which:\n    below 1 reads as 1/Z (at Jeff's studio, decimetres, that is anything past 10 cm).\n    ML: whichever direction makes depth rise with ML (rank correlation with true depth).\"\"\"\n    vals = \[v for v in cg if _finite(v) and 1e-9 < v < 1e9]\n    if not vals:\n        return False, False\n    inverse = median(vals) < 1.0\n    pts = \[]\n    for i in range(0, w * h, max(1, (w * h) // 4000)):\n        v, m = cg\[i], ml\[i]\n        if _finite(v) and v > 0 and _finite(m):\n            pts.append((m, 1.0 / v if inverse else v))\n    return _rank_corr(pts) < 0, inverse\n\n\ndef _rank_corr(pts):\n    if len(pts) < 3:\n        return 0.0\n\n    def ranks(v):\n        order = sorted(range(len(v)), key=lambda i: v\[i])\n        r = \[0.0] * len(v)\n        for k, i in enumerate(order):\n            r\[i] = float(k)\n        return r\n    a = ranks(\[p\[0] for p in pts])\n    b = ranks(\[p\[1] for p in pts])\n    n = len(pts)\n    ma, mb = sum(a) / n, sum(b) / n\n    cov = sum((x - ma) * (y - mb) for x, y in zip(a, b))\n    va = math.sqrt(sum((x - ma) ** 2 for x in a))\n    vb = math.sqrt(sum((y - mb) ** 2 for y in b))\n    return cov / max(va * vb, 1e-12)\n\n\ndef make_pairs(ml, cg, w, h, ml_flip=False, cg_inverse=False, sky_ml=0.99, margin=2, edge_tol=0.03):\n    \"\"\"(d, z, x, row) for every proxy pixel where both depths can be trusted.\n\n    Dropped: pixels without CG (0, negative, inf, nan), ML at or past `sky_ml` (sky), and pixels\n    within `margin` of a depth edge or of the CG's border. An edge is where 1/Z bends: across a\n    flat surface 1/Z changes linearly on screen, even on a ground plane at a grazing angle, so\n    a second difference over `edge_tol` of the value marks a silhouette (both renders are soft\n    or misaligned there).\"\"\"\n    inv = \[None] * (w * h)\n    for i, v in enumerate(cg):\n        if _finite(v) and v > 0:\n            inv\[i] = v if cg_inverse else 1.0 / v\n            if inv\[i] < 1e-9:\n                inv\[i] = None  # \"empty\" written as a huge distance\n    bad = \[inv\[i] is None for i in range(w * h)]\n    edge = \[False] * (w * h)\n    for row in range(h):\n        for x in range(w):\n            i = row * w + x\n            c = inv\[i]\n            if c is None:\n                continue\n            for dx, dy in ((1, 0), (0, 1)):\n                if 0 < x < w - 1 if dx else 0 < row < h - 1:\n                    a = inv\[i - dx - dy * w]\n                    b = inv\[i + dx + dy * w]\n                    if a is None or b is None or abs(a + b - 2 * c) > edge_tol * c:\n                        edge\[i] = True\n    # Edge pixels sit next to the step already, so they take one ring less than the border.\n    border = _dilate(bad, w, h, max(int(margin), 0))\n    edges = _dilate(edge, w, h, max(int(margin) - 1, 0))\n    grow = \[a or b for a, b in zip(border, edges)]\n    pairs = \[]\n    for row in range(h):\n        for x in range(w):\n            i = row * w + x\n            if grow\[i]:\n                continue\n            m = ml\[i]\n            if not _finite(m):\n                continue\n            d = 1.0 - m if ml_flip else m\n            if d >= sky_ml:\n                continue\n            pairs.append((d, 1.0 / inv\[i], x, row))\n    return pairs\n\n\ndef _dilate(mask, w, h, rings):\n    for _ in range(rings):\n        nxt = list(mask)\n        for row in range(h):\n            for x in range(w):\n                i = row * w + x\n                if mask\[i]:\n                    continue\n                if (x > 0 and mask\[i - 1]) or (x < w - 1 and mask\[i + 1]) or \\\n                        (row > 0 and mask\[i - w]) or (row < h - 1 and mask\[i + w]):\n                    nxt\[i] = True\n        mask = nxt\n    return mask\n\n\n# ---- the expression the node renders with (no Python at render time)\n\ndef expression(knot_names, ml_expr=\"d\"):\n    \"\"\"Nuke expression text for the curve through knots named (ml_knob, z_knob), in order.\n    Unused knots sit past ML 1 (2, 3, ...), so a chain of 'd < next' tests stops at the last\n    real segment, which then carries on past the last point.\"\"\"\n    segs = \[]\n    for i in range(len(knot_names) - 1):\n        (x0, z0), (x1, z1) = knot_names\[i], knot_names\[i + 1]\n        segs.append(\"%s+(%s-%s)*(%s-%s)/(%s-%s)\" % (z0, ml_expr, x0, z1, z0, x1, x0))\n    out = segs\[-1]\n    for i in range(len(segs) - 2, -1, -1):\n        out = \"%s<%s ? %s : (%s)\" % (ml_expr, knot_names\[i + 1]\[0], segs\[i], out)\n    (x0, z0), (x1, z1) = knot_names\[0], knot_names\[1]\n    near = \"%s*exp(max((%s-%s)*(%s-%s)/(%s-%s)/max(%s, 1e-12), -50))\" % (z0, ml_expr, x0, z1, z0, x1, x0, z0)\n    return \"%s<%s ? %s : (%s)\" % (ml_expr, x0, near, out)\n\n\ndef knob_values(knots):\n    \"\"\"The (ml, z) knob values for MAX_KNOTS slots: unused ones past the end, so the expression\n    above never reaches them, with the last real segment's slope.\"\"\"\n    ks = list(knots)\[:MAX_KNOTS]\n    out = list(ks)\n    if len(ks) >= 2:\n        (x0, z0), (x1, z1) = ks\[-2], ks\[-1]\n        slope = (z1 - z0) / (x1 - x0)\n    else:\n        slope = 0.0\n    lx, lz = out\[-1] if out else (0.0, 0.0)\n    k = 1\n    while len(out) < MAX_KNOTS:\n        x = 2.0 + k\n        out.append((x, lz + (x - lx) * slope))\n        k += 1\n    return out\n\n\n# ---- the readout\n\ndef report(knots, pairs, kept, w, h, labels=None, to_metres=0.1, unit_name=\"m\"):\n    \"\"\"Readout rows: (label, text). How well the curve fits the CG, where it doesn't, and\n    what happens past the CG's depth range.\"\"\"\n    rows = \[]\n    if len(knots) < 2:\n        return \[(\"fit\", \"Too few pixels where the CG and the ML can both be trusted. Check the \"\n                        \"channels, and that the CG covers part of the frame.\")]\n    rel = \[]\n    for p in pairs:\n        f = evaluate(knots, p\[0])\n        rel.append((f - p\[1]) / p\[1])\n    a = \[abs(r) for r in rel]\n    zs = \[p\[1] for p in pairs]\n    rows.append((\"fit\", \"%d pixels used (%.0f%% of the frame); %.0f%% didn't follow the curve and were left out \"\n                        \"(edges, matchmove off, ML wrong).\" % (\n                            sum(kept), 100.0 * len(pairs) / max(w * h, 1),\n                            100.0 * (1 - sum(kept) / float(max(len(pairs), 1))))))\n    e_med = median(\[x for x, k in zip(a, kept) if k])\n    e_p90 = quantile(\[x for x, k in zip(a, kept) if k], 0.9)\n    z_mid = median(zs)\n    rows.append((\"error\", \"typical %.1f%% (%.2f %s at %.1f %s), 9 in 10 pixels within %.1f%%.\" % (\n        100 * e_med, e_med * z_mid * to_metres, unit_name, z_mid * to_metres, unit_name, 100 * e_p90)))\n    # By depth: near, middle, far thirds of the CG.\n    cuts = \[quantile(zs, 1 / 3.0), quantile(zs, 2 / 3.0)]\n    for name, lo, hi in ((\"near\", -1e30, cuts\[0]), (\"middle\", cuts\[0], cuts\[1]), (\"far\", cuts\[1], 1e30)):\n        band = \[(r, p\[1]) for r, p, k in zip(rel, pairs, kept) if k and lo <= p\[1] < hi]\n        if len(band) < 10:\n            continue\n        bias = median(\[b\[0] for b in band])\n        z = median(\[b\[1] for b in band])\n        word = \"too far\" if bias > 0 else \"too near\"\n        rows.append((name, \"at %.1f %s: %.1f%% %s on average (%.2f %s).\" % (\n            z * to_metres, unit_name, abs(100 * bias), word, abs(bias) * z * to_metres, unit_name)))\n    found = disagreements(knots, pairs, w, h, labels) if labels else \[]\n    small = \[f for f in found if not f\[4]]\n    # A bigger surface is only worth a line when no smaller one at its depths already explains it.\n    found = small + \[f for f in found if f\[4] and not any(f\[5] <= g\[2] <= f\[6] for g in small)]\n    for nm, m, z, n, major, _, _ in found\[:3]:\n        if major:\n            rows.append((\"check\", \"%s, the surface at %.1f %s (%d pixels): the ML puts it %.0f%% %s than other CG at \"\n                                  \"that depth. The fit follows this surface, the bigger one; if it is the one that's \"\n                                  \"off, fix its matchmove or hold it out of the fit with the matte.\" % (\n                                      nm, z * to_metres, unit_name, n, abs(100 * m), \"farther\" if m > 0 else \"nearer\")))\n        else:\n            rows.append((\"check\", \"%s, the surface at %.1f %s (%d pixels): the ML puts it %.0f%% %s than the rest of \"\n                                  \"the CG at that depth. The ML or the matchmove is off there.\" % (\n                                      nm, z * to_metres, unit_name, n, abs(100 * m), \"farther\" if m > 0 else \"nearer\")))\n    lo_d, hi_d = knots\[0]\[0], knots\[-1]\[0]\n    rows.append((\"range\", \"the CG covers ML %.3f to %.3f (%.1f to %.1f %s). Farther than that the curve carries \"\n                          \"on with the last slope (type a far distance to cap it); nearer, nothing was measured, so \"\n                          \"plate content in front of the CG is a guess.\" % (\n                              lo_d, hi_d, knots\[0]\[1] * to_metres, knots\[-1]\[1] * to_metres, unit_name)))\n    return rows\n\n\nZONES = \[\[\"top left\", \"top\", \"top right\"], \[\"left\", \"middle\", \"right\"],\n         \[\"bottom left\", \"bottom\", \"bottom right\"]]\n\n\ndef regions(cg, w, h, cg_inverse=False, tol=0.01):\n    \"\"\"Label grid splitting the CG into its surfaces (0 = no CG): neighbours join when 1/Z\n    carries on smoothly (second difference under tol of the value; on a flat surface 1/Z is\n    linear on screen, so a person standing on the ground splits from it at the feet).\"\"\"\n    inv = \[None] * (w * h)\n    for i, v in enumerate(cg):\n        if _finite(v) and v > 0:\n            inv\[i] = v if cg_inverse else 1.0 / v\n\n    def smooth(i, j, k):\n        a, b, c = inv\[i], inv\[j], inv\[k]\n        return a is not None and b is not None and c is not None and abs(a + c - 2 * b) <= tol * b\n\n    def joins(i, j, step, lo, hi):\n        # i and j side by side; check the bend on either side of the pair.\n        if inv\[i] is None or inv\[j] is None:\n            return False\n        if abs(inv\[i] - inv\[j]) > 0.25 * max(inv\[i], inv\[j]):\n            return False\n        ok = True\n        if i - step >= lo:\n            ok = ok and smooth(i - step, i, j)\n        if j + step < hi:\n            ok = ok and smooth(i, j, j + step)\n        return ok\n\n    lab = \[0] * (w * h)\n    nxt = 0\n    for start in range(w * h):\n        if inv\[start] is None or lab\[start]:\n            continue\n        nxt += 1\n        lab\[start] = nxt\n        stack = \[start]\n        while stack:\n            i = stack.pop()\n            x, y = i % w, i // w\n            for j, step, lo, hi, side in ((i + 1, 1, y * w, (y + 1) * w, x < w - 1), (i - 1, 1, y * w, (y + 1) * w, x > 0),\n                                          (i + w, w, 0, w * h, y < h - 1), (i - w, w, 0, w * h, y > 0)):\n                if not side or lab\[j] or inv\[j] is None:\n                    continue\n                a, b = (i, j) if j > i else (j, i)\n                if joins(a, b, step, lo, hi):\n                    lab\[j] = nxt\n                    stack.append(j)\n    return lab\n\n\ndef disagreements(knots, pairs, w, h, labels, min_px=40):\n    \"\"\"CG surfaces where the ML disagrees with the rest: \[(where, relative error, depth, pixels,\n    is the bigger side, depth from, depth to)],\n    biggest first. Each surface (a person, a wall, the ground) is compared with the other\n    surfaces at the same depths: an object the model has on its own curve (the person nearer\n    than the ground they stand on) shows up even when it pulled the fit its way. A surface\n    with nothing else at its depths is compared with the curve instead.\"\"\"\n    rel = \[(evaluate(knots, p\[0]) - p\[1]) / p\[1] for p in pairs]\n    by = \{\}\n    for k, p in enumerate(pairs):\n        by.setdefault(labels\[p\[3] * w + p\[2]], \[]).append(k)\n    out = \[]\n    for lab, idx in by.items():\n        if len(idx) < min_px:\n            continue\n        zs = sorted(pairs\[k]\[1] for k in idx)\n        lo, hi = quantile(zs, 0.1) * 0.97, quantile(zs, 0.9) * 1.03\n        mine = median(\[rel\[k] for k in idx])\n        others = \[rel\[k] for k in range(len(pairs)) if lo <= pairs\[k]\[1] <= hi and labels\[pairs\[k]\[3] * w + pairs\[k]\[2]] != lab]\n        major = False\n        if len(others) >= min_px:\n            diff = mine - median(others)\n            # The bigger side of a disagreement pulls the fit its way; it is reported as the one\n            # the fit follows (the smaller side is reported on its own).\n            major = len(others) < 0.8 * len(idx)\n        else:\n            diff = mine\n        if abs(diff) <= 0.03:\n            continue\n        cx = sum(pairs\[k]\[2] for k in idx) / float(len(idx))\n        cy = sum(pairs\[k]\[3] for k in idx) / float(len(idx))\n        name = ZONES\[min(int(3 * cy / h), 2)]\[min(int(3 * cx / w), 2)]\n        out.append((name, diff, median(zs), len(idx), major, lo, hi))\n    out.sort(key=lambda o: (o\[4], -o\[3] * abs(o\[1])))\n    return out\n\n\ndef curve_text(knots):\n    return \"\\n\".join(\"%.5f  %.5g\" % (a, b) for a, b in knots)\n\n\ndef parse_curve(text):\n    \"\"\"Points from 'ml depth' lines (hand edits), sorted by ML; bad lines skipped.\"\"\"\n    out = \[]\n    for line in text.replace(\",\", \" \").splitlines():\n        parts = line.split()\n        if len(parts) < 2:\n            continue\n        try:\n            out.append((float(parts\[0]), float(parts\[1])))\n        except ValueError:\n            continue\n    out.sort()\n    dedup = \[]\n    for p in out:\n        if dedup and abs(p\[0] - dedup\[-1]\[0]) < 1e-9:\n            continue\n        dedup.append(p)\n    return dedup\[:MAX_KNOTS]\n\n\n# ---- ezdepthmatch_nuke.py\n\"\"\"EzDepthMatch's buttons, run inside Nuke. build_depthmatch.py stores this file and\nezdepthmatch_lib.py on the node (hidden 'ezdm_code' knob), so the node needs no Python on the\nplugin path.\n\nThe node's graph makes small proxies of its inputs (ProxyML, ProxyCG, ProxyMatte; impulse\nfiltered, so no pixel mixes two depths). 'fit to CG' reads them with node.sample(), fits the\ncurve, and writes it into the point knobs (ml_N, z_N). The Remap expression reads only those\nknobs, so the node renders without Python. Knobs change only on a button press.\n\"\"\"\nimport re\n\n\n# ezdepthmatch_lib's functions are in this namespace too: the node execs both files into one dict.\n\nMAX_FRAMES = 60\n\n\ndef _node():\n    return nuke.thisNode()\n\n\ndef _channels(src):\n    try:\n        return list(src.channels())\n    except Exception:\n        return \[]\n\n\ndef _check_channel(n, idx, knob, what):\n    src = n.input(idx)\n    if src is None:\n        raise RuntimeError(\"Plug the %s into the '%s' input.\" % (what, (\"ml\", \"cg\")\[idx]))\n    c = n\[knob].value().strip()\n    chans = _channels(src)\n    if c not in chans:\n        hint = \[x for x in chans if \"depth\" in x.lower() or x.startswith(\"rgba.\")]\[:12]\n        raise RuntimeError(\"The %s input has no channel '%s' (the '%s' knob). It has: %s\"\n                           % (what, c, n\[knob].label() or knob, \", \".join(hint) or \"no channels\"))\n    return c\n\n\ndef _render_once(node, frame):\n    \"\"\"Terminal Nuke only: refresh a proxy before sample() (see EzMatch's read_proxy).\"\"\"\n    import os\n    import tempfile\n    path = os.path.join(tempfile.gettempdir(), \"ezdepthmatch_refresh.exr\").replace(\"\\\\\", \"/\")\n    w = None\n    try:\n        w = nuke.nodes.Write(file=path, file_type=\"exr\", channels=\"all\")\n        w.setInput(0, node)\n        nuke.execute(w, frame, frame)\n    except Exception:\n        pass\n    finally:\n        if w is not None:\n            nuke.delete(w)\n\n\ndef read_grids(n, frame):\n    \"\"\"(ml, cg, hold, w, h) for one frame: flat lists, top row first, on the proxy grid.\"\"\"\n    ml_c = _check_channel(n, 0, \"ml_channel\", \"ML depth\")\n    cg_c = _check_channel(n, 1, \"cg_channel\", \"CG depth\")\n    pm, pc = n.node(\"ProxyML\"), n.node(\"ProxyCG\")\n    has_matte = n.input(2) is not None\n    pt = n.node(\"ProxyMatte\") if has_matte else None\n    fmt = pm.format()\n    w, h = fmt.width(), fmt.height()\n    fa, fb = n.input(0).format(), n.input(1).format()\n    if (fa.width(), fa.height()) != (fb.width(), fb.height()):\n        raise RuntimeError(\"The CG's format (%dx%d) isn't the plate's (%dx%d), so their pixels don't line up. \"\n                           \"Reformat or crop the CG to the plate's format first (overscan in the bounding box \"\n                           \"is fine).\" % (fb.width(), fb.height(), fa.width(), fa.height()))\n    if not getattr(nuke, \"GUI\", True):\n        for p in (pm, pc, pt):\n            if p is not None:\n                _render_once(p, frame)\n    ml, cg, hold = \[], \[], \[]\n    sm, sc = pm.sample, pc.sample\n    st = pt.sample if pt is not None else None\n    for row in range(h):\n        y = h - row - 0.5\n        for x in range(w):\n            xx = x + 0.5\n            ml.append(sm(ml_c, xx, y))\n            cg.append(sc(cg_c, xx, y))\n            if st is not None:\n                hold.append(st(\"rgba.alpha\", xx, y) > 0.5)\n    return ml, cg, (hold if has_matte else None), w, h\n\n\ndef parse_frames(text, current):\n    \"\"\"Frames to fit on: blank = the current frame; '1001-1100x10', '1001 1050 1100',\n    '1001-1100' (spread to at most MAX_FRAMES).\"\"\"\n    text = (text or \"\").strip()\n    if not text:\n        return \[int(current)]\n    out = \[]\n    for part in re.split(r\"\[\\s,]+\", text):\n        m = re.match(r\"^(-?\\d+)(?:-(-?\\d+)(?:x(\\d+))?)?$\", part)\n        if not m:\n            raise RuntimeError(\"Can't read the frames '%s'. Use e.g. 1001-1100x10 or 1001 1050 1100.\" % text)\n        a = int(m.group(1))\n        b = int(m.group(2)) if m.group(2) else a\n        step = int(m.group(3)) if m.group(3) else 1\n        if b < a:\n            a, b = b, a\n        out += list(range(a, b + 1, max(step, 1)))\n    out = sorted(set(out))\n    if len(out) > MAX_FRAMES:\n        k = len(out) / float(MAX_FRAMES)\n        out = sorted(set(out\[int(i * k)] for i in range(MAX_FRAMES)) | \{out\[-1]\})\n    return out\n\n\ndef _kinds(n, ml, cg, w, h):\n    flip, inv = detect_kinds(ml, cg, w, h)\n    near = int(n\[\"ml_near\"].getValue())\n    if near == 1:\n        flip = False\n    elif near == 2:\n        flip = True\n    kind = int(n\[\"cg_kind\"].getValue())\n    if kind == 1:\n        inv = True\n    elif kind == 2:\n        inv = False\n    return flip, inv\n\n\ndef _clear_keys(n):\n    for i in range(MAX_KNOTS):\n        n\[\"ml_%d\" % (i + 1)].clearAnimated()\n        n\[\"z_%d\" % (i + 1)].clearAnimated()\n\n\ndef _linear_keys(n):\n    \"\"\"Linear between keys, so the curve keeps rising between fitted frames.\"\"\"\n    for i in range(MAX_KNOTS):\n        k = n\[\"z_%d\" % (i + 1)]\n        if k.isAnimated():\n            for a in k.animations():\n                a.changeInterpolation(a.keys(), nuke.LINEAR)\n\n\ndef _set_knots(n, knots, frame=None):\n    vals = knob_values(knots)\n    for i, (x, z) in enumerate(vals):\n        kx, kz = n\[\"ml_%d\" % (i + 1)], n\[\"z_%d\" % (i + 1)]\n        if frame is None:\n            kx.clearAnimated()\n            kz.clearAnimated()\n            kx.setValue(x)\n            kz.setValue(z)\n        else:\n            if not kz.isAnimated():\n                kz.setAnimated()\n            kx.clearAnimated()\n            kx.setValue(x)\n            kz.setValueAt(z, frame)\n\n\ndef knots_now(n, frame=None):\n    out = \[]\n    for i in range(MAX_KNOTS):\n        kx, kz = n\[\"ml_%d\" % (i + 1)], n\[\"z_%d\" % (i + 1)]\n        x = kx.value() if frame is None else kx.getValueAt(frame)\n        if x > 2.0:\n            break\n        out.append((x, kz.value() if frame is None else kz.getValueAt(frame)))\n    return out\n\n\ndef _html(rows):\n    out = \[\"<table cellspacing=3>\"]\n    for label, text in rows:\n        out.append(\"<tr><td valign=top><b>%s</b></td><td>%s</td></tr>\" % (label, text))\n    out.append(\"</table>\")\n    return \"\".join(out)\n\n\ndef fit_button():\n    n = _node()\n    title = \"EzDepthMatch: fit to CG\"\n    try:\n        msg = _fit(n)\n    except Exception as e:\n        n\[\"readout\"].setValue(_html(\[(\"fit\", \"not done: %s\" % e)]))\n        if nuke.GUI:\n            nuke.message(title + \"\\n\\n\" + str(e))\n        else:\n            raise\n        return\n    if nuke.GUI:\n        nuke.message(title + \"\\n\\n\" + msg)\n\n\ndef _fit(n):\n    import time\n    t0 = time.time()\n    here = int(nuke.frame())\n    frames = parse_frames(n\[\"fit_frames\"].value(), here)\n    per = \[]\n    flip = inv = None\n    labels = None\n    task = nuke.ProgressTask(\"EzDepthMatch\") if nuke.GUI and len(frames) > 1 else None\n    try:\n        for k, f in enumerate(frames):\n            if task is not None:\n                if task.isCancelled():\n                    raise RuntimeError(\"cancelled\")\n                task.setMessage(\"reading frame %d\" % f)\n                task.setProgress(int(100 * k / len(frames)))\n            if f != int(nuke.frame()):\n                nuke.frame(f)\n            ml, cg, hold, w, h = read_grids(n, f)\n            if flip is None:\n                flip, inv = _kinds(n, ml, cg, w, h)\n            if hold is not None:\n                cg = \[0.0 if hd else v for v, hd in zip(cg, hold)]\n            pairs = make_pairs(ml, cg, w, h, flip, inv, n\[\"sky_ml\"].value(),\n                               int(n\[\"edge_margin\"].value()))\n            per.append((f, pairs))\n            if f == here or labels is None:\n                labels = (regions(cg, w, h, inv), pairs, f)\n    finally:\n        if task is not None:\n            del task\n        if int(nuke.frame()) != here:\n            nuke.frame(here)\n    pooled = \[p for _, ps in per for p in ps]\n    if len(pooled) < 100:\n        raise RuntimeError(\"Only %d pixels have both a CG depth and a usable ML value. Check the channels, \"\n                           \"that the CG covers part of the frame, and 'cg depth is'.\" % len(pooled))\n    knots, kept = fit(pooled, int(n\[\"points\"].value()))\n    if len(knots) < 2:\n        raise RuntimeError(\"The CG covers too little of the frame to fit a curve.\")\n    undo = nuke.Undo()\n    undo.begin(\"EzDepthMatch fit\")\n    try:\n        n\[\"ml_flip\"].setValue(bool(flip))\n        n\[\"cg_inverse\"].setValue(bool(inv))\n        keyed = int(n\[\"fit_mode\"].getValue()) == 1 and len(per) > 1\n        _clear_keys(n)\n        if keyed:\n            for f, ps in per:\n                _set_knots(n, refit_scale(knots, ps) if len(ps) >= 100 else knots, f)\n            _linear_keys(n)\n        else:\n            _set_knots(n, knots)\n        n\[\"curve\"].setValue(curve_text(knots))\n    finally:\n        undo.end()\n    lab, pairs_here, f_here = labels\n    start = 0\n    for f, ps in per:\n        if f == f_here:\n            break\n        start += len(ps)\n    kept_here = kept\[start:start + len(pairs_here)]\n    shown = knots_now(n, f_here) if keyed else knots\n    rows = report(shown, pairs_here, kept_here, w, h, lab, n\[\"units_to_metres\"].value() or 0.1)\n    rows.insert(0, (\"read\", \"ML %s (%s is near), CG %s as %s; %d frame%s, %.1f s.\" % (\n        n\[\"ml_channel\"].value(), \"1\" if flip else \"0\", n\[\"cg_channel\"].value(), \"1/Z\" if inv else \"Z\",\n        len(frames), \"\" if len(frames) == 1 else \"s\", time.time() - t0)))\n    if keyed:\n        rows.insert(1, (\"keys\", \"one curve shape, its depths keyed on each fitted frame; the readout is for \"\n                                \"frame %d.\" % f_here))\n    n\[\"readout\"].setValue(_html(rows))\n    return \"\\n\".join(\"%s: %s\" % r for r in rows)\n\n\ndef apply_curve():\n    \"\"\"Points from the 'curve' text (hand edits) into the point knobs.\"\"\"\n    n = _node()\n    knots = parse_curve(n\[\"curve\"].value())\n    if len(knots) < 2:\n        nuke.message(\"EzDepthMatch: the curve needs at least two lines of 'ml depth'.\")\n        return\n    undo = nuke.Undo()\n    undo.begin(\"EzDepthMatch apply curve\")\n    try:\n        _set_knots(n, knots)\n        n\[\"curve\"].setValue(curve_text(knots))\n    finally:\n        undo.end()\n    n\[\"readout\"].setValue(_html(\[(\"curve\", \"%d points set by hand.\" % len(knots))]))\n"}
+ addUserKnob {22 ezdm_code +INVISIBLE T "VERSION = '0.2.0'\n\n# ---- ezdepthmatch_lib.py\n\"\"\"EzDepthMatch's numbers, in plain Python (no numpy, no Nuke).\n\nThe problem: a plate's machine-learning depth (ML) is relative, 0 to 1. The matchmove's CG\nrender has true depth, but only where its geometry is. We fit one curve from ML to CG depth\nusing every pixel where both are trustworthy, and the node then applies that curve to the\nwhole frame with a plain expression (so it renders on the farm without Python).\n\nThe curve is a list of points (knots), (ml, z): straight lines between them, the last segment\ncarrying on past the far end (the same form as a hand-made \"multi sample\" remap). Before the\nfirst point it carries on in log depth, so nothing nearer than the CG reaches 0.\nIt always rises (farther ML never gives nearer depth).\n\nGrids are flat lists, top row first, w * h long. Depth z is in scene units (Planar Z).\n\"\"\"\nimport math\n\nMAX_KNOTS = 12\nTAIL = 0.03\n\n\n# ---- small statistics\n\ndef median(v):\n    return quantile(v, 0.5)\n\n\ndef quantile(v, q):\n    if not v:\n        return 0.0\n    s = sorted(v)\n    pos = q * (len(s) - 1)\n    i = int(math.floor(pos))\n    j = min(i + 1, len(s) - 1)\n    t = pos - i\n    return s\[i] * (1 - t) + s\[j] * t\n\n\ndef _finite(v):\n    return v is not None and not (math.isnan(v) or math.isinf(v))\n\n\n# ---- the curve\n\ndef evaluate(knots, d):\n    \"\"\"Depth for ML value d: linear between knots, the end segments extended.\"\"\"\n    n = len(knots)\n    if n == 0:\n        return 0.0\n    if n == 1:\n        return knots\[0]\[1]\n    (x0, z0), (x1, z1) = knots\[0], knots\[1]\n    if d < x0:\n        # Nearer than the nearest CG: carry on in log depth with the first segment's slope, so\n        # plate content in front of every CG comes out nearer but never at or under 0.\n        return z0 * math.exp(max((d - x0) * (z1 - z0) / (x1 - x0) / max(z0, 1e-12), -50.0))\n    i = 0\n    while i < n - 2 and d >= knots\[i + 1]\[0]:\n        i += 1\n    (x0, z0), (x1, z1) = knots\[i], knots\[i + 1]\n    return z0 + (d - x0) * (z1 - z0) / (x1 - x0)\n\n\ndef _pav(vals, weights):\n    \"\"\"Pool-adjacent-violators: the closest non-decreasing sequence (weighted least squares).\"\"\"\n    blocks = \[]  # \[value, weight, count]\n    for v, w in zip(vals, weights):\n        blocks.append(\[v, w, 1])\n        while len(blocks) > 1 and blocks\[-2]\[0] > blocks\[-1]\[0]:\n            v2, w2, c2 = blocks.pop()\n            v1, w1, c1 = blocks.pop()\n            blocks.append(\[(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, c1 + c2])\n    out = \[]\n    for v, w, c in blocks:\n        out += \[v] * c\n    return out\n\n\ndef _bin_knots(pairs, n_points, min_per_bin):\n    \"\"\"Knots from depth-quantile bins: each bin's median ML and median CG depth, with its pixel\n    count. Binned by the CG depth, which is exact, not by the ML, which is noisy: binning by a\n    noisy value flattens the curve (the ML's noise would smear every bin into its neighbours).\"\"\"\n    pts = sorted((p\[1], p\[0]) for p in pairs)\n    if len(pts) < 2 * max(min_per_bin // 2, 2):\n        return \[]\n    n = len(pts)\n    n_bins = max(2, min(n_points, n // max(min_per_bin, 1)))\n    # The two end bins are thin (TAIL of the pixels each, at least min_per_bin), so the end\n    # knots sit near the nearest and farthest CG instead of a wide bin's middle; past them the\n    # curve carries on straight, which is only a guess. In between, bins are even steps of\n    # log depth (even in relative terms, so a big near ground plane doesn't take every knot);\n    # a bin with too few pixels joins the next.\n    tail = min(max(TAIL, min_per_bin / float(n)), 0.25)\n    lo_i, hi_i = int(tail * n), max(int((1 - tail) * n), int(tail * n) + 1)\n    bounds = \[0, lo_i]\n    if n_bins > 2:\n        z0, z1 = math.log(max(pts\[lo_i]\[0], 1e-12)), math.log(max(pts\[hi_i - 1]\[0], 1e-12))\n        j = lo_i\n        for k in range(1, n_bins - 2):\n            cut = math.exp(z0 + (z1 - z0) * k / float(n_bins - 2))\n            while j < hi_i and pts\[j]\[0] < cut:\n                j += 1\n            bounds.append(j)\n    bounds += \[hi_i, n]\n    chunks = \[]\n    for a, b in zip(bounds, bounds\[1:]):\n        if b - a <= 0:\n            continue\n        if chunks and (b - a < min_per_bin or len(chunks\[-1]) < min_per_bin) and a != hi_i and \\\n                chunks\[-1] is not None and len(chunks) > 1:\n            chunks\[-1] = chunks\[-1] + pts\[a:b]\n        else:\n            chunks.append(pts\[a:b])\n    knots = \[]\n    for chunk in chunks:\n        knots.append(\[median(\[c\[1] for c in chunk]), median(\[c\[0] for c in chunk]), len(chunk)])\n    return knots\n\n\ndef _monotone(knots):\n    \"\"\"Knots in depth order made into a rising curve: the ML must rise with depth (PAV on the\n    ML), knots that end up at one ML pool into one, and knots closer in ML than a quarter of\n    the average spacing merge (a slope over a tiny ML step is all noise).\"\"\"\n    if len(knots) < 2:\n        return knots\n    d = _pav(\[k\[0] for k in knots], \[k\[2] for k in knots])\n    ks = \[\[dd, k\[1], k\[2]] for k, dd in zip(knots, d)]\n    span = ks\[-1]\[0] - ks\[0]\[0]\n    gap = max(span / (4.0 * len(ks)), 1e-6)\n    pooled = \[ks\[0]]\n    for k in ks\[1:]:\n        m = pooled\[-1]\n        if k\[0] - m\[0] < gap:\n            w = m\[2] + k\[2]\n            pooled\[-1] = \[(m\[0] * m\[2] + k\[0] * k\[2]) / w, (m\[1] * m\[2] + k\[1] * k\[2]) / w, w]\n        else:\n            pooled.append(k)\n    if len(pooled) == 1:\n        # The ML doesn't change over the CG: no slope to read. Keep a flat-ish pair of points.\n        x, z0 = pooled\[0]\[0], pooled\[0]\[1]\n        return \[\[x - 1e-3, z0, 1], \[x + 1e-3, z0 * (1 + 1e-6) + 1e-9, 1]]\n    rise = 1e-4 * max(abs(pooled\[-1]\[1] - pooled\[0]\[1]), 1e-6)\n    for i in range(1, len(pooled)):\n        if pooled\[i]\[1] < pooled\[i - 1]\[1] + rise:\n            pooled\[i]\[1] = pooled\[i - 1]\[1] + rise\n    return pooled\n\n\ndef fit(pairs, n_points=8, iterations=3, min_per_bin=25, reject=3.0):\n    \"\"\"Fit the curve to (ml, z, ...) pairs, robust to wrong pixels.\n\n    Each pass bins the kept pairs by ML, takes median depth per bin, makes it rise, then drops\n    pairs whose depth is off the curve by more than `reject` robust standard deviations\n    (relative error, at least 2 %). Returns (knots as \[(ml, z)], kept flags).\"\"\"\n    n_points = max(2, min(int(n_points), MAX_KNOTS))\n    keep = \[True] * len(pairs)\n    knots = \[]\n    for it in range(iterations + 1):\n        kept = \[p for p, k in zip(pairs, keep) if k]\n        k = _bin_knots(kept, n_points, min_per_bin)\n        if len(k) < 2:\n            break\n        knots = _monotone(k)\n        if it == iterations:\n            break\n        curve = \[(a, b) for a, b, _ in knots]\n        rel = \[p\[1] / max(evaluate(curve, p\[0]), 1e-12) - 1.0 for p in pairs]\n        mid = median(\[r for r, kk in zip(rel, keep) if kk])\n        mad = median(\[abs(r - mid) for r, kk in zip(rel, keep) if kk])\n        thr = max(reject * 1.4826 * mad, 0.02)\n        keep = \[abs(r - mid) <= thr for r in rel]\n    return \[(a, b) for a, b, _ in knots], keep\n\n\ndef refit_scale(knots, pairs, min_per_knot=10):\n    \"\"\"For keyed fits: the knots' ML positions stay, and each knot's depth is rescaled by the\n    median ratio of CG to curve among the pairs nearest that knot (then made to rise again).\n    Keeps the shape of the shot fit and follows a frame's drift.\"\"\"\n    if len(knots) < 2 or not pairs:\n        return list(knots)\n    ratios = \[\[] for _ in knots]\n    for p in pairs:\n        f = evaluate(knots, p\[0])\n        if f <= 0:\n            continue\n        i = min(range(len(knots)), key=lambda j: abs(knots\[j]\[0] - p\[0]))\n        ratios\[i].append(p\[1] / f)\n    all_r = \[r for rs in ratios for r in rs]\n    if not all_r:\n        return list(knots)\n    whole = median(all_r)\n    out = \[]\n    for (x, z), rs in zip(knots, ratios):\n        s = median(rs) if len(rs) >= min_per_knot else whole\n        out.append(\[x, z * s])\n    # Same points as the shot fit (keys line up across frames); depths kept rising.\n    rise = 1e-4 * max(abs(out\[-1]\[1] - out\[0]\[1]), 1e-6)\n    for i in range(1, len(out)):\n        out\[i]\[1] = max(out\[i]\[1], out\[i - 1]\[1] + rise)\n    return \[(a, b) for a, b in out]\n\n\n# ---- reading the grids\n\ndef detect_kinds(ml, cg, w, h):\n    \"\"\"(ml_flip, cg_inverse) from the numbers.\n\n    CG: deep-to-image renders and ScanlineRender give 1/Z (values under 1 for anything farther\n    than one scene unit); a straight Z pass gives distances. The middle covered value says which:\n    below 1 reads as 1/Z (at Jeff's studio, decimetres, that is anything past 10 cm).\n    ML: whichever direction makes depth rise with ML (rank correlation with true depth).\"\"\"\n    vals = \[v for v in cg if _finite(v) and 1e-9 < v < 1e9]\n    if not vals:\n        return False, False\n    inverse = median(vals) < 1.0\n    pts = \[]\n    for i in range(0, w * h, max(1, (w * h) // 4000)):\n        v, m = cg\[i], ml\[i]\n        if _finite(v) and v > 0 and _finite(m):\n            pts.append((m, 1.0 / v if inverse else v))\n    return _rank_corr(pts) < 0, inverse\n\n\ndef _rank_corr(pts):\n    if len(pts) < 3:\n        return 0.0\n\n    def ranks(v):\n        order = sorted(range(len(v)), key=lambda i: v\[i])\n        r = \[0.0] * len(v)\n        for k, i in enumerate(order):\n            r\[i] = float(k)\n        return r\n    a = ranks(\[p\[0] for p in pts])\n    b = ranks(\[p\[1] for p in pts])\n    n = len(pts)\n    ma, mb = sum(a) / n, sum(b) / n\n    cov = sum((x - ma) * (y - mb) for x, y in zip(a, b))\n    va = math.sqrt(sum((x - ma) ** 2 for x in a))\n    vb = math.sqrt(sum((y - mb) ** 2 for y in b))\n    return cov / max(va * vb, 1e-12)\n\n\ndef make_pairs(ml, cg, w, h, ml_flip=False, cg_inverse=False, sky_ml=0.99, margin=2, edge_tol=0.03):\n    \"\"\"(d, z, x, row) for every proxy pixel where both depths can be trusted.\n\n    Dropped: pixels without CG (0, negative, inf, nan), ML at or past `sky_ml` (sky), and pixels\n    within `margin` of a depth edge or of the CG's border. An edge is where 1/Z bends: across a\n    flat surface 1/Z changes linearly on screen, even on a ground plane at a grazing angle, so\n    a second difference over `edge_tol` of the value marks a silhouette (both renders are soft\n    or misaligned there).\"\"\"\n    inv = \[None] * (w * h)\n    for i, v in enumerate(cg):\n        if _finite(v) and v > 0:\n            inv\[i] = v if cg_inverse else 1.0 / v\n            if inv\[i] < 1e-9:\n                inv\[i] = None  # \"empty\" written as a huge distance\n    bad = \[inv\[i] is None for i in range(w * h)]\n    edge = \[False] * (w * h)\n    for row in range(h):\n        for x in range(w):\n            i = row * w + x\n            c = inv\[i]\n            if c is None:\n                continue\n            for dx, dy in ((1, 0), (0, 1)):\n                if 0 < x < w - 1 if dx else 0 < row < h - 1:\n                    a = inv\[i - dx - dy * w]\n                    b = inv\[i + dx + dy * w]\n                    if a is None or b is None or abs(a + b - 2 * c) > edge_tol * c:\n                        edge\[i] = True\n    # Edge pixels sit next to the step already, so they take one ring less than the border.\n    border = _dilate(bad, w, h, max(int(margin), 0))\n    edges = _dilate(edge, w, h, max(int(margin) - 1, 0))\n    grow = \[a or b for a, b in zip(border, edges)]\n    pairs = \[]\n    for row in range(h):\n        for x in range(w):\n            i = row * w + x\n            if grow\[i]:\n                continue\n            m = ml\[i]\n            if not _finite(m):\n                continue\n            d = 1.0 - m if ml_flip else m\n            if d >= sky_ml:\n                continue\n            pairs.append((d, 1.0 / inv\[i], x, row))\n    return pairs\n\n\ndef _dilate(mask, w, h, rings):\n    for _ in range(rings):\n        nxt = list(mask)\n        for row in range(h):\n            for x in range(w):\n                i = row * w + x\n                if mask\[i]:\n                    continue\n                if (x > 0 and mask\[i - 1]) or (x < w - 1 and mask\[i + 1]) or \\\n                        (row > 0 and mask\[i - w]) or (row < h - 1 and mask\[i + w]):\n                    nxt\[i] = True\n        mask = nxt\n    return mask\n\n\n# ---- the expression the node renders with (no Python at render time)\n\ndef expression(knot_names, ml_expr=\"d\"):\n    \"\"\"Nuke expression text for the curve through knots named (ml_knob, z_knob), in order.\n    Unused knots sit past ML 1 (2, 3, ...), so a chain of 'd < next' tests stops at the last\n    real segment, which then carries on past the last point.\"\"\"\n    segs = \[]\n    for i in range(len(knot_names) - 1):\n        (x0, z0), (x1, z1) = knot_names\[i], knot_names\[i + 1]\n        segs.append(\"%s+(%s-%s)*(%s-%s)/(%s-%s)\" % (z0, ml_expr, x0, z1, z0, x1, x0))\n    out = segs\[-1]\n    for i in range(len(segs) - 2, -1, -1):\n        out = \"%s<%s ? %s : (%s)\" % (ml_expr, knot_names\[i + 1]\[0], segs\[i], out)\n    (x0, z0), (x1, z1) = knot_names\[0], knot_names\[1]\n    near = \"%s*exp(max((%s-%s)*(%s-%s)/(%s-%s)/max(%s, 1e-12), -50))\" % (z0, ml_expr, x0, z1, z0, x1, x0, z0)\n    return \"%s<%s ? %s : (%s)\" % (ml_expr, x0, near, out)\n\n\ndef knob_values(knots):\n    \"\"\"The (ml, z) knob values for MAX_KNOTS slots: unused ones past the end, so the expression\n    above never reaches them, with the last real segment's slope.\"\"\"\n    ks = list(knots)\[:MAX_KNOTS]\n    out = list(ks)\n    if len(ks) >= 2:\n        (x0, z0), (x1, z1) = ks\[-2], ks\[-1]\n        slope = (z1 - z0) / (x1 - x0)\n    else:\n        slope = 0.0\n    lx, lz = out\[-1] if out else (0.0, 0.0)\n    k = 1\n    while len(out) < MAX_KNOTS:\n        x = 2.0 + k\n        out.append((x, lz + (x - lx) * slope))\n        k += 1\n    return out\n\n\n# ---- the readout\n\ndef report(knots, pairs, kept, w, h, labels=None, to_metres=0.1, unit_name=\"m\"):\n    \"\"\"Readout rows: (label, text). How well the curve fits the CG, where it doesn't, and\n    what happens past the CG's depth range.\"\"\"\n    rows = \[]\n    if len(knots) < 2:\n        return \[(\"fit\", \"Too few pixels where the CG and the ML can both be trusted. Check the \"\n                        \"channels, and that the CG covers part of the frame.\")]\n    rel = \[]\n    for p in pairs:\n        f = evaluate(knots, p\[0])\n        rel.append((f - p\[1]) / p\[1])\n    a = \[abs(r) for r in rel]\n    zs = \[p\[1] for p in pairs]\n    rows.append((\"fit\", \"%d pixels used (%.0f%% of the frame); %.0f%% didn't follow the curve and were left out \"\n                        \"(edges, matchmove off, ML wrong).\" % (\n                            sum(kept), 100.0 * len(pairs) / max(w * h, 1),\n                            100.0 * (1 - sum(kept) / float(max(len(pairs), 1))))))\n    e_med = median(\[x for x, k in zip(a, kept) if k])\n    e_p90 = quantile(\[x for x, k in zip(a, kept) if k], 0.9)\n    z_mid = median(zs)\n    rows.append((\"error\", \"typical %.1f%% (%.2f %s at %.1f %s), 9 in 10 pixels within %.1f%%.\" % (\n        100 * e_med, e_med * z_mid * to_metres, unit_name, z_mid * to_metres, unit_name, 100 * e_p90)))\n    # By depth: near, middle, far thirds of the CG.\n    cuts = \[quantile(zs, 1 / 3.0), quantile(zs, 2 / 3.0)]\n    for name, lo, hi in ((\"near\", -1e30, cuts\[0]), (\"middle\", cuts\[0], cuts\[1]), (\"far\", cuts\[1], 1e30)):\n        band = \[(r, p\[1]) for r, p, k in zip(rel, pairs, kept) if k and lo <= p\[1] < hi]\n        if len(band) < 10:\n            continue\n        bias = median(\[b\[0] for b in band])\n        z = median(\[b\[1] for b in band])\n        word = \"too far\" if bias > 0 else \"too near\"\n        rows.append((name, \"at %.1f %s: %.1f%% %s on average (%.2f %s).\" % (\n            z * to_metres, unit_name, abs(100 * bias), word, abs(bias) * z * to_metres, unit_name)))\n    found = disagreements(knots, pairs, w, h, labels) if labels else \[]\n    small = \[f for f in found if not f\[4]]\n    # A bigger surface is only worth a line when no smaller one at its depths already explains it.\n    found = small + \[f for f in found if f\[4] and not any(f\[5] <= g\[2] <= f\[6] for g in small)]\n    for nm, m, z, n, major, _, _ in found\[:3]:\n        if major:\n            rows.append((\"check\", \"%s, the surface at %.1f %s (%d pixels): the ML puts it %.0f%% %s than other CG at \"\n                                  \"that depth. The fit follows this surface, the bigger one; if it is the one that's \"\n                                  \"off, fix its matchmove or hold it out of the fit with the matte.\" % (\n                                      nm, z * to_metres, unit_name, n, abs(100 * m), \"farther\" if m > 0 else \"nearer\")))\n        else:\n            rows.append((\"check\", \"%s, the surface at %.1f %s (%d pixels): the ML puts it %.0f%% %s than the rest of \"\n                                  \"the CG at that depth. The ML or the matchmove is off there.\" % (\n                                      nm, z * to_metres, unit_name, n, abs(100 * m), \"farther\" if m > 0 else \"nearer\")))\n    lo_d, hi_d = knots\[0]\[0], knots\[-1]\[0]\n    rows.append((\"range\", \"the CG covers ML %.3f to %.3f (%.1f to %.1f %s). Farther than that the curve carries \"\n                          \"on with the last slope (type a far distance to cap it); nearer, nothing was measured, so \"\n                          \"plate content in front of the CG is a guess.\" % (\n                              lo_d, hi_d, knots\[0]\[1] * to_metres, knots\[-1]\[1] * to_metres, unit_name)))\n    return rows\n\n\nZONES = \[\[\"top left\", \"top\", \"top right\"], \[\"left\", \"middle\", \"right\"],\n         \[\"bottom left\", \"bottom\", \"bottom right\"]]\n\n\ndef regions(cg, w, h, cg_inverse=False, tol=0.01):\n    \"\"\"Label grid splitting the CG into its surfaces (0 = no CG): neighbours join when 1/Z\n    carries on smoothly (second difference under tol of the value; on a flat surface 1/Z is\n    linear on screen, so a person standing on the ground splits from it at the feet).\"\"\"\n    inv = \[None] * (w * h)\n    for i, v in enumerate(cg):\n        if _finite(v) and v > 0:\n            inv\[i] = v if cg_inverse else 1.0 / v\n\n    def smooth(i, j, k):\n        a, b, c = inv\[i], inv\[j], inv\[k]\n        return a is not None and b is not None and c is not None and abs(a + c - 2 * b) <= tol * b\n\n    def joins(i, j, step, lo, hi):\n        # i and j side by side; check the bend on either side of the pair.\n        if inv\[i] is None or inv\[j] is None:\n            return False\n        if abs(inv\[i] - inv\[j]) > 0.25 * max(inv\[i], inv\[j]):\n            return False\n        ok = True\n        if i - step >= lo:\n            ok = ok and smooth(i - step, i, j)\n        if j + step < hi:\n            ok = ok and smooth(i, j, j + step)\n        return ok\n\n    lab = \[0] * (w * h)\n    nxt = 0\n    for start in range(w * h):\n        if inv\[start] is None or lab\[start]:\n            continue\n        nxt += 1\n        lab\[start] = nxt\n        stack = \[start]\n        while stack:\n            i = stack.pop()\n            x, y = i % w, i // w\n            for j, step, lo, hi, side in ((i + 1, 1, y * w, (y + 1) * w, x < w - 1), (i - 1, 1, y * w, (y + 1) * w, x > 0),\n                                          (i + w, w, 0, w * h, y < h - 1), (i - w, w, 0, w * h, y > 0)):\n                if not side or lab\[j] or inv\[j] is None:\n                    continue\n                a, b = (i, j) if j > i else (j, i)\n                if joins(a, b, step, lo, hi):\n                    lab\[j] = nxt\n                    stack.append(j)\n    return lab\n\n\ndef disagreements(knots, pairs, w, h, labels, min_px=40):\n    \"\"\"CG surfaces where the ML disagrees with the rest: \[(where, relative error, depth, pixels,\n    is the bigger side, depth from, depth to)],\n    biggest first. Each surface (a person, a wall, the ground) is compared with the other\n    surfaces at the same depths: an object the model has on its own curve (the person nearer\n    than the ground they stand on) shows up even when it pulled the fit its way. A surface\n    with nothing else at its depths is compared with the curve instead.\"\"\"\n    rel = \[(evaluate(knots, p\[0]) - p\[1]) / p\[1] for p in pairs]\n    by = \{\}\n    for k, p in enumerate(pairs):\n        by.setdefault(labels\[p\[3] * w + p\[2]], \[]).append(k)\n    out = \[]\n    for lab, idx in by.items():\n        if len(idx) < min_px:\n            continue\n        zs = sorted(pairs\[k]\[1] for k in idx)\n        lo, hi = quantile(zs, 0.1) * 0.97, quantile(zs, 0.9) * 1.03\n        mine = median(\[rel\[k] for k in idx])\n        others = \[rel\[k] for k in range(len(pairs)) if lo <= pairs\[k]\[1] <= hi and labels\[pairs\[k]\[3] * w + pairs\[k]\[2]] != lab]\n        major = False\n        if len(others) >= min_px:\n            diff = mine - median(others)\n            # The bigger side of a disagreement pulls the fit its way; it is reported as the one\n            # the fit follows (the smaller side is reported on its own).\n            major = len(others) < 0.8 * len(idx)\n        else:\n            diff = mine\n        if abs(diff) <= 0.03:\n            continue\n        cx = sum(pairs\[k]\[2] for k in idx) / float(len(idx))\n        cy = sum(pairs\[k]\[3] for k in idx) / float(len(idx))\n        name = ZONES\[min(int(3 * cy / h), 2)]\[min(int(3 * cx / w), 2)]\n        out.append((name, diff, median(zs), len(idx), major, lo, hi))\n    out.sort(key=lambda o: (o\[4], -o\[3] * abs(o\[1])))\n    return out\n\n\ndef curve_text(knots):\n    return \"\\n\".join(\"%.5f  %.5g\" % (a, b) for a, b in knots)\n\n\ndef parse_curve(text):\n    \"\"\"Points from 'ml depth' lines (hand edits), sorted by ML; bad lines skipped.\"\"\"\n    out = \[]\n    for line in text.replace(\",\", \" \").splitlines():\n        parts = line.split()\n        if len(parts) < 2:\n            continue\n        try:\n            out.append((float(parts\[0]), float(parts\[1])))\n        except ValueError:\n            continue\n    out.sort()\n    dedup = \[]\n    for p in out:\n        if dedup and abs(p\[0] - dedup\[-1]\[0]) < 1e-9:\n            continue\n        dedup.append(p)\n    return dedup\[:MAX_KNOTS]\n\n\n# ---- over a frame range: one curve, and the ML's own drift as a gain and offset per frame\n\ndef invert(knots, z):\n    \"\"\"The ML value the curve maps to depth z (the curve rises, so this is unique).\"\"\"\n    (x0, z0), (x1, z1) = knots\[0], knots\[1]\n    if z < z0:\n        s = (z1 - z0) / (x1 - x0)\n        if s <= 0 or z <= 0:\n            return x0\n        return x0 + math.log(z / z0) * z0 / s\n    for i in range(len(knots) - 1):\n        (xa, za), (xb, zb) = knots\[i], knots\[i + 1]\n        if z < zb or i == len(knots) - 2:\n            return xa + (z - za) * (xb - xa) / max(zb - za, 1e-12)\n    return knots\[-1]\[0]\n\n\ndef fit_gain(knots, pairs, iterations=3, max_pairs=4000):\n    \"\"\"The frame's ML drift: (gain, offset) so that curve(gain * ml + offset) fits its CG best.\n    The ML a model writes is renormalised per frame or per chunk; that drift is exactly a gain\n    and offset on its 0-1 value. Robust least squares of the ML the curve wants for each CG\n    depth against the ML the frame has, dropping pairs over 3 robust deviations.\"\"\"\n    if len(pairs) < 50 or len(knots) < 2:\n        return 1.0, 0.0\n    step = max(1, len(pairs) // max_pairs)\n    pts = \[(p\[0], invert(knots, p\[1])) for p in pairs\[::step]]\n    keep = \[True] * len(pts)\n    a, b = 1.0, 0.0\n    for _ in range(iterations + 1):\n        sel = \[p for p, k in zip(pts, keep) if k]\n        n = float(len(sel))\n        if n < 20:\n            break\n        mx = sum(p\[0] for p in sel) / n\n        my = sum(p\[1] for p in sel) / n\n        sxx = sum((p\[0] - mx) ** 2 for p in sel)\n        if sxx < 1e-12:\n            a, b = 1.0, my - mx\n        else:\n            a = sum((p\[0] - mx) * (p\[1] - my) for p in sel) / sxx\n            b = my - a * mx\n        res = \[p\[1] - (a * p\[0] + b) for p in pts]\n        mad = median(\[abs(r) for r, k in zip(res, keep) if k])\n        thr = max(3 * 1.4826 * mad, 1e-4)\n        keep = \[abs(r) <= thr for r in res]\n    if a <= 0:\n        return 1.0, 0.0\n    return a, b\n\n\ndef apply_gain(pairs, a, b):\n    return \[(a * p\[0] + b,) + tuple(p\[1:]) for p in pairs]\n\n\ndef fit_range(per_frame, n_points=8, rounds=2, max_pairs=60000):\n    \"\"\"One curve for a frame range plus each frame's (gain, offset).\n    per_frame: \[(frame, pairs)]. Alternates: curve on every frame's pairs (each corrected by its\n    gain and offset), then each frame's gain and offset against that curve. The gains are\n    centred so their median is 1 and offset 0 (the curve stays in the ML's own units).\n    The curve is fitted on at most max_pairs of the pooled pairs (evenly thinned).\n    Returns (knots, \{frame: (a, b)\}, kept flags over the thinned pooled pairs).\"\"\"\n    ab = dict((f, (1.0, 0.0)) for f, _ in per_frame)\n    knots, kept = \[], \[]\n    for r in range(rounds + 1):\n        pooled = \[]\n        total = sum(len(ps) for _, ps in per_frame)\n        step = max(1, total // max_pairs)\n        for f, ps in per_frame:\n            pooled += apply_gain(ps\[::step], *ab\[f])\n        knots, kept = fit(pooled, n_points)\n        if len(knots) < 2 or r == rounds:\n            break\n        for f, ps in per_frame:\n            ab\[f] = fit_gain(knots, ps) if len(ps) >= 100 else ab\[f]\n        # Centre: the curve absorbs the median gain and offset.\n        am = median(\[v\[0] for v in ab.values()])\n        bm = median(\[v\[1] for v in ab.values()])\n        ab = dict((f, (a / am, (b - bm) / am)) for f, (a, b) in ab.items())\n    return knots, ab, kept\n\n\ndef _ab_miss(knots, ab1, ab2, probes):\n    \"\"\"Largest relative depth difference between two (gain, offset)s over probe ML values.\"\"\"\n    worst = 0.0\n    for d in probes:\n        z1 = evaluate(knots, ab1\[0] * d + ab1\[1])\n        z2 = evaluate(knots, ab2\[0] * d + ab2\[1])\n        worst = max(worst, abs(z1 - z2) / max(abs(z1), 1e-12))\n    return worst\n\n\ndef choose_keys(knots, ab, tol=0.025):\n    \"\"\"Key frames for the (gain, offset) curves, like a camera tracker's: start from the first\n    and last frame and keep adding the frame where straight interpolation between keys misses\n    its own fit by most, until every frame is within tol (relative depth, over the curve's own\n    ML range). A steady ML gets no keys: \[] means one (gain, offset) for the shot.\"\"\"\n    frames = sorted(ab)\n    if len(frames) < 2:\n        return \[]\n    probes = \[k\[0] for k in knots]\n    mid = (median(\[ab\[f]\[0] for f in frames]), median(\[ab\[f]\[1] for f in frames]))\n    if all(_ab_miss(knots, ab\[f], mid, probes) <= tol for f in frames):\n        return \[]\n    keys = \[frames\[0], frames\[-1]]\n\n    def interp(f):\n        i = max(j for j in range(len(keys)) if keys\[j] <= f)\n        if keys\[i] == f or i == len(keys) - 1:\n            return ab\[keys\[i]]\n        f0, f1 = keys\[i], keys\[i + 1]\n        t = (f - f0) / float(f1 - f0)\n        return (ab\[f0]\[0] + t * (ab\[f1]\[0] - ab\[f0]\[0]), ab\[f0]\[1] + t * (ab\[f1]\[1] - ab\[f0]\[1]))\n\n    while True:\n        worst, wf = 0.0, None\n        for f in frames:\n            if f in keys:\n                continue\n            m = _ab_miss(knots, ab\[f], interp(f), probes)\n            if m > worst:\n                worst, wf = m, f\n        if wf is None or worst <= tol:\n            return keys\n        keys = sorted(keys + \[wf])\n\n\ndef pick_points(knots, pairs, kept):\n    \"\"\"A pixel to show for each curve point: among the kept pairs, the one nearest the point\n    (in ML and in relative depth). \[(x, row)] on the grid, one per point.\"\"\"\n    out = \[]\n    use = \[p for p, k in zip(pairs, kept) if k] or pairs\n    for x, z in knots:\n        best = min(use, key=lambda p: max(abs(p\[0] - x) / 0.01, abs(p\[1] - z) / max(z, 1e-9) / 0.02))\n        out.append((best\[2], best\[3]))\n    return out\n\n\ndef knots_from_samples(samples):\n    \"\"\"Curve points straight from sampled (ml, z) pairs (a manual multi-sample fit): sorted by\n    depth and made to rise. Pairs whose ML doesn't rise with depth are pooled.\"\"\"\n    ks = \[\[d, z, 1] for d, z in sorted(samples, key=lambda s: s\[1])]\n    return \[(a, b) for a, b, _ in _monotone(ks)] if len(ks) >= 2 else \[]\n\n\ndef temporal_smooth(prev, cur, nxt, tol):\n    \"\"\"One frame each side; see temporal_smooth_n.\"\"\"\n    return temporal_smooth_n(cur, \[(prev, nxt)], tol)\n\n\ndef temporal_smooth_n(cur, sides, tol):\n    \"\"\"The render-time temporal filter, in Python (the node does the same with nodes). sides\[k-1]\n    is (frame k before, frame k after). Each is weighted 1/k when it is within tol/2 of this\n    frame (relative), fading to 0 at tol, so still areas lose their shimmer and moving edges stay.\"\"\"\n    if cur <= 0:\n        return cur\n\n    def w(o):\n        if o is None or o <= 0:\n            return 0.0\n        r = abs(o - cur) / cur\n        return 1.0 - min(max((r - tol / 2.0) / (tol / 2.0), 0.0), 1.0)\n    num, den = cur, 1.0\n    for k, (p, n) in enumerate(sides, 1):\n        wp, wn = w(p) / k, w(n) / k\n        num += wp * (p or 0) + wn * (n or 0)\n        den += wp + wn\n    return num / den\n\n\n# ---- ezdepthmatch_nuke.py\n\"\"\"EzDepthMatch's buttons, run inside Nuke. build_depthmatch.py stores this file and\nezdepthmatch_lib.py on the node (hidden 'ezdm_code' knob), so the node needs no Python on the\nplugin path.\n\nThe node's graph makes small proxies of its inputs (ProxyML, ProxyCG, ProxyMatte; impulse\nfiltered, so no pixel mixes two depths). 'fit to CG' and 'analyze range' read them with\nnode.sample(), fit the curve and write it into the point knobs (ml_N, z_N), the ML's drift into\n'ml gain' / 'ml offset' (keyed over a range), and show the points as viewer handles (pt_N).\nThe Remap expression reads only knobs, so the node renders without Python. Knobs change only\non a button press.\n\"\"\"\nimport time\n\n\n# ezdepthmatch_lib's functions are in this namespace too: the node execs both files into one dict.\n\nMAX_FRAMES = 400\n\n\ndef _node():\n    return nuke.thisNode()\n\n\ndef _channels(src):\n    try:\n        return list(src.channels())\n    except Exception:\n        return \[]\n\n\ndef _check_channel(n, idx, knob, what):\n    src = n.input(idx)\n    if src is None:\n        raise RuntimeError(\"Plug the %s into the '%s' input.\" % (what, (\"ml\", \"cg\")\[idx]))\n    c = n\[knob].value().strip()\n    chans = _channels(src)\n    if c not in chans:\n        hint = \[x for x in chans if \"depth\" in x.lower() or x.startswith(\"rgba.\")]\[:12]\n        raise RuntimeError(\"The %s input has no channel '%s' (the '%s' knob; pick one from the menu beside \"\n                           \"it). It has: %s\" % (what, c, n\[knob].label() or knob, \", \".join(hint) or \"no channels\"))\n    return c\n\n\ndef _render_once(node, frame):\n    \"\"\"Terminal Nuke only: refresh a proxy before sample() (see EzMatch's read_proxy).\"\"\"\n    import os\n    import tempfile\n    path = os.path.join(tempfile.gettempdir(), \"ezdepthmatch_refresh.exr\").replace(\"\\\\\", \"/\")\n    w = None\n    try:\n        w = nuke.nodes.Write(file=path, file_type=\"exr\", channels=\"all\")\n        w.setInput(0, node)\n        nuke.execute(w, frame, frame)\n    except Exception:\n        pass\n    finally:\n        if w is not None:\n            nuke.delete(w)\n\n\ndef _check_formats(n):\n    fa, fb = n.input(0).format(), n.input(1).format()\n    if (fa.width(), fa.height()) != (fb.width(), fb.height()):\n        raise RuntimeError(\"The CG's format (%dx%d) isn't the plate's (%dx%d), so their pixels don't line up. \"\n                           \"Reformat or crop the CG to the plate's format first (overscan in the bounding box \"\n                           \"is fine).\" % (fb.width(), fb.height(), fa.width(), fa.height()))\n\n\ndef read_grids(n, frame, stride=1):\n    \"\"\"(ml, cg, hold, w, h) for one frame: flat lists, top row first, on the proxy grid (every\n    stride-th proxy pixel).\"\"\"\n    ml_c = _check_channel(n, 0, \"ml_channel\", \"ML depth\")\n    cg_c = _check_channel(n, 1, \"cg_channel\", \"CG depth\")\n    _check_formats(n)\n    pm, pc = n.node(\"ProxyML\"), n.node(\"ProxyCG\")\n    has_matte = n.input(2) is not None\n    pt = n.node(\"ProxyMatte\") if has_matte else None\n    fmt = pm.format()\n    W, H = fmt.width(), fmt.height()\n    if not getattr(nuke, \"GUI\", True):\n        for p in (pm, pc, pt):\n            if p is not None:\n                _render_once(p, frame)\n    ml, cg, hold = \[], \[], \[]\n    sm, sc = pm.sample, pc.sample\n    st = pt.sample if pt is not None else None\n    rows = range(0, H, stride)\n    cols = range(0, W, stride)\n    for row in rows:\n        y = H - row - 0.5\n        for x in cols:\n            xx = x + 0.5\n            ml.append(sm(ml_c, xx, y))\n            cg.append(sc(cg_c, xx, y))\n            if st is not None:\n                hold.append(st(\"rgba.alpha\", xx, y) > 0.5)\n    return ml, cg, (hold if has_matte else None), len(cols), len(rows)\n\n\ndef _kinds(n, ml, cg, w, h):\n    flip, inv = detect_kinds(ml, cg, w, h)\n    near = int(n\[\"ml_near\"].getValue())\n    if near == 1:\n        flip = False\n    elif near == 2:\n        flip = True\n    kind = int(n\[\"cg_kind\"].getValue())\n    if kind == 1:\n        inv = True\n    elif kind == 2:\n        inv = False\n    return flip, inv\n\n\ndef _clear_keys(n):\n    for i in range(MAX_KNOTS):\n        n\[\"ml_%d\" % (i + 1)].clearAnimated()\n        n\[\"z_%d\" % (i + 1)].clearAnimated()\n    for k in (\"ml_gain\", \"ml_offset\"):\n        n\[k].clearAnimated()\n\n\ndef _set_knots(n, knots):\n    for i, (x, z) in enumerate(knob_values(knots)):\n        n\[\"ml_%d\" % (i + 1)].setValue(x)\n        n\[\"z_%d\" % (i + 1)].setValue(z)\n\n\ndef _set_gains(n, ab, keys):\n    \"\"\"Gain and offset: static when keys is empty (the median), else keyed linearly at keys.\"\"\"\n    ka, kb = n\[\"ml_gain\"], n\[\"ml_offset\"]\n    ka.clearAnimated()\n    kb.clearAnimated()\n    if not keys:\n        ka.setValue(median(\[v\[0] for v in ab.values()]) if ab else 1.0)\n        kb.setValue(median(\[v\[1] for v in ab.values()]) if ab else 0.0)\n        return\n    ka.setAnimated()\n    kb.setAnimated()\n    for f in keys:\n        ka.setValueAt(ab\[f]\[0], f)\n        kb.setValueAt(ab\[f]\[1], f)\n    for k in (ka, kb):\n        for a in k.animations():\n            a.changeInterpolation(a.keys(), nuke.LINEAR)\n\n\ndef knots_now(n, frame=None):\n    out = \[]\n    for i in range(MAX_KNOTS):\n        kx, kz = n\[\"ml_%d\" % (i + 1)], n\[\"z_%d\" % (i + 1)]\n        x = kx.value() if frame is None else kx.getValueAt(frame)\n        if x > 2.0:\n            break\n        out.append((x, kz.value() if frame is None else kz.getValueAt(frame)))\n    return out\n\n\ndef handle_on(n, i):\n    \"\"\"Point handle i (from 1) is in use when it is listed in the hidden 'pt_shown' knob, a value\n    that a gizmo instance saves (its knob flags are not saved; onCreate re-applies them).\"\"\"\n    return str(i) in n\[\"pt_shown\"].value().split()\n\n\ndef show_handle(n, i, on):\n    k = n\[\"pt_%d\" % i]\n    if on:\n        k.clearFlag(nuke.INVISIBLE)\n    else:\n        k.setFlag(nuke.INVISIBLE)\n    k.setVisible(on)\n    s = \[t for t in n\[\"pt_shown\"].value().split() if t != str(i)]\n    if on:\n        s.append(str(i))\n    n\[\"pt_shown\"].setValue(\" \".join(sorted(s, key=int)))\n\n\ndef _set_points(n, pts, w, h):\n    \"\"\"Put a viewer handle (pt_N) on each curve point's pixel; hide the rest.\"\"\"\n    src = n.input(0)\n    W, H = float(src.width()), float(src.height())\n    for i in range(MAX_KNOTS):\n        k = n\[\"pt_%d\" % (i + 1)]\n        if i < len(pts):\n            x, row = pts\[i]\n            k.setValue(\[(x + 0.5) / w * W, (1.0 - (row + 0.5) / h) * H])\n            show_handle(n, i + 1, True)\n        else:\n            show_handle(n, i + 1, False)\n\n\ndef _html(rows):\n    out = \[\"<table cellspacing=3>\"]\n    for label, text in rows:\n        out.append(\"<tr><td valign=top><b>%s</b></td><td>%s</td></tr>\" % (label, text))\n    out.append(\"</table>\")\n    return \"\".join(out)\n\n\ndef _run(title, func):\n    n = _node()\n    try:\n        msg = func(n)\n    except Exception as e:\n        n\[\"readout\"].setValue(_html(\[(\"not done\", str(e))]))\n        if nuke.GUI:\n            nuke.message(title + \"\\n\\n\" + str(e))\n        else:\n            raise\n        return\n    if nuke.GUI and msg:\n        nuke.message(title + \"\\n\\n\" + msg)\n\n\ndef fit_button():\n    _run(\"EzDepthMatch: fit to CG\", _fit)\n\n\ndef analyze_button():\n    _run(\"EzDepthMatch: analyze range\", _analyze)\n\n\ndef points_button():\n    _run(\"EzDepthMatch: fit from points\", _fit_points)\n\n\ndef _units(n):\n    return n\[\"units_to_metres\"].value() or 0.1\n\n\ndef _fit(n):\n    \"\"\"The current frame: one curve, no keys.\"\"\"\n    t0 = time.time()\n    f = int(nuke.frame())\n    ml, cg, hold, w, h = read_grids(n, f)\n    flip, inv = _kinds(n, ml, cg, w, h)\n    if hold is not None:\n        cg = \[0.0 if hd else v for v, hd in zip(cg, hold)]\n    pairs = make_pairs(ml, cg, w, h, flip, inv, n\[\"sky_ml\"].value(), int(n\[\"edge_margin\"].value()))\n    if len(pairs) < 100:\n        raise RuntimeError(\"Only %d pixels have both a CG depth and a usable ML value. Check the channels, \"\n                           \"that the CG covers part of the frame, and 'CG depth is'.\" % len(pairs))\n    knots, kept = fit(pairs, int(n\[\"points\"].value()))\n    if len(knots) < 2:\n        raise RuntimeError(\"The CG covers too little of the frame to fit a curve.\")\n    undo = nuke.Undo()\n    undo.begin(\"EzDepthMatch fit\")\n    try:\n        n\[\"ml_flip\"].setValue(bool(flip))\n        n\[\"cg_inverse\"].setValue(bool(inv))\n        _clear_keys(n)\n        _set_knots(n, knots)\n        _set_gains(n, \{\}, \[])\n        n\[\"curve\"].setValue(curve_text(knots))\n        _set_points(n, pick_points(knots, pairs, kept), w, h)\n    finally:\n        undo.end()\n    rows = report(knots, pairs, kept, w, h, regions(cg, w, h, inv), _units(n))\n    rows.insert(0, (\"read\", \"frame %d: ML %s (%s is near), CG %s as %s; %.1f s.\" % (\n        f, n\[\"ml_channel\"].value(), \"1\" if flip else \"0\", n\[\"cg_channel\"].value(), \"1/Z\" if inv else \"Z\",\n        time.time() - t0)))\n    n\[\"readout\"].setValue(_html(rows))\n    return \"\\n\".join(\"%s: %s\" % r for r in rows)\n\n\ndef _range(n):\n    a, b = int(n\[\"first_frame\"].value()), int(n\[\"last_frame\"].value())\n    if a == 0 and b == 0:\n        a, b = int(nuke.root()\[\"first_frame\"].value()), int(nuke.root()\[\"last_frame\"].value())\n    if b < a:\n        a, b = b, a\n    step = max(int(n\[\"step\"].value()), 1)\n    frames = list(range(a, b + 1, step))\n    if frames\[-1] != b:\n        frames.append(b)\n    if len(frames) > MAX_FRAMES:\n        raise RuntimeError(\"%d frames to read; raise 'step' to keep it under %d.\" % (len(frames), MAX_FRAMES))\n    return frames\n\n\ndef _analyze(n):\n    \"\"\"A frame range, like a camera tracker's analysis: one curve for the shot, the ML's drift\n    per frame as a gain and offset, and key frames where that drift changes.\"\"\"\n    t0 = time.time()\n    here = int(nuke.frame())\n    frames = _range(n)\n    per = \[]\n    flip = inv = None\n    last = None\n    skipped = \[]\n    task = nuke.ProgressTask(\"EzDepthMatch: analyze\") if nuke.GUI else None\n    try:\n        for k, f in enumerate(frames):\n            if task is not None:\n                if task.isCancelled():\n                    raise RuntimeError(\"cancelled; nothing was changed\")\n                task.setMessage(\"frame %d (%d of %d)\" % (f, k + 1, len(frames)))\n                task.setProgress(int(100 * k / len(frames)))\n            if f != int(nuke.frame()):\n                nuke.frame(f)\n            ml, cg, hold, w, h = read_grids(n, f, stride=2)\n            # Kinds come from the first frame with enough CG (geometry may enter late).\n            fl, iv = (flip, inv) if flip is not None else _kinds(n, ml, cg, w, h)\n            if hold is not None:\n                cg = \[0.0 if hd else v for v, hd in zip(cg, hold)]\n            pairs = make_pairs(ml, cg, w, h, fl, iv, n\[\"sky_ml\"].value(),\n                               max(int(n\[\"edge_margin\"].value()) // 2, 1))\n            if len(pairs) < 100:\n                skipped.append(f)\n                continue\n            flip, inv = fl, iv\n            per.append((f, pairs))\n            if last is None or abs(f - here) < abs(last\[2] - here):\n                last = (cg, pairs, f, w, h)\n    finally:\n        if task is not None:\n            del task\n        if int(nuke.frame()) != here:\n            nuke.frame(here)\n    if not per:\n        raise RuntimeError(\"No frame in %d-%d has enough CG to fit.\" % (frames\[0], frames\[-1]))\n    knots, ab, kept = fit_range(per, int(n\[\"points\"].value()))\n    if len(knots) < 2:\n        raise RuntimeError(\"The CG covers too little of the frames to fit a curve.\")\n    mode = int(n\[\"keys\"].getValue())\n    tol = n\[\"key_tol\"].value() / 100.0\n    if mode == 0:\n        keys = choose_keys(knots, ab, tol)\n    elif mode == 1:\n        keys = \[f for f, _ in per]\n    else:\n        keys = \[]\n        ab = dict((f, (1.0, 0.0)) for f in ab)\n    undo = nuke.Undo()\n    undo.begin(\"EzDepthMatch analyze\")\n    try:\n        n\[\"ml_flip\"].setValue(bool(flip))\n        n\[\"cg_inverse\"].setValue(bool(inv))\n        _clear_keys(n)\n        _set_knots(n, knots)\n        _set_gains(n, ab, keys)\n        n\[\"curve\"].setValue(curve_text(knots))\n    finally:\n        undo.end()\n    # Points and readout on the analysed frame nearest the current one.\n    cg, pairs, f_r, w, h = last\n    a, b = n\[\"ml_gain\"].getValueAt(f_r), n\[\"ml_offset\"].getValueAt(f_r)\n    fixed = apply_gain(pairs, a, b)\n    keep = \[abs(evaluate(knots, p\[0]) / p\[1] - 1) < 0.1 for p in fixed]\n    _set_points(n, pick_points(knots, fixed, keep), w, h)\n    # Worst frame with the keys as rendered.\n    worst = (0.0, per\[0]\[0])\n    for f, ps in per:\n        a, b = n\[\"ml_gain\"].getValueAt(f), n\[\"ml_offset\"].getValueAt(f)\n        e = median(\[abs(evaluate(knots, a * p\[0] + b) - p\[1]) / p\[1] for p in ps])\n        if e > worst\[0]:\n            worst = (e, f)\n    rows = report(knots, fixed, keep, w, h, regions(cg, w, h, inv), _units(n))\n    rows = \[r for r in rows if r\[0] != \"fit\"]\n    if mode == 2:\n        kt = \"none (one curve, as set).\"\n    elif not keys:\n        kt = \"none needed: the ML holds steady within %.1f%% over the range.\" % (100 * tol)\n    else:\n        kt = \"%d on ML gain and offset, at %s%s.\" % (len(keys), \", \".join(str(k) for k in keys\[:30]),\n                                                    \" ...\" if len(keys) > 30 else \"\")\n    head = \[(\"read\", \"frames %d-%d step %d (%d read%s), ML %s, CG %s as %s; %.0f s.\" % (\n                frames\[0], frames\[-1], max(int(n\[\"step\"].value()), 1), len(per),\n                (\", %d with too little CG skipped\" % len(skipped)) if skipped else \"\",\n                n\[\"ml_channel\"].value(), n\[\"cg_channel\"].value(), \"1/Z\" if inv else \"Z\", time.time() - t0)),\n            (\"keys\", kt),\n            (\"worst\", \"frame %d: typical error %.1f%%.\" % (worst\[1], 100 * worst\[0])),\n            (\"frame\", \"the lines below are for frame %d.\" % f_r)]\n    rows = head + rows\n    n\[\"readout\"].setValue(_html(rows))\n    return \"\\n\".join(\"%s: %s\" % r for r in rows)\n\n\ndef _sample_box(src, chan, X, Y, r=2):\n    vals = \[]\n    for dy in range(-r, r + 1):\n        for dx in range(-r, r + 1):\n            vals.append(src.sample(chan, X + dx, Y + dy))\n    return vals\n\n\ndef _fit_points(n):\n    \"\"\"A manual multi-sample fit through the point handles, at the current frame: the median ML\n    and CG depth in a 5x5 pixel box at each visible handle.\"\"\"\n    ml_c = _check_channel(n, 0, \"ml_channel\", \"ML depth\")\n    cg_c = _check_channel(n, 1, \"cg_channel\", \"CG depth\")\n    _check_formats(n)\n    f = int(nuke.frame())\n    a, b = n\[\"ml_gain\"].getValueAt(f), n\[\"ml_offset\"].getValueAt(f)\n    flip, inv = n\[\"ml_flip\"].value(), n\[\"cg_inverse\"].value()\n    sky = n\[\"sky_ml\"].value()\n    samples, missed = \[], \[]\n    for i in range(MAX_KNOTS):\n        k = n\[\"pt_%d\" % (i + 1)]\n        if not handle_on(n, i + 1):\n            continue\n        X, Y = k.getValue(0), k.getValue(1)\n        cgv = \[v for v in _sample_box(n.input(1), cg_c, X, Y) if v > 0 and v == v and v < 1e30]\n        mlv = _sample_box(n.input(0), ml_c, X, Y)\n        if len(cgv) < 13:\n            missed.append(str(i + 1))\n            continue\n        d = median(mlv)\n        d = 1.0 - d if flip else d\n        if d >= sky:\n            missed.append(str(i + 1))\n            continue\n        z = median(\[1.0 / v if inv else v for v in cgv])\n        samples.append((a * d + b, z))\n    knots = knots_from_samples(samples)\n    if len(knots) < 2:\n        raise RuntimeError(\"Fewer than two points sit on the CG. Drag the handles onto the CG and press again.\")\n    undo = nuke.Undo()\n    undo.begin(\"EzDepthMatch fit from points\")\n    try:\n        for i in range(MAX_KNOTS):\n            n\[\"ml_%d\" % (i + 1)].clearAnimated()\n            n\[\"z_%d\" % (i + 1)].clearAnimated()\n        _set_knots(n, knots)\n        n\[\"curve\"].setValue(curve_text(knots))\n    finally:\n        undo.end()\n    rows = \[(\"points\", \"curve through %d point%s at frame %d%s.\" % (\n        len(knots), \"\" if len(knots) == 1 else \"s\", f,\n        (\" (point %s off the CG or in the sky, left out)\" % \", \".join(missed)) if missed else \"\"))]\n    if len(knots) < len(samples):\n        rows.append((\"note\", \"%d points disagreed with their neighbours (farther CG but nearer ML) and were \"\n                             \"merged.\" % (len(samples) - len(knots))))\n    n\[\"readout\"].setValue(_html(rows))\n    return \"\\n\".join(\"%s: %s\" % r for r in rows)\n\n\ndef apply_curve():\n    \"\"\"Points from the 'curve' text (hand edits) into the point knobs.\"\"\"\n    n = _node()\n    knots = parse_curve(n\[\"curve\"].value())\n    if len(knots) < 2:\n        nuke.message(\"EzDepthMatch: the curve needs at least two lines of 'ml depth'.\")\n        return\n    undo = nuke.Undo()\n    undo.begin(\"EzDepthMatch apply curve\")\n    try:\n        for i in range(MAX_KNOTS):\n            n\[\"ml_%d\" % (i + 1)].clearAnimated()\n            n\[\"z_%d\" % (i + 1)].clearAnimated()\n        _set_knots(n, knots)\n        n\[\"curve\"].setValue(curve_text(knots))\n        for i in range(MAX_KNOTS):\n            show_handle(n, i + 1, False)  # typed points were not read anywhere\n    finally:\n        undo.end()\n    n\[\"readout\"].setValue(_html(\[(\"curve\", \"%d points set by hand.\" % len(knots))]))\n"}
 }
  BackdropNode {
   inputs 0
@@ -102,7 +134,7 @@ Group {
   ypos -60
   bdwidth 520
   bdheight 118
-  z_order 2
+  z_order 3
  }
  BackdropNode {
   inputs 0
@@ -114,7 +146,19 @@ Group {
   ypos 108
   bdwidth 160
   bdheight 178
-  z_order 3
+  z_order 4
+ }
+ BackdropNode {
+  inputs 0
+  name Backdrop_Temporal_smooth
+  tile_color 0x4a4a6aff
+  label "Temporal smooth"
+  note_font_size 32
+  xpos -40
+  ypos 345
+  bdwidth 1240
+  bdheight 529
+  z_order 0
  }
  BackdropNode {
   inputs 0
@@ -123,10 +167,10 @@ Group {
   label "Views"
   note_font_size 32
   xpos -40
-  ypos 345
+  ypos 933
   bdwidth 340
   bdheight 259
-  z_order 1
+  z_order 2
  }
  BackdropNode {
   inputs 0
@@ -135,10 +179,10 @@ Group {
   label "Read by 'fit to CG'"
   note_font_size 32
   xpos 140
-  ypos 663
+  ypos 1251
   bdwidth 520
   bdheight 229
-  z_order 0
+  z_order 1
  }
  BackdropNode {
   inputs 0
@@ -147,10 +191,10 @@ Group {
   label "Output"
   note_font_size 32
   xpos -40
-  ypos 942
+  ypos 1530
   bdwidth 160
   bdheight 118
-  z_order 4
+  z_order 5
  }
  Input {
   inputs 0
@@ -188,7 +232,7 @@ push $N1a700003
   temp_name0 m
   temp_expr0 "\[value parent.ml_channel]"
   temp_name1 d
-  temp_expr1 "min(parent.ml_flip ? 1 - m : m, parent.sky_ml)"
+  temp_expr1 "min(parent.ml_flip ? 1 - m : m, parent.sky_ml)*parent.ml_gain + parent.ml_offset"
   temp_name2 f
   temp_expr2 "d<parent.ml_1 ? parent.z_1*exp(max((d-parent.ml_1)*(parent.z_2-parent.z_1)/(parent.ml_2-parent.ml_1)/max(parent.z_1, 1e-12), -50)) : (d<parent.ml_2 ? parent.z_1+(d-parent.ml_1)*(parent.z_2-parent.z_1)/(parent.ml_2-parent.ml_1) : (d<parent.ml_3 ? parent.z_2+(d-parent.ml_2)*(parent.z_3-parent.z_2)/(parent.ml_3-parent.ml_2) : (d<parent.ml_4 ? parent.z_3+(d-parent.ml_3)*(parent.z_4-parent.z_3)/(parent.ml_4-parent.ml_3) : (d<parent.ml_5 ? parent.z_4+(d-parent.ml_4)*(parent.z_5-parent.z_4)/(parent.ml_5-parent.ml_4) : (d<parent.ml_6 ? parent.z_5+(d-parent.ml_5)*(parent.z_6-parent.z_5)/(parent.ml_6-parent.ml_5) : (d<parent.ml_7 ? parent.z_6+(d-parent.ml_6)*(parent.z_7-parent.z_6)/(parent.ml_7-parent.ml_6) : (d<parent.ml_8 ? parent.z_7+(d-parent.ml_7)*(parent.z_8-parent.z_7)/(parent.ml_8-parent.ml_7) : (d<parent.ml_9 ? parent.z_8+(d-parent.ml_8)*(parent.z_9-parent.z_8)/(parent.ml_9-parent.ml_8) : (d<parent.ml_10 ? parent.z_9+(d-parent.ml_9)*(parent.z_10-parent.z_9)/(parent.ml_10-parent.ml_9) : (d<parent.ml_11 ? parent.z_10+(d-parent.ml_10)*(parent.z_11-parent.z_10)/(parent.ml_11-parent.ml_10) : (parent.z_11+(d-parent.ml_11)*(parent.z_12-parent.z_11)/(parent.ml_12-parent.ml_11))))))))))))"
   temp_name3 g
@@ -205,48 +249,347 @@ push $N1a700003
 set N1a700004 [stack 0]
 push $N1a700004
  Dot {
-  name LayoutDot4
+  name LayoutDot6
   xpos 110
   ypos 231
  }
 set N1a700005 [stack 0]
 push $N1a700005
  Dot {
-  name LayoutDot5
+  name LayoutDot7
   xpos 110
   ypos 405
  }
 set N1a700006 [stack 0]
 push $N1a700006
  Dot {
-  name LayoutDot6
-  xpos 214
+  name LayoutDot8
+  xpos 134
   ypos 405
  }
 set N1a700007 [stack 0]
-push $N1a700001
+push $N1a700007
  Dot {
-  name LayoutDot7
-  xpos 266
-  ypos 3
+  name LayoutDot10
+  xpos 214
+  ypos 405
  }
 set N1a700008 [stack 0]
 push $N1a700008
- Dot {
-  name LayoutDot8
-  xpos 266
-  ypos 435
+ TimeOffset {
+  time_offset 1
+  name Prev1
+  xpos 180
+  ypos 456
  }
 set N1a700009 [stack 0]
-push $N1a700009
+push $N1a700008
  Dot {
-  name LayoutDot9
-  xpos 232
-  ypos 435
+  name LayoutDot11
+  xpos 266
+  ypos 405
  }
 set N1a70000a [stack 0]
 push $N1a70000a
+ Dot {
+  name LayoutDot13
+  xpos 394
+  ypos 405
+ }
+set N1a70000b [stack 0]
+push $N1a70000b
+ TimeOffset {
+  time_offset -1
+  name Next1
+  xpos 360
+  ypos 456
+ }
+set N1a70000c [stack 0]
+push $N1a70000c
+push $N1a700009
+ MergeExpression {
+  inputs 2
+  channel0 {rgba.red -rgba.green -rgba.blue none}
+  expr0 B.depth.Z
+  channel1 {-rgba.red rgba.green -rgba.blue none}
+  expr1 A.depth.Z
+  channel2 none
+  channel3 none
+  name Neighbours1
+  xpos 180
+  ypos 516
+ }
+set N1a70000d [stack 0]
+push $N1a70000b
+ Dot {
+  name LayoutDot14
+  xpos 574
+  ypos 405
+ }
+set N1a70000e [stack 0]
+push $N1a70000e
+ TimeOffset {
+  time_offset 2
+  disable {{"parent.smooth_frames < 2"}}
+  name Prev2
+  xpos 540
+  ypos 456
+ }
+set N1a70000f [stack 0]
+push $N1a70000e
+ Dot {
+  name LayoutDot15
+  xpos 754
+  ypos 405
+ }
+set N1a700010 [stack 0]
+push $N1a700010
+ TimeOffset {
+  time_offset -2
+  disable {{"parent.smooth_frames < 2"}}
+  name Next2
+  xpos 720
+  ypos 456
+ }
+set N1a700011 [stack 0]
+push $N1a700011
+push $N1a70000f
+ MergeExpression {
+  inputs 2
+  channel0 {rgba.red -rgba.green -rgba.blue none}
+  expr0 B.depth.Z
+  channel1 {-rgba.red rgba.green -rgba.blue none}
+  expr1 A.depth.Z
+  channel2 none
+  channel3 none
+  disable {{"parent.smooth_frames < 2"}}
+  name Neighbours2
+  xpos 540
+  ypos 516
+ }
+set N1a700012 [stack 0]
+push $N1a700010
+ Dot {
+  name LayoutDot16
+  xpos 934
+  ypos 405
+ }
+set N1a700013 [stack 0]
+push $N1a700013
+ TimeOffset {
+  time_offset 3
+  disable {{"parent.smooth_frames < 3"}}
+  name Prev3
+  xpos 900
+  ypos 456
+ }
+set N1a700014 [stack 0]
+push $N1a700013
+ Dot {
+  name LayoutDot17
+  xpos 1114
+  ypos 405
+ }
+set N1a700015 [stack 0]
+push $N1a700015
+ TimeOffset {
+  time_offset -3
+  disable {{"parent.smooth_frames < 3"}}
+  name Next3
+  xpos 1080
+  ypos 456
+ }
+set N1a700016 [stack 0]
+push $N1a700016
+push $N1a700014
+ MergeExpression {
+  inputs 2
+  channel0 {rgba.red -rgba.green -rgba.blue none}
+  expr0 B.depth.Z
+  channel1 {-rgba.red rgba.green -rgba.blue none}
+  expr1 A.depth.Z
+  channel2 none
+  channel3 none
+  disable {{"parent.smooth_frames < 3"}}
+  name Neighbours3
+  xpos 900
+  ypos 516
+ }
+set N1a700017 [stack 0]
+push $N1a70000a
+ Dot {
+  name LayoutDot12
+  xpos 266
+  ypos 579
+ }
+set N1a700018 [stack 0]
+push $N1a70000d
+push $N1a700018
+ MergeExpression {
+  inputs 2
+  temp_name0 t
+  temp_expr0 "max(parent.smooth_tol, 0.01)/100"
+  temp_name1 c
+  temp_expr1 B.depth.Z
+  temp_name2 wp
+  temp_expr2 "(c > 0 && Ar > 0 ? 1 - clamp((abs(Ar - c)/c - t/2)/(t/2), 0, 1) : 0)/1"
+  temp_name3 wn
+  temp_expr3 "(c > 0 && Ag > 0 ? 1 - clamp((abs(Ag - c)/c - t/2)/(t/2), 0, 1) : 0)/1"
+  channel0 {rgba.red -rgba.green -rgba.blue none}
+  expr0 "c + wp*Ar + wn*Ag"
+  channel1 {-rgba.red rgba.green -rgba.blue none}
+  expr1 "1 + wp + wn"
+  channel2 {-rgba.red -rgba.green rgba.blue none}
+  expr2 c
+  channel3 depth
+  expr3 "(c + wp*Ar + wn*Ag)/(1 + wp + wn)"
+  name Smooth1
+  xpos 360
+  ypos 576
+ }
+set N1a700019 [stack 0]
+push $N1a700012
+ Dot {
+  name LayoutDot1
+  xpos 574
+  ypos 639
+ }
+set N1a70001a [stack 0]
+push $N1a70001a
+push $N1a700019
+ MergeExpression {
+  inputs 2
+  temp_name0 t
+  temp_expr0 "max(parent.smooth_tol, 0.01)/100"
+  temp_name1 c
+  temp_expr1 B.blue
+  temp_name2 wp
+  temp_expr2 "(c > 0 && Ar > 0 ? 1 - clamp((abs(Ar - c)/c - t/2)/(t/2), 0, 1) : 0)/2"
+  temp_name3 wn
+  temp_expr3 "(c > 0 && Ag > 0 ? 1 - clamp((abs(Ag - c)/c - t/2)/(t/2), 0, 1) : 0)/2"
+  channel0 {rgba.red -rgba.green -rgba.blue none}
+  expr0 "B.red + wp*Ar + wn*Ag"
+  channel1 {-rgba.red rgba.green -rgba.blue none}
+  expr1 "B.green + wp + wn"
+  channel2 {-rgba.red -rgba.green rgba.blue none}
+  expr2 c
+  channel3 depth
+  expr3 "(B.red + wp*Ar + wn*Ag)/(B.green + wp + wn)"
+  disable {{"parent.smooth_frames < 2"}}
+  name Smooth2
+  xpos 360
+  ypos 636
+ }
+set N1a70001b [stack 0]
+push $N1a700017
+ Dot {
+  name LayoutDot2
+  xpos 934
+  ypos 699
+ }
+set N1a70001c [stack 0]
+push $N1a70001c
+push $N1a70001b
+ MergeExpression {
+  inputs 2
+  temp_name0 t
+  temp_expr0 "max(parent.smooth_tol, 0.01)/100"
+  temp_name1 c
+  temp_expr1 B.blue
+  temp_name2 wp
+  temp_expr2 "(c > 0 && Ar > 0 ? 1 - clamp((abs(Ar - c)/c - t/2)/(t/2), 0, 1) : 0)/3"
+  temp_name3 wn
+  temp_expr3 "(c > 0 && Ag > 0 ? 1 - clamp((abs(Ag - c)/c - t/2)/(t/2), 0, 1) : 0)/3"
+  channel0 {rgba.red -rgba.green -rgba.blue none}
+  expr0 "B.red + wp*Ar + wn*Ag"
+  channel1 {-rgba.red rgba.green -rgba.blue none}
+  expr1 "B.green + wp + wn"
+  channel2 {-rgba.red -rgba.green rgba.blue none}
+  expr2 c
+  channel3 depth
+  expr3 "(B.red + wp*Ar + wn*Ag)/(B.green + wp + wn)"
+  disable {{"parent.smooth_frames < 3"}}
+  name Smooth3
+  xpos 360
+  ypos 696
+ }
+set N1a70001d [stack 0]
 push $N1a700007
+ Dot {
+  name LayoutDot9
+  xpos 134
+  ypos 759
+ }
+set N1a70001e [stack 0]
+push $N1a70001d
+push $N1a70001e
+ MergeExpression {
+  inputs 2
+  channel0 depth
+  expr0 A.depth.Z
+  channel1 none
+  channel2 none
+  channel3 none
+  name SmoothOut
+  xpos 180
+  ypos 756
+ }
+set N1a70001f [stack 0]
+push $N1a70001f
+push $N1a700004
+ Switch {
+  inputs 2
+  which {{parent.temporal}}
+  name TemporalSwitch
+  xpos 0
+  ypos 816
+  label "temporal smooth"
+ }
+set N1a700020 [stack 0]
+push $N1a700020
+ Dot {
+  name LayoutDot18
+  xpos 110
+  ypos 819
+ }
+set N1a700021 [stack 0]
+push $N1a700021
+ Dot {
+  name LayoutDot19
+  xpos 110
+  ypos 993
+ }
+set N1a700022 [stack 0]
+push $N1a700022
+ Dot {
+  name LayoutDot20
+  xpos 214
+  ypos 993
+ }
+set N1a700023 [stack 0]
+push $N1a700001
+ Dot {
+  name LayoutDot21
+  xpos 290
+  ypos 3
+ }
+set N1a700024 [stack 0]
+push $N1a700024
+ Dot {
+  name LayoutDot22
+  xpos 290
+  ypos 1023
+ }
+set N1a700025 [stack 0]
+push $N1a700025
+ Dot {
+  name LayoutDot23
+  xpos 232
+  ypos 1023
+ }
+set N1a700026 [stack 0]
+push $N1a700026
+push $N1a700023
  MergeExpression {
   inputs 2
   temp_name0 c
@@ -263,42 +606,42 @@ push $N1a700007
   channel3 none
   name ErrorView
   xpos 180
-  ypos 486
+  ypos 1074
  }
-set N1a70000b [stack 0]
-push $N1a70000b
-push $N1a700004
+set N1a700027 [stack 0]
+push $N1a700027
+push $N1a700020
  Switch {
   inputs 2
   which {{parent.view}}
   name ViewOutput
   xpos 0
-  ypos 546
+  ypos 1134
   label "view"
  }
-set N1a70000c [stack 0]
+set N1a700028 [stack 0]
 push $N1a700000
  Dot {
-  name LayoutDot1
+  name LayoutDot3
   xpos 86
   ypos 3
  }
-set N1a70000d [stack 0]
-push $N1a70000d
+set N1a700029 [stack 0]
+push $N1a700029
  Dot {
-  name LayoutDot2
+  name LayoutDot4
   xpos 86
-  ypos 723
+  ypos 1311
  }
-set N1a70000e [stack 0]
-push $N1a70000e
+set N1a70002a [stack 0]
+push $N1a70002a
  Dot {
-  name LayoutDot3
+  name LayoutDot5
   xpos 394
-  ypos 723
+  ypos 1311
  }
-set N1a70000f [stack 0]
-push $N1a70000f
+set N1a70002b [stack 0]
+push $N1a70002b
  Reformat {
   type "to box"
   box_width 320
@@ -309,24 +652,24 @@ push $N1a70000f
   black_outside false
   name ProxyML
   xpos 360
-  ypos 834
+  ypos 1422
  }
-set N1a700010 [stack 0]
-push $N1a700009
+set N1a70002c [stack 0]
+push $N1a700025
  Dot {
-  name LayoutDot10
-  xpos 266
-  ypos 753
+  name LayoutDot24
+  xpos 290
+  ypos 1341
  }
-set N1a700011 [stack 0]
-push $N1a700011
+set N1a70002d [stack 0]
+push $N1a70002d
  Dot {
-  name LayoutDot11
+  name LayoutDot25
   xpos 214
-  ypos 753
+  ypos 1341
  }
-set N1a700012 [stack 0]
-push $N1a700012
+set N1a70002e [stack 0]
+push $N1a70002e
  Reformat {
   type "to box"
   box_width 320
@@ -337,31 +680,31 @@ push $N1a700012
   black_outside false
   name ProxyCG
   xpos 180
-  ypos 834
+  ypos 1422
  }
-set N1a700013 [stack 0]
+set N1a70002f [stack 0]
 push $N1a700002
  Dot {
-  name LayoutDot12
+  name LayoutDot26
   xpos 446
   ypos 3
  }
-set N1a700014 [stack 0]
-push $N1a700014
+set N1a700030 [stack 0]
+push $N1a700030
  Dot {
-  name LayoutDot13
+  name LayoutDot27
   xpos 446
-  ypos 783
+  ypos 1371
  }
-set N1a700015 [stack 0]
-push $N1a700015
+set N1a700031 [stack 0]
+push $N1a700031
  Dot {
-  name LayoutDot14
+  name LayoutDot28
   xpos 574
-  ypos 783
+  ypos 1371
  }
-set N1a700016 [stack 0]
-push $N1a700016
+set N1a700032 [stack 0]
+push $N1a700032
  Reformat {
   type "to box"
   box_width 320
@@ -372,14 +715,14 @@ push $N1a700016
   black_outside false
   name ProxyMatte
   xpos 540
-  ypos 834
+  ypos 1422
  }
-set N1a700017 [stack 0]
-push $N1a70000c
+set N1a700033 [stack 0]
+push $N1a700028
  Output {
   name Output1
   xpos 0
-  ypos 1002
+  ypos 1590
  }
-set N1a700018 [stack 0]
+set N1a700034 [stack 0]
 end_group
