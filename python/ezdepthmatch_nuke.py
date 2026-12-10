@@ -3,17 +3,19 @@ ezdepthmatch_lib.py on the node (hidden 'ezdm_code' knob), so the node needs no 
 plugin path.
 
 The node's graph makes small proxies of its inputs (ProxyML, ProxyCG, ProxyMatte; impulse
-filtered, so no pixel mixes two depths). 'fit to CG' reads them with node.sample(), fits the
-curve, and writes it into the point knobs (ml_N, z_N). The Remap expression reads only those
-knobs, so the node renders without Python. Knobs change only on a button press.
+filtered, so no pixel mixes two depths). 'fit to CG' and 'analyze range' read them with
+node.sample(), fit the curve and write it into the point knobs (ml_N, z_N), the ML's drift into
+'ml gain' / 'ml offset' (keyed over a range), and show the points as viewer handles (pt_N).
+The Remap expression reads only knobs, so the node renders without Python. Knobs change only
+on a button press.
 """
-import re
+import time
 
 import nuke
 
 # ezdepthmatch_lib's functions are in this namespace too: the node execs both files into one dict.
 
-MAX_FRAMES = 60
+MAX_FRAMES = 400
 
 
 def _node():
@@ -35,8 +37,8 @@ def _check_channel(n, idx, knob, what):
     chans = _channels(src)
     if c not in chans:
         hint = [x for x in chans if "depth" in x.lower() or x.startswith("rgba.")][:12]
-        raise RuntimeError("The %s input has no channel '%s' (the '%s' knob). It has: %s"
-                           % (what, c, n[knob].label() or knob, ", ".join(hint) or "no channels"))
+        raise RuntimeError("The %s input has no channel '%s' (the '%s' knob; pick one from the menu beside "
+                           "it). It has: %s" % (what, c, n[knob].label() or knob, ", ".join(hint) or "no channels"))
     return c
 
 
@@ -57,20 +59,25 @@ def _render_once(node, frame):
             nuke.delete(w)
 
 
-def read_grids(n, frame):
-    """(ml, cg, hold, w, h) for one frame: flat lists, top row first, on the proxy grid."""
-    ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
-    cg_c = _check_channel(n, 1, "cg_channel", "CG depth")
-    pm, pc = n.node("ProxyML"), n.node("ProxyCG")
-    has_matte = n.input(2) is not None
-    pt = n.node("ProxyMatte") if has_matte else None
-    fmt = pm.format()
-    w, h = fmt.width(), fmt.height()
+def _check_formats(n):
     fa, fb = n.input(0).format(), n.input(1).format()
     if (fa.width(), fa.height()) != (fb.width(), fb.height()):
         raise RuntimeError("The CG's format (%dx%d) isn't the plate's (%dx%d), so their pixels don't line up. "
                            "Reformat or crop the CG to the plate's format first (overscan in the bounding box "
                            "is fine)." % (fb.width(), fb.height(), fa.width(), fa.height()))
+
+
+def read_grids(n, frame, stride=1):
+    """(ml, cg, hold, w, h) for one frame: flat lists, top row first, on the proxy grid (every
+    stride-th proxy pixel)."""
+    ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
+    cg_c = _check_channel(n, 1, "cg_channel", "CG depth")
+    _check_formats(n)
+    pm, pc = n.node("ProxyML"), n.node("ProxyCG")
+    has_matte = n.input(2) is not None
+    pt = n.node("ProxyMatte") if has_matte else None
+    fmt = pm.format()
+    W, H = fmt.width(), fmt.height()
     if not getattr(nuke, "GUI", True):
         for p in (pm, pc, pt):
             if p is not None:
@@ -78,39 +85,17 @@ def read_grids(n, frame):
     ml, cg, hold = [], [], []
     sm, sc = pm.sample, pc.sample
     st = pt.sample if pt is not None else None
-    for row in range(h):
-        y = h - row - 0.5
-        for x in range(w):
+    rows = range(0, H, stride)
+    cols = range(0, W, stride)
+    for row in rows:
+        y = H - row - 0.5
+        for x in cols:
             xx = x + 0.5
             ml.append(sm(ml_c, xx, y))
             cg.append(sc(cg_c, xx, y))
             if st is not None:
                 hold.append(st("rgba.alpha", xx, y) > 0.5)
-    return ml, cg, (hold if has_matte else None), w, h
-
-
-def parse_frames(text, current):
-    """Frames to fit on: blank = the current frame; '1001-1100x10', '1001 1050 1100',
-    '1001-1100' (spread to at most MAX_FRAMES)."""
-    text = (text or "").strip()
-    if not text:
-        return [int(current)]
-    out = []
-    for part in re.split(r"[\s,]+", text):
-        m = re.match(r"^(-?\d+)(?:-(-?\d+)(?:x(\d+))?)?$", part)
-        if not m:
-            raise RuntimeError("Can't read the frames '%s'. Use e.g. 1001-1100x10 or 1001 1050 1100." % text)
-        a = int(m.group(1))
-        b = int(m.group(2)) if m.group(2) else a
-        step = int(m.group(3)) if m.group(3) else 1
-        if b < a:
-            a, b = b, a
-        out += list(range(a, b + 1, max(step, 1)))
-    out = sorted(set(out))
-    if len(out) > MAX_FRAMES:
-        k = len(out) / float(MAX_FRAMES)
-        out = sorted(set(out[int(i * k)] for i in range(MAX_FRAMES)) | {out[-1]})
-    return out
+    return ml, cg, (hold if has_matte else None), len(cols), len(rows)
 
 
 def _kinds(n, ml, cg, w, h):
@@ -132,32 +117,33 @@ def _clear_keys(n):
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
+    for k in ("ml_gain", "ml_offset"):
+        n[k].clearAnimated()
 
 
-def _linear_keys(n):
-    """Linear between keys, so the curve keeps rising between fitted frames."""
-    for i in range(MAX_KNOTS):
-        k = n["z_%d" % (i + 1)]
-        if k.isAnimated():
-            for a in k.animations():
-                a.changeInterpolation(a.keys(), nuke.LINEAR)
+def _set_knots(n, knots):
+    for i, (x, z) in enumerate(knob_values(knots)):
+        n["ml_%d" % (i + 1)].setValue(x)
+        n["z_%d" % (i + 1)].setValue(z)
 
 
-def _set_knots(n, knots, frame=None):
-    vals = knob_values(knots)
-    for i, (x, z) in enumerate(vals):
-        kx, kz = n["ml_%d" % (i + 1)], n["z_%d" % (i + 1)]
-        if frame is None:
-            kx.clearAnimated()
-            kz.clearAnimated()
-            kx.setValue(x)
-            kz.setValue(z)
-        else:
-            if not kz.isAnimated():
-                kz.setAnimated()
-            kx.clearAnimated()
-            kx.setValue(x)
-            kz.setValueAt(z, frame)
+def _set_gains(n, ab, keys):
+    """Gain and offset: static when keys is empty (the median), else keyed linearly at keys."""
+    ka, kb = n["ml_gain"], n["ml_offset"]
+    ka.clearAnimated()
+    kb.clearAnimated()
+    if not keys:
+        ka.setValue(median([v[0] for v in ab.values()]) if ab else 1.0)
+        kb.setValue(median([v[1] for v in ab.values()]) if ab else 0.0)
+        return
+    ka.setAnimated()
+    kb.setAnimated()
+    for f in keys:
+        ka.setValueAt(ab[f][0], f)
+        kb.setValueAt(ab[f][1], f)
+    for k in (ka, kb):
+        for a in k.animations():
+            a.changeInterpolation(a.keys(), nuke.LINEAR)
 
 
 def knots_now(n, frame=None):
@@ -171,6 +157,20 @@ def knots_now(n, frame=None):
     return out
 
 
+def _set_points(n, pts, w, h):
+    """Put a viewer handle (pt_N) on each curve point's pixel; hide the rest."""
+    src = n.input(0)
+    W, H = float(src.width()), float(src.height())
+    for i in range(MAX_KNOTS):
+        k = n["pt_%d" % (i + 1)]
+        if i < len(pts):
+            x, row = pts[i]
+            k.setValue([(x + 0.5) / w * W, (1.0 - (row + 0.5) / h) * H])
+            k.setVisible(True)
+        else:
+            k.setVisible(False)
+
+
 def _html(rows):
     out = ["<table cellspacing=3>"]
     for label, text in rows:
@@ -179,60 +179,50 @@ def _html(rows):
     return "".join(out)
 
 
-def fit_button():
+def _run(title, func):
     n = _node()
-    title = "EzDepthMatch: fit to CG"
     try:
-        msg = _fit(n)
+        msg = func(n)
     except Exception as e:
-        n["readout"].setValue(_html([("fit", "not done: %s" % e)]))
+        n["readout"].setValue(_html([("not done", str(e))]))
         if nuke.GUI:
             nuke.message(title + "\n\n" + str(e))
         else:
             raise
         return
-    if nuke.GUI:
+    if nuke.GUI and msg:
         nuke.message(title + "\n\n" + msg)
 
 
+def fit_button():
+    _run("EzDepthMatch: fit to CG", _fit)
+
+
+def analyze_button():
+    _run("EzDepthMatch: analyze range", _analyze)
+
+
+def points_button():
+    _run("EzDepthMatch: fit from points", _fit_points)
+
+
+def _units(n):
+    return n["units_to_metres"].value() or 0.1
+
+
 def _fit(n):
-    import time
+    """The current frame: one curve, no keys."""
     t0 = time.time()
-    here = int(nuke.frame())
-    frames = parse_frames(n["fit_frames"].value(), here)
-    per = []
-    flip = inv = None
-    labels = None
-    task = nuke.ProgressTask("EzDepthMatch") if nuke.GUI and len(frames) > 1 else None
-    try:
-        for k, f in enumerate(frames):
-            if task is not None:
-                if task.isCancelled():
-                    raise RuntimeError("cancelled")
-                task.setMessage("reading frame %d" % f)
-                task.setProgress(int(100 * k / len(frames)))
-            if f != int(nuke.frame()):
-                nuke.frame(f)
-            ml, cg, hold, w, h = read_grids(n, f)
-            if flip is None:
-                flip, inv = _kinds(n, ml, cg, w, h)
-            if hold is not None:
-                cg = [0.0 if hd else v for v, hd in zip(cg, hold)]
-            pairs = make_pairs(ml, cg, w, h, flip, inv, n["sky_ml"].value(),
-                               int(n["edge_margin"].value()))
-            per.append((f, pairs))
-            if f == here or labels is None:
-                labels = (regions(cg, w, h, inv), pairs, f)
-    finally:
-        if task is not None:
-            del task
-        if int(nuke.frame()) != here:
-            nuke.frame(here)
-    pooled = [p for _, ps in per for p in ps]
-    if len(pooled) < 100:
+    f = int(nuke.frame())
+    ml, cg, hold, w, h = read_grids(n, f)
+    flip, inv = _kinds(n, ml, cg, w, h)
+    if hold is not None:
+        cg = [0.0 if hd else v for v, hd in zip(cg, hold)]
+    pairs = make_pairs(ml, cg, w, h, flip, inv, n["sky_ml"].value(), int(n["edge_margin"].value()))
+    if len(pairs) < 100:
         raise RuntimeError("Only %d pixels have both a CG depth and a usable ML value. Check the channels, "
-                           "that the CG covers part of the frame, and 'cg depth is'." % len(pooled))
-    knots, kept = fit(pooled, int(n["points"].value()))
+                           "that the CG covers part of the frame, and 'CG depth is'." % len(pairs))
+    knots, kept = fit(pairs, int(n["points"].value()))
     if len(knots) < 2:
         raise RuntimeError("The CG covers too little of the frame to fit a curve.")
     undo = nuke.Undo()
@@ -240,32 +230,188 @@ def _fit(n):
     try:
         n["ml_flip"].setValue(bool(flip))
         n["cg_inverse"].setValue(bool(inv))
-        keyed = int(n["fit_mode"].getValue()) == 1 and len(per) > 1
         _clear_keys(n)
-        if keyed:
-            for f, ps in per:
-                _set_knots(n, refit_scale(knots, ps) if len(ps) >= 100 else knots, f)
-            _linear_keys(n)
-        else:
-            _set_knots(n, knots)
+        _set_knots(n, knots)
+        _set_gains(n, {}, [])
+        n["curve"].setValue(curve_text(knots))
+        _set_points(n, pick_points(knots, pairs, kept), w, h)
+    finally:
+        undo.end()
+    rows = report(knots, pairs, kept, w, h, regions(cg, w, h, inv), _units(n))
+    rows.insert(0, ("read", "frame %d: ML %s (%s is near), CG %s as %s; %.1f s." % (
+        f, n["ml_channel"].value(), "1" if flip else "0", n["cg_channel"].value(), "1/Z" if inv else "Z",
+        time.time() - t0)))
+    n["readout"].setValue(_html(rows))
+    return "\n".join("%s: %s" % r for r in rows)
+
+
+def _range(n):
+    a, b = int(n["first_frame"].value()), int(n["last_frame"].value())
+    if a == 0 and b == 0:
+        a, b = int(nuke.root()["first_frame"].value()), int(nuke.root()["last_frame"].value())
+    if b < a:
+        a, b = b, a
+    step = max(int(n["step"].value()), 1)
+    frames = list(range(a, b + 1, step))
+    if frames[-1] != b:
+        frames.append(b)
+    if len(frames) > MAX_FRAMES:
+        raise RuntimeError("%d frames to read; raise 'step' to keep it under %d." % (len(frames), MAX_FRAMES))
+    return frames
+
+
+def _analyze(n):
+    """A frame range, like a camera tracker's analysis: one curve for the shot, the ML's drift
+    per frame as a gain and offset, and key frames where that drift changes."""
+    t0 = time.time()
+    here = int(nuke.frame())
+    frames = _range(n)
+    per = []
+    flip = inv = None
+    last = None
+    skipped = []
+    task = nuke.ProgressTask("EzDepthMatch: analyze") if nuke.GUI else None
+    try:
+        for k, f in enumerate(frames):
+            if task is not None:
+                if task.isCancelled():
+                    raise RuntimeError("cancelled; nothing was changed")
+                task.setMessage("frame %d (%d of %d)" % (f, k + 1, len(frames)))
+                task.setProgress(int(100 * k / len(frames)))
+            if f != int(nuke.frame()):
+                nuke.frame(f)
+            ml, cg, hold, w, h = read_grids(n, f, stride=2)
+            if flip is None:
+                flip, inv = _kinds(n, ml, cg, w, h)
+            if hold is not None:
+                cg = [0.0 if hd else v for v, hd in zip(cg, hold)]
+            pairs = make_pairs(ml, cg, w, h, flip, inv, n["sky_ml"].value(),
+                               max(int(n["edge_margin"].value()) // 2, 1))
+            if len(pairs) < 100:
+                skipped.append(f)
+                continue
+            per.append((f, pairs))
+            if last is None or abs(f - here) < abs(last[2] - here):
+                last = (cg, pairs, f, w, h)
+    finally:
+        if task is not None:
+            del task
+        if int(nuke.frame()) != here:
+            nuke.frame(here)
+    if not per:
+        raise RuntimeError("No frame in %d-%d has enough CG to fit." % (frames[0], frames[-1]))
+    knots, ab, kept = fit_range(per, int(n["points"].value()))
+    if len(knots) < 2:
+        raise RuntimeError("The CG covers too little of the frames to fit a curve.")
+    mode = int(n["keys"].getValue())
+    tol = n["key_tol"].value() / 100.0
+    if mode == 0:
+        keys = choose_keys(knots, ab, tol)
+    elif mode == 1:
+        keys = [f for f, _ in per]
+    else:
+        keys = []
+        ab = dict((f, (1.0, 0.0)) for f in ab)
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch analyze")
+    try:
+        n["ml_flip"].setValue(bool(flip))
+        n["cg_inverse"].setValue(bool(inv))
+        _clear_keys(n)
+        _set_knots(n, knots)
+        _set_gains(n, ab, keys)
         n["curve"].setValue(curve_text(knots))
     finally:
         undo.end()
-    lab, pairs_here, f_here = labels
-    start = 0
+    # Points and readout on the analysed frame nearest the current one.
+    cg, pairs, f_r, w, h = last
+    a, b = n["ml_gain"].getValueAt(f_r), n["ml_offset"].getValueAt(f_r)
+    fixed = apply_gain(pairs, a, b)
+    keep = [abs(evaluate(knots, p[0]) / p[1] - 1) < 0.1 for p in fixed]
+    _set_points(n, pick_points(knots, fixed, keep), w, h)
+    # Worst frame with the keys as rendered.
+    worst = (0.0, per[0][0])
     for f, ps in per:
-        if f == f_here:
-            break
-        start += len(ps)
-    kept_here = kept[start:start + len(pairs_here)]
-    shown = knots_now(n, f_here) if keyed else knots
-    rows = report(shown, pairs_here, kept_here, w, h, lab, n["units_to_metres"].value() or 0.1)
-    rows.insert(0, ("read", "ML %s (%s is near), CG %s as %s; %d frame%s, %.1f s." % (
-        n["ml_channel"].value(), "1" if flip else "0", n["cg_channel"].value(), "1/Z" if inv else "Z",
-        len(frames), "" if len(frames) == 1 else "s", time.time() - t0)))
-    if keyed:
-        rows.insert(1, ("keys", "one curve shape, its depths keyed on each fitted frame; the readout is for "
-                                "frame %d." % f_here))
+        a, b = n["ml_gain"].getValueAt(f), n["ml_offset"].getValueAt(f)
+        e = median([abs(evaluate(knots, a * p[0] + b) - p[1]) / p[1] for p in ps])
+        if e > worst[0]:
+            worst = (e, f)
+    rows = report(knots, fixed, keep, w, h, regions(cg, w, h, inv), _units(n))
+    rows = [r for r in rows if r[0] != "fit"]
+    if mode == 2:
+        kt = "none (one curve, as set)."
+    elif not keys:
+        kt = "none needed: the ML holds steady within %.1f%% over the range." % (100 * tol)
+    else:
+        kt = "%d on ML gain and offset, at %s%s." % (len(keys), ", ".join(str(k) for k in keys[:30]),
+                                                    " ..." if len(keys) > 30 else "")
+    head = [("read", "frames %d-%d step %d (%d read%s), ML %s, CG %s as %s; %.0f s." % (
+                frames[0], frames[-1], max(int(n["step"].value()), 1), len(per),
+                (", %d with too little CG skipped" % len(skipped)) if skipped else "",
+                n["ml_channel"].value(), n["cg_channel"].value(), "1/Z" if inv else "Z", time.time() - t0)),
+            ("keys", kt),
+            ("worst", "frame %d: typical error %.1f%%." % (worst[1], 100 * worst[0])),
+            ("frame", "the lines below are for frame %d." % f_r)]
+    rows = head + rows
+    n["readout"].setValue(_html(rows))
+    return "\n".join("%s: %s" % r for r in rows)
+
+
+def _sample_box(src, chan, X, Y, r=2):
+    vals = []
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            vals.append(src.sample(chan, X + dx, Y + dy))
+    return vals
+
+
+def _fit_points(n):
+    """A manual multi-sample fit through the point handles, at the current frame: the median ML
+    and CG depth in a 5x5 pixel box at each visible handle."""
+    ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
+    cg_c = _check_channel(n, 1, "cg_channel", "CG depth")
+    _check_formats(n)
+    f = int(nuke.frame())
+    a, b = n["ml_gain"].getValueAt(f), n["ml_offset"].getValueAt(f)
+    flip, inv = n["ml_flip"].value(), n["cg_inverse"].value()
+    sky = n["sky_ml"].value()
+    samples, missed = [], []
+    for i in range(MAX_KNOTS):
+        k = n["pt_%d" % (i + 1)]
+        if not k.visible():
+            continue
+        X, Y = k.getValue(0), k.getValue(1)
+        cgv = [v for v in _sample_box(n.input(1), cg_c, X, Y) if v > 0 and v == v and v < 1e30]
+        mlv = _sample_box(n.input(0), ml_c, X, Y)
+        if len(cgv) < 13:
+            missed.append(str(i + 1))
+            continue
+        d = median(mlv)
+        d = 1.0 - d if flip else d
+        if d >= sky:
+            missed.append(str(i + 1))
+            continue
+        z = median([1.0 / v if inv else v for v in cgv])
+        samples.append((a * d + b, z))
+    knots = knots_from_samples(samples)
+    if len(knots) < 2:
+        raise RuntimeError("Fewer than two points sit on the CG. Drag the handles onto the CG and press again.")
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch fit from points")
+    try:
+        for i in range(MAX_KNOTS):
+            n["ml_%d" % (i + 1)].clearAnimated()
+            n["z_%d" % (i + 1)].clearAnimated()
+        _set_knots(n, knots)
+        n["curve"].setValue(curve_text(knots))
+    finally:
+        undo.end()
+    rows = [("points", "curve through %d point%s at frame %d%s." % (
+        len(knots), "" if len(knots) == 1 else "s", f,
+        (" (point %s off the CG or in the sky, left out)" % ", ".join(missed)) if missed else ""))]
+    if len(knots) < len(samples):
+        rows.append(("note", "%d points disagreed with their neighbours (farther CG but nearer ML) and were "
+                             "merged." % (len(samples) - len(knots))))
     n["readout"].setValue(_html(rows))
     return "\n".join("%s: %s" % r for r in rows)
 
@@ -280,6 +426,9 @@ def apply_curve():
     undo = nuke.Undo()
     undo.begin("EzDepthMatch apply curve")
     try:
+        for i in range(MAX_KNOTS):
+            n["ml_%d" % (i + 1)].clearAnimated()
+            n["z_%d" % (i + 1)].clearAnimated()
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
     finally:

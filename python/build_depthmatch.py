@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -51,14 +51,27 @@ def button(func):
             "_ezdm_run()\n" % func)
 
 
-# Show only the points in use (unused ones sit past ML 2).
+# Show only the points in use (unused ones sit past ML 2), and fill the channel menus from
+# each input's own channels (the menus only pick: the string knobs beside them are what the
+# expressions read, so nothing depends on a menu's saved value).
 KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
+                "_n = nuke.thisNode()\n"
                 "if _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n"
-                "    _n = nuke.thisNode()\n"
                 "    for _i in range(1, %d):\n"
                 "        _on = _n['ml_%%d' %% _i].value() <= 2.0\n"
-                "        _n['ml_%%d' %% _i].setVisible(_on)\n"
-                "        _n['z_%%d' %% _i].setVisible(_on)\n" % (lib.MAX_KNOTS + 1))
+                "        for _p in ('ml_', 'z_', 'pt_'):\n"
+                "            _n[_p + str(_i)].setVisible(_on)\n"
+                "if _k in ('showPanel', 'inputChange'):\n"
+                "    for _i, _m in ((0, 'ml_pick'), (1, 'cg_pick')):\n"
+                "        try:\n"
+                "            _c = sorted(_n.input(_i).channels()) if _n.input(_i) is not None else []\n"
+                "        except Exception:\n"
+                "            _c = []\n"
+                "        _n[_m].setValues(['pick...'] + _c)\n"
+                "        _n[_m].setValue(0)\n"
+                "if _k in ('ml_pick', 'cg_pick') and _n[_k].value() != 'pick...':\n"
+                "    _n[_k[:2] + '_channel'].setValue(_n[_k].value())\n"
+                "    _n[_k].setValue(0)\n" % (lib.MAX_KNOTS + 1))
 
 
 def knob_lines():
@@ -67,7 +80,8 @@ def knob_lines():
     add('addUserKnob {20 ezdepthmatch l EzDepthMatch}')
     add('addUserKnob {26 intro l "" +STARTLINE T %s}'
         % q("1. Plug the plate with its ML depth into <b>ml</b> and the matchmove's depth render into <b>cg</b>. "
-            "2. Set the two channels. 3. Press <b>fit to CG</b>. "
+            "2. Pick the two channels from the menus. 3. Press <b>fit to CG</b> (this frame), or set the frames "
+            "and press <b>analyze range</b> for the shot. "
             "The ML depth comes out in depth.Z, in the CG's units, everywhere in the frame. "
             "Check <b>view: Error vs CG</b>: green where they agree, red where the result is farther, blue nearer."))
     add('addUserKnob {4 view t %s M {%s}}' % (
@@ -78,25 +92,54 @@ def knob_lines():
     add('addUserKnob {1 ml_channel l "ML channel" t %s}'
         % q("The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."))
     add('ml_channel rgba.red')
-    add('addUserKnob {1 cg_channel l "CG channel" t %s -STARTLINE}'
+    add('addUserKnob {4 ml_pick l "" t %s -STARTLINE M {"pick..."}}'
+        % q("The ml input's channels: pick one to set the ML channel."))
+    add('addUserKnob {1 cg_channel l "CG channel" t %s +STARTLINE}'
         % q("The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format "
             "as the plate."))
     add('cg_channel depth.Z')
+    add('addUserKnob {4 cg_pick l "" t %s -STARTLINE M {"pick..."}}'
+        % q("The cg input's channels: pick one to set the CG channel."))
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
     add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
         % q("How the CG depth is stored: 1/Z (ScanlineRender, or a DeepToImage with 1/depth.Z), or Z "
             "(distance, e.g. a raw DeepToImage or Arnold's Z). Auto: values under 1 read as 1/Z (anything past "
             "one scene unit), above 1 as Z."))
-    add('addUserKnob {1 fit_frames l "fit frames" t %s}'
-        % q("Frames to fit on. Blank: the current frame. e.g. 1001-1100x10, or 1001 1050 1100 (up to 60)."))
-    add('addUserKnob {4 fit_mode l "" t %s -STARTLINE M {"one curve" "keyed per frame"}}'
-        % q("One curve: every frame's pixels make one curve for the shot (steadiest). Keyed per frame: the "
-            "same curve shape, with its depths keyed on each fitted frame, for ML that drifts over the shot."))
     add('addUserKnob {22 fit_btn l "fit to CG" t %s T %s +STARTLINE}'
-        % (q("Reads the ML and the CG on a small grid, fits the curve on every pixel where both can be "
-             "trusted (edges, sky and pixels that disagree are left out), and sets the points. Undoable."),
+        % (q("This frame: reads the ML and the CG on a small grid, fits the curve on every pixel where both "
+             "can be trusted (edges, sky and pixels that disagree are left out), sets the points and puts "
+             "their handles in the viewer. Clears any keys. Undoable."),
            q(button("fit_button"))))
+    add('addUserKnob {22 points_btn l "fit from points" t %s T %s -STARTLINE}'
+        % (q("Like a multi-sample remap: reads the ML and the CG in a small box under each point handle in "
+             "the viewer (drag them where you trust the CG) and puts the curve straight through them, at "
+             "this frame."), q(button("points_button"))))
+    add('addUserKnob {26 analyze_div l "Frame range"}')
+    add('addUserKnob {3 first_frame l "frames" t %s}' % q("First frame to analyze. 0 and 0: the script's range."))
+    add('addUserKnob {3 last_frame l "to" t %s -STARTLINE}' % q("Last frame to analyze."))
+    add('addUserKnob {3 step t %s -STARTLINE}' % q("Analyze every step-th frame (the last frame always)."))
+    add('step 1')
+    add('addUserKnob {4 keys t %s M {auto "every frame read" "none (one curve)"}}'
+        % q("The curve is one for the shot; the ML's own drift over the shot (a model renormalising) is "
+            "followed with 'ml gain' and 'ml offset'. auto: keys where the drift changes, like a camera "
+            "tracker's key frames (none if the ML holds steady). every frame read: a key on each analyzed "
+            "frame (steadiest match, follows every wobble). none: one curve, no keys."))
+    add('addUserKnob {7 key_tol l "key within %%" t %s -STARTLINE R 0.5 10}'
+        % q("auto keys: add keys until every analyzed frame is within this much depth of its own fit."))
+    add('key_tol 2.5')
+    add('addUserKnob {22 analyze_btn l "analyze range" t %s T %s +STARTLINE}'
+        % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
+             "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
+           q(button("analyze_button"))))
+    add('addUserKnob {6 temporal l "temporal smooth" t %s +STARTLINE}'
+        % q("Averages the depth with the frames before and after where they agree within 'smooth up to' "
+            "(fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. "
+            "Renders three frames of the input."))
+    add('addUserKnob {7 smooth_tol l "smooth up to %%" t %s -STARTLINE R 1 20}'
+        % q("Neighbouring frames that differ by under half this (relative depth) are averaged in fully, by "
+            "more than this not at all."))
+    add('smooth_tol 6')
     add('addUserKnob {26 readout_div l Readout}')
     add('addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}')
     add('addUserKnob {26 range_div l Range}')
@@ -133,13 +176,22 @@ def knob_lines():
     add('addUserKnob {20 points_tab l Points}')
     add('addUserKnob {26 points_intro l "" +STARTLINE T %s}'
         % q("The curve the node renders with: straight lines between points, the end lines carried on. "
-            "Set by fit to CG; you can type or key them."))
+            "Set by fit to CG or analyze range; you can type or key them. Their handles show in the viewer "
+            "while this panel is open."))
+    add('addUserKnob {7 ml_gain l "ml gain" t %s R 0.5 1.5}'
+        % q("The ML is read as ml * gain + offset before the curve. 'analyze range' keys these to follow "
+            "the model's drift over the shot."))
+    add('ml_gain 1')
+    add('addUserKnob {7 ml_offset l "ml offset" t %s -STARTLINE R -0.2 0.2}' % q("See ml gain."))
     vals = lib.knob_values([(0.0, 0.0), (1.0, 1.0)])
     for i, (x, z) in enumerate(vals):
         add('addUserKnob {7 ml_%d l "point %d  ML" R 0 1}' % (i + 1, i + 1))
         add('ml_%d %g' % (i + 1, x))
         add('addUserKnob {7 z_%d l depth -STARTLINE R 0 1000}' % (i + 1))
         add('z_%d %g' % (i + 1, z))
+        add('addUserKnob {12 pt_%d l "" t %s -STARTLINE}'
+            % (i + 1, q("Where point %d was read in the frame (a viewer handle). Drag it and press fit from "
+                        "points to sample there instead." % (i + 1))))
 
     add('addUserKnob {20 about l About}')
     add('addUserKnob {26 version l version T %s}' % q("EzDepthMatch " + VERSION))
@@ -161,6 +213,9 @@ def proxy(src):
             "box_fixed true", "resize distort", "filter Impulse", "black_outside false"]
 
 
+GATE = "depth.Z > 0 && %s > 0 ? 1 - clamp((abs(%s - depth.Z)/depth.Z - t/2)/(t/2), 0, 1) : 0"
+
+
 def nodes():
     """(name, class, [input names], [knob lines]) in creation order. Two-input merges take B first."""
     ml_val = "[value parent.ml_channel]"
@@ -174,13 +229,32 @@ def nodes():
         # The remap: only knob values, no Python, so it renders anywhere.
         ("Remap", "Expression", ["WithDepth"],
          ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
-          "temp_name1 d", "temp_expr1 %s" % q("min(parent.ml_flip ? 1 - m : m, parent.sky_ml)"),
+          "temp_name1 d", "temp_expr1 %s" % q("min(parent.ml_flip ? 1 - m : m, parent.sky_ml)*parent.ml_gain + "
+                                              "parent.ml_offset"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
+        # Temporal smooth: the frames before and after, weighted 1 within half of 'smooth up to'
+        # (relative depth), fading to 0 at it.
+        ("PrevFrame", "TimeOffset", ["Remap"], ["time_offset -1"]),
+        ("NextFrame", "TimeOffset", ["Remap"], ["time_offset 1"]),
+        ("WithTemporal", "AddChannels", ["Remap"], ["channels ezdm_prev", "channels2 ezdm_next"]),
+        ("GetPrev", "MergeExpression", ["WithTemporal", "PrevFrame"],
+         ["inputs 2", "channel0 ezdm_prev", "expr0 A.depth.Z", "channel1 none", "channel2 none", "channel3 none"]),
+        ("GetNext", "MergeExpression", ["GetPrev", "NextFrame"],
+         ["inputs 2", "channel0 ezdm_next", "expr0 A.depth.Z", "channel1 none", "channel2 none", "channel3 none"]),
+        ("Smooth", "Expression", ["GetNext"],
+         ["temp_name0 t", "temp_expr0 %s" % q("max(parent.smooth_tol, 0.01)/100"),
+          "temp_name1 wp", "temp_expr1 %s" % q(GATE % ("ezdm_prev.Z", "ezdm_prev.Z")),
+          "temp_name2 wn", "temp_expr2 %s" % q(GATE % ("ezdm_next.Z", "ezdm_next.Z")),
+          "channel0 depth",
+          "expr0 %s" % q("(depth.Z + wp*ezdm_prev.Z + wn*ezdm_next.Z)/(1 + wp + wn)"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        ("DropTemporal", "Remove", ["Smooth"], ["channels ezdm_prev", "channels2 ezdm_next"]),
+        ("TemporalSwitch", "Switch", ["Remap", "DropTemporal"], ["inputs 2", "which {{parent.temporal}}"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
-        ("ErrorView", "MergeExpression", ["Remap", "cg"],
+        ("ErrorView", "MergeExpression", ["TemporalSwitch", "cg"],
          ["inputs 2",
           "temp_name0 c", "temp_expr0 %s" % q(cg_val),
           "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
@@ -190,7 +264,7 @@ def nodes():
           "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
           "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["Remap", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
+        ("ViewOutput", "Switch", ["TemporalSwitch", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
         ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
@@ -202,15 +276,18 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"WithDepth|Remap"),
+    ("Temporal smooth", 0x4a4a6aff, r"PrevFrame|NextFrame|WithTemporal|GetPrev|GetNext|Smooth|DropTemporal|TemporalSwitch"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
-HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view"}, "direct": []}
+HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view", "TemporalSwitch": "temporal smooth"},
+         "direct": []}
 
 
 def write(path, kind):
-    out = ["version 15.1 v3", "%s {" % kind, " name EzDepthMatch1",
+    out = ["version 15.1 v3", "add_layer {ezdm_prev ezdm_prev.Z}", "add_layer {ezdm_next ezdm_next.Z}",
+           "%s {" % kind, " name EzDepthMatch1",
            " knobChanged " + q(KNOB_CHANGED), " tile_color 0x4a7a9aff",
            " note_font_size 14"]
     out += [" " + line for line in knob_lines()]
