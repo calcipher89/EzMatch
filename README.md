@@ -35,6 +35,8 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.2.1: ML and CG channels are single channel menus, like Shuffle's (no text field).
+
 EzDepthMatch 0.2.0: channel menus filled from each input; **analyze range** fits one curve for a
 frame range and keys the ML's drift (gain and offset) only where it changes, like a camera
 tracker's key frames; the curve's points show as handles in the viewer, and **fit from points**
@@ -277,7 +279,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.2.0): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.2.1): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
@@ -286,8 +288,7 @@ both be trusted.
 1. Plug the plate stream carrying the ML depth into **ml** and the matchmove's depth into **cg**
    (all CG elements merged in deep and flattened, or a single render; 0 where there's no
    geometry; same format as the plate). Optional: a **matte** whose alpha holds CG out of the fit.
-2. Pick **ML channel** and **CG channel** from the menus beside them (each lists its own input's
-   channels). **ML near is** and **CG depth is** (1/Z or Z) are read from the numbers on Auto.
+2. Pick **ML channel** and **CG channel** from their channel menus (like Shuffle's). **ML near is** and **CG depth is** (1/Z or Z) are read from the numbers on Auto.
 3. Press **fit to CG** for this frame, or set **frames** / **to** / **step** (0 and 0: the script's
    range) and press **analyze range** for the shot. depth.Z comes out remapped, in the CG's
    units, over the whole frame. **view: Error vs CG** shows green where they agree, red where the

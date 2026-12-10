@@ -234,7 +234,7 @@ def main():
         nuke.thisNode, nuke.thisKnob = old0
     run_code(node, "fit_button")
 
-    # Channel menus: filled from each input's channels; picking sets the channel.
+    # Channel menus: a pick sets the channel the expressions read (depth comes back as depth.Z).
     class _K(object):
         def __init__(self, name):
             self._n = name
@@ -245,18 +245,14 @@ def main():
     old = (nuke.thisNode, nuke.thisKnob)
     try:
         nuke.thisNode = lambda: node
-        nuke.thisKnob = lambda: _K("inputChange")
-        exec(kc, {"nuke": nuke})
-        menu = node["cg_pick"].values()
-        check("depth.Z" in menu and "rgba.red" not in [m for m in node["ml_pick"].values() if m == "depth.Z"],
-              "CG menu lists the cg input's channels (%d)" % (len(menu) - 1))
-        # Python setValue can fire the node's own knobChanged too, so name the knob first.
         nuke.thisKnob = lambda: _K("cg_channel")
-        node["cg_channel"].setValue("")
-        nuke.thisKnob = lambda: _K("cg_pick")
-        node["cg_pick"].setValue("depth.Z")
+        node["cg_channel"].setValue("rgba.alpha")
         exec(kc, {"nuke": nuke})
-        check(node["cg_channel"].value() == "depth.Z", "picking depth.Z sets the CG channel")
+        check(node["cg_chan"].value() == "rgba.alpha", "picking rgba.alpha sets the CG channel read")
+        node["cg_channel"].setValue("depth.Z")
+        exec(kc, {"nuke": nuke})
+        check(node["cg_chan"].value() == "depth.Z", "picking depth.Z sets the CG channel read (%s, menu %s)"
+              % (node["cg_chan"].value(), node["cg_channel"].value()))
     finally:
         nuke.thisNode, nuke.thisKnob = old
 
