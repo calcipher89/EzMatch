@@ -33,12 +33,12 @@ def _check_channel(n, idx, knob, what):
     src = n.input(idx)
     if src is None:
         raise RuntimeError("Plug the %s into the '%s' input." % (what, ("ml", "cg")[idx]))
-    c = n[knob].value().strip()
+    c = n[knob[:3] + "chan"].value().strip()  # what the menu picked, in full
     chans = _channels(src)
     if c not in chans:
         hint = [x for x in chans if "depth" in x.lower() or x.startswith("rgba.")][:12]
-        raise RuntimeError("The %s input has no channel '%s' (the '%s' knob; pick one from the menu beside "
-                           "it). It has: %s" % (what, c, n[knob].label() or knob, ", ".join(hint) or "no channels"))
+        raise RuntimeError("The %s input has no channel '%s' (pick one in the '%s' menu). It has: %s"
+                           % (what, c, n[knob].label() or knob, ", ".join(hint) or "no channels"))
     return c
 
 
@@ -258,7 +258,7 @@ def _fit(n):
         undo.end()
     rows = report(knots, pairs, kept, w, h, regions(cg, w, h, inv), _units(n))
     rows.insert(0, ("read", "frame %d: ML %s (%s is near), CG %s as %s; %.1f s." % (
-        f, n["ml_channel"].value(), "1" if flip else "0", n["cg_channel"].value(), "1/Z" if inv else "Z",
+        f, n["ml_chan"].value(), "1" if flip else "0", n["cg_chan"].value(), "1/Z" if inv else "Z",
         time.time() - t0)))
     n["readout"].setValue(_html(rows))
     return "\n".join("%s: %s" % r for r in rows)
@@ -368,7 +368,7 @@ def _analyze(n):
     head = [("read", "frames %d-%d step %d (%d read%s), ML %s, CG %s as %s; %.0f s." % (
                 frames[0], frames[-1], max(int(n["step"].value()), 1), len(per),
                 (", %d with too little CG skipped" % len(skipped)) if skipped else "",
-                n["ml_channel"].value(), n["cg_channel"].value(), "1/Z" if inv else "Z", time.time() - t0)),
+                n["ml_chan"].value(), n["cg_chan"].value(), "1/Z" if inv else "Z", time.time() - t0)),
             ("keys", kt),
             ("worst", "frame %d: typical error %.1f%%." % (worst[1], 100 * worst[0])),
             ("frame", "the lines below are for frame %d." % f_r)]

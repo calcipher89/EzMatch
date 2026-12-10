@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -63,9 +63,9 @@ SHOW_HANDLES = ("_n = nuke.thisNode()\n"
                 "    else:\n"
                 "        _h.setFlag(nuke.INVISIBLE)\n" % (lib.MAX_KNOTS + 1))
 
-# Show only the points in use (unused ones sit past ML 2), and fill the channel menus from
-# each input's own channels (the menus only pick: the string knobs beside them are what the
-# expressions read, so nothing depends on a menu's saved value).
+# Show only the points in use (unused ones sit past ML 2). The channel menus list their own input's
+# channels (filled when the panel opens or an input changes); a pick goes into the hidden ml_chan /
+# cg_chan, which the expressions read and the script saves (the menus themselves aren't saved).
 KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "_n = nuke.thisNode()\n"
                 "if _k == 'showPanel' or _k.startswith('ml_') or _k.startswith('z_'):\n"
@@ -73,17 +73,19 @@ KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "        _on = _n['ml_%%d' %% _i].value() <= 2.0\n"
                 "        for _p in ('ml_', 'z_'):\n"
                 "            _n[_p + str(_i)].setVisible(_on)\n"
-                "if _k in ('showPanel', 'inputChange'):\n"
-                "    for _i, _m in ((0, 'ml_pick'), (1, 'cg_pick')):\n"
+                "for _i, _c in ((0, 'ml_'), (1, 'cg_')):\n"
+                "    _m, _h = _n[_c + 'channel'], _n[_c + 'chan']\n"
+                "    if _k in ('showPanel', 'inputChange'):\n"
                 "        try:\n"
-                "            _c = sorted(_n.input(_i).channels()) if _n.input(_i) is not None else []\n"
+                "            _l = sorted(_n.input(_i).channels()) if _n.input(_i) is not None else []\n"
                 "        except Exception:\n"
-                "            _c = []\n"
-                "        _n[_m].setValues(['pick...'] + _c)\n"
-                "        _n[_m].setValue(0)\n"
-                "if _k in ('ml_pick', 'cg_pick') and _n[_k].value() != 'pick...':\n"
-                "    _n[_k[:2] + '_channel'].setValue(_n[_k].value())\n"
-                "    _n[_k].setValue(0)\n" % (lib.MAX_KNOTS + 1)) + \
+                "            _l = []\n"
+                "        _v = _h.value()\n"
+                "        _m.setValues(_l + ([_v] if _v and _v not in _l else []))\n"
+                "        _m.setValue(_v)\n"
+                "    elif _k == _c + 'channel' and _m.value():\n"
+                "        _h.setValue(_m.value())\n"
+                % (lib.MAX_KNOTS + 1)) + \
     "if nuke.thisKnob().name() == 'showPanel':\n" + "".join("    " + l + "\n" for l in SHOW_HANDLES.splitlines())
 
 
@@ -93,7 +95,7 @@ def knob_lines():
     add('addUserKnob {20 ezdepthmatch l EzDepthMatch}')
     add('addUserKnob {26 intro l "" +STARTLINE T %s}'
         % q("1. Plug the plate with its ML depth into <b>ml</b> and the matchmove's depth render into <b>cg</b>. "
-            "2. Pick the two channels from the menus. 3. Press <b>fit to CG</b> (this frame), or set the frames "
+            "2. Pick the two channels. 3. Press <b>fit to CG</b> (this frame), or set the frames "
             "and press <b>analyze range</b> for the shot. "
             "The ML depth comes out in depth.Z, in the CG's units, everywhere in the frame. "
             "Check <b>view: Error vs CG</b>: green where they agree, red where the result is farther, blue nearer."))
@@ -102,17 +104,16 @@ def knob_lines():
           "where the result agrees, red where it is farther than the CG, blue where nearer (full at 10%); "
           "elsewhere the ML depth, dimmed."),
         " ".join('"%s"' % v for v in VIEWS)))
-    add('addUserKnob {1 ml_channel l "ML channel" t %s}'
+    add('addUserKnob {4 ml_channel l "ML channel" t %s +DO_NOT_WRITE M {rgba.red}}'
         % q("The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."))
-    add('ml_channel rgba.red')
-    add('addUserKnob {4 ml_pick l "" t %s -STARTLINE M {"pick..."}}'
-        % q("The ml input's channels: pick one to set the ML channel."))
-    add('addUserKnob {1 cg_channel l "CG channel" t %s +STARTLINE}'
+    add('addUserKnob {4 cg_channel l "CG channel" t %s +DO_NOT_WRITE M {depth.Z}}'
         % q("The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format "
             "as the plate."))
-    add('cg_channel depth.Z')
-    add('addUserKnob {4 cg_pick l "" t %s -STARTLINE M {"pick..."}}'
-        % q("The cg input's channels: pick one to set the CG channel."))
+    # What the menus picked, in full (the menus are refilled from the inputs, so not saved).
+    add('addUserKnob {1 ml_chan +INVISIBLE}')
+    add('ml_chan rgba.red')
+    add('addUserKnob {1 cg_chan +INVISIBLE}')
+    add('cg_chan depth.Z')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
     add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
@@ -282,8 +283,8 @@ def temporal_nodes():
 
 def nodes():
     """(name, class, [input names], [knob lines]) in creation order. Two-input merges take B first."""
-    ml_val = "[value parent.ml_channel]"
-    cg_val = "A.[value parent.cg_channel]"
+    ml_val = "[value parent.ml_chan]"
+    cg_val = "A.[value parent.cg_chan]"
     rel = ("cz > 0 ? ((parent.output_as ? 1/max(B.depth.Z, 1e-12) : B.depth.Z) - cz)/cz : 0")
     return [
         ("ml", "Input", [], ["inputs 0"]),
