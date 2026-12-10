@@ -146,7 +146,7 @@ def main():
     node.setInput(0, ml)
     node.setInput(1, cg)
     print("loaded %s (%s) in %.1f s" % (node.name(), node["version"].value(), time.time() - t0))
-    check(not any(node["pt_%d" % (i + 1)].visible() for i in range(12)), "a fresh node shows no handles")
+    check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)), "a fresh node shows no handles")
 
     t = time.time()
     g = run_code(node, "fit_button")
@@ -192,7 +192,7 @@ def main():
     node["far"].setValue(0)
 
     # The points: visible handles on the CG.
-    vis = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+    vis = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
     on_cg = [i for i in vis if cg.sample("depth.Z", node["pt_%d" % (i + 1)].getValue(0),
                                          node["pt_%d" % (i + 1)].getValue(1)) > 0]
     check(len(vis) == len(knots) and len(on_cg) == len(vis),
@@ -221,13 +221,13 @@ def main():
     try:
         nuke.thisNode = lambda: node
         nuke.thisKnob = lambda: _K0()
-        vis0 = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+        vis0 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
         node["pt_%d" % (vis0[-1] + 1)].setValue([W - 20.5, H - 20.5])
         run_code(node, "points_button")
         exec(node["knobChanged"].value(), {"nuke": nuke})
-        vis1 = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+        vis1 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
         run_code(node, "points_button")
-        vis2 = [i for i in range(12) if node["pt_%d" % (i + 1)].visible()]
+        vis2 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
         check(vis1 == vis0 and vis2 == vis0 and "left out" in node["readout"].value(),
               "fit from points twice with a handle in the sky keeps all %d handles" % len(vis0))
     finally:
@@ -329,6 +329,7 @@ def main():
     vals = [before.sample("depth.Z", x, y) for x, y in probe]
     path = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_saved.nk").replace("\\", "/")
     name = node.name()
+    shown = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
     nuke.scriptSaveAs(path, overwrite=1)
     nuke.scriptClear()
     nuke.scriptOpen(path)
@@ -336,6 +337,8 @@ def main():
     after = render(node, 20)
     worst = max(abs(after.sample("depth.Z", x, y) - v) / max(abs(v), 1e-9) for (x, y), v in zip(probe, vals))
     check(worst <= 1e-6, "saved, reopened and rendered: same depth (worst %.2g)" % worst)
+    shown2 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
+    check(shown and shown2 == shown, "the shown handles survive save and reopen (%d)" % len(shown2))
     ml = nuke.toNode("ML")
     cg = nuke.toNode("CG")
 

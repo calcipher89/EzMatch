@@ -157,6 +157,20 @@ def knots_now(n, frame=None):
     return out
 
 
+def handle_on(k):
+    """A point handle is in use when its knob is shown. The INVISIBLE flag is what a saved script
+    keeps (a fresh node starts with it set), so it is the source of truth; visible() follows it."""
+    return not k.getFlag(nuke.INVISIBLE)
+
+
+def show_handle(k, on):
+    if on:
+        k.clearFlag(nuke.INVISIBLE)
+    else:
+        k.setFlag(nuke.INVISIBLE)
+    k.setVisible(on)
+
+
 def _set_points(n, pts, w, h):
     """Put a viewer handle (pt_N) on each curve point's pixel; hide the rest."""
     src = n.input(0)
@@ -166,9 +180,9 @@ def _set_points(n, pts, w, h):
         if i < len(pts):
             x, row = pts[i]
             k.setValue([(x + 0.5) / w * W, (1.0 - (row + 0.5) / h) * H])
-            k.setVisible(True)
+            show_handle(k, True)
         else:
-            k.setVisible(False)
+            show_handle(k, False)
 
 
 def _html(rows):
@@ -379,7 +393,7 @@ def _fit_points(n):
     samples, missed = [], []
     for i in range(MAX_KNOTS):
         k = n["pt_%d" % (i + 1)]
-        if not k.visible():
+        if not handle_on(k):
             continue
         X, Y = k.getValue(0), k.getValue(1)
         cgv = [v for v in _sample_box(n.input(1), cg_c, X, Y) if v > 0 and v == v and v < 1e30]
@@ -433,7 +447,7 @@ def apply_curve():
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         for i in range(MAX_KNOTS):
-            n["pt_%d" % (i + 1)].setVisible(False)  # typed points were not read anywhere
+            show_handle(n["pt_%d" % (i + 1)], False)  # typed points were not read anywhere
     finally:
         undo.end()
     n["readout"].setValue(_html([("curve", "%d points set by hand." % len(knots))]))
