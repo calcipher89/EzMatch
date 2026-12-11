@@ -652,28 +652,3 @@ def knots_from_samples(samples):
     depth and made to rise. Pairs whose ML doesn't rise with depth are pooled."""
     ks = [[d, z, 1] for d, z in sorted(samples, key=lambda s: s[1])]
     return [(a, b) for a, b, _ in _monotone(ks)] if len(ks) >= 2 else []
-
-
-def temporal_smooth(prev, cur, nxt, tol):
-    """One frame each side; see temporal_smooth_n."""
-    return temporal_smooth_n(cur, [(prev, nxt)], tol)
-
-
-def temporal_smooth_n(cur, sides, tol):
-    """The render-time temporal filter, in Python (the node does the same with nodes). sides[k-1]
-    is (frame k before, frame k after). Each is weighted 1/k when it is within tol/2 of this
-    frame (relative), fading to 0 at tol, so still areas lose their shimmer and moving edges stay."""
-    if cur <= 0:
-        return cur
-
-    def w(o):
-        if o is None or o <= 0:
-            return 0.0
-        r = abs(o - cur) / cur
-        return 1.0 - min(max((r - tol / 2.0) / (tol / 2.0), 0.0), 1.0)
-    num, den = cur, 1.0
-    for k, (p, n) in enumerate(sides, 1):
-        wp, wn = w(p) / k, w(n) / k
-        num += wp * (p or 0) + wn * (n or 0)
-        den += wp + wn
-    return num / den

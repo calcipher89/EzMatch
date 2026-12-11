@@ -35,6 +35,11 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.3.0: **match to hold frame** (a ColorTransfer to the depth's levels on the frame
+the fit read) replaces temporal smooth, which doubled edges on moving objects and motion blur; for
+that, use a vector-based frame blend after the node. The readout is one summary line, with the
+rest under **readout details**.
+
 EzDepthMatch 0.2.1: ML and CG channels are single channel menus, like Shuffle's (no text field).
 
 EzDepthMatch 0.2.0: channel menus filled from each input; **analyze range** fits one curve for a
@@ -279,7 +284,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.2.1): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.3.0): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
@@ -316,11 +321,12 @@ without Python; you can also type or key them, or edit the **curve** text and pr
 curve**. Past the farthest CG the last slope carries on; **far distance** caps it (and the
 sky). Nearer than the nearest CG the curve carries on in log depth, so it never reaches 0.
 
-**temporal smooth** averages each pixel's depth with the frames before and after where they
-agree within half of **smooth up to %** (fading out up to it): still and slow areas stop
-shimmering, moving edges stay sharp. **frames each side** (1 to 3) sets how many frames before
-and after are blended in, nearer ones counting more (1/distance); it reads 2 x that + 1 frames of
-the input per frame. It needs ML from footage (a Read).
+**match to hold frame** (on by default) evens out the ML's level changes from frame to frame: a
+ColorTransfer matches each frame's remapped depth to its levels on **hold frame**, which fit to
+CG, fit from points and analyze range set to the frame they read (type to change). **match over**
+picks the region it measures: the format, or the bbox for plates with overscan. Like any
+FrameHold, it needs ML from footage (a Read). For shimmer on moving objects, use a vector-based
+frame blend (e.g. VectorFrameBlend) after the node.
 
 ### Views
 
@@ -407,8 +413,7 @@ it little. A difference counts when it is over 10% (15% for contrast, 20% for de
 - `tests/test_depthmatch.py`: EzDepthMatch's fit on synthetic scenes (`tests/depthmatch_synth.py`:
   four model-like ML curves, a misaligned matchmove, an object the ML has wrong, a drifting
   normalisation) and its render expression against the library. `tests/test_depthmatch_range.py`:
-  frame ranges (drift steps, auto keys, a steady ML), the point handles and fit from points, and
-  the temporal filter. `tests/nuke_depthmatch.py`: end to end in NukeX on an Expression-built scene.
+  frame ranges (drift steps, auto keys, a steady ML), the point handles and fit from points. `tests/nuke_depthmatch.py`: end to end in NukeX on an Expression-built scene.
 - `python/ezmatch_offline.py`, `python/ezmatch_overlay.py`: the same measurements on image
   files, and a Regions overlay, for testing outside Nuke.
 - `tests/validate_stage0.py`: checks each measurement holds still under exposure, resolution

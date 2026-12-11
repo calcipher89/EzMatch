@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -146,21 +146,23 @@ def knob_lines():
         % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
              "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
-    add('addUserKnob {6 temporal l "temporal smooth" t %s +STARTLINE}'
-        % q("Averages the depth with the frames before and after (see frames each side) where they agree within 'smooth up to' "
-            "(fading out up to it), so still and slow areas stop shimmering while moving edges stay sharp. "
-            "Needs ML from footage (a Read); an ML made by an Expression "
-            "that uses frame isn't offset by Nuke's TimeOffset, so it is left as it is."))
-    add('addUserKnob {7 smooth_tol l "smooth up to %%" t %s -STARTLINE R 1 20}'
-        % q("Neighbouring frames that differ by under half this (relative depth) are averaged in fully, by "
-            "more than this not at all."))
-    add('smooth_tol 6')
-    add('addUserKnob {3 smooth_frames l "frames each side" t %s -STARTLINE}'
-        % q("How many frames before and after to blend in (1 to %d). Nearer frames count more (1/distance). "
-            "More frames steady slower flicker but read more frames per render (2 x this + 1)." % SMOOTH_MAX))
-    add('smooth_frames 1')
+    add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
+        % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's remapped "
+            "depth to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
+            "the frame they read). Best on shots whose depth range stays about the same."))
+    add('match_hold true')
+    add('addUserKnob {3 hold_frame l "hold frame" t %s -STARTLINE}'
+        % q("The frame the match holds to. Set by fit to CG, fit from points and analyze range; type to "
+            "change."))
+    add('hold_frame 1')
+    add('addUserKnob {4 roi_bbox l "match over" t %s -STARTLINE M {format bbox}}'
+        % q("The region the ColorTransfer measures: the format, or the whole bbox when the plate has "
+            "overscan."))
     add('addUserKnob {26 readout_div l Readout}')
     add('addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}')
+    add('addUserKnob {20 details l "readout details" n 1}')
+    add('addUserKnob {26 readout_details l "" +STARTLINE T ""}')
+    add('addUserKnob {20 endGroup_details l endGroup n -1}')
     add('addUserKnob {26 range_div l Range}')
     add('addUserKnob {7 far l "far distance" t %s R 0 10000}'
         % q("Caps the depth, in the CG's units (the sky and anything past it get this). 0: off, the curve "
@@ -233,52 +235,6 @@ def proxy(src):
             "box_fixed true", "resize distort", "filter Impulse", "black_outside false"]
 
 
-GATE = "c > 0 && %s > 0 ? 1 - clamp((abs(%s - c)/c - t/2)/(t/2), 0, 1) : 0"
-SMOOTH_MAX = 3
-
-
-def temporal_nodes():
-    """Temporal smooth, one stage per frame distance k (1 to SMOOTH_MAX): the frames k before and
-    after (TimeOffset shows its input at frame - offset), each weighted 1/k where it is within
-    half of 'smooth up to' of this frame (relative depth), fading to 0 at it. A stage carries the
-    weighted sum in red, the weight in green and this frame's depth in blue, with the average in
-    depth; stages past 'frames each side' are disabled (they pass the last average through and
-    read no neighbours). SmoothOut puts the average back on the unsmoothed stream (its rgba)."""
-    out, chain, prev = [], [], "Remap"
-    one = lambda ch: "{%s none}" % " ".join(("" if c == ch else "-") + "rgba." + c
-                                           for c in ("red", "green", "blue"))
-    for k in range(1, SMOOTH_MAX + 1):
-        wp = "(%s)/%d" % (GATE % ("Ar", "Ar"), k)
-        wn = "(%s)/%d" % (GATE % ("Ag", "Ag"), k)
-        num = "%s + wp*Ar + wn*Ag" % ("c" if k == 1 else "B.red")
-        den = "%s + wp + wn" % ("1" if k == 1 else "B.green")
-        dis = ["disable {{\"parent.smooth_frames < %d\"}}" % k] if k > 1 else []
-        out += [
-            ("Prev%d" % k, "TimeOffset", ["Remap"], ["time_offset %d" % k] + dis),
-            ("Next%d" % k, "TimeOffset", ["Remap"], ["time_offset %d" % -k] + dis),
-            # Frame k before in red, frame k after in green, on a side stream (no new layers).
-            ("Neighbours%d" % k, "MergeExpression", ["Prev%d" % k, "Next%d" % k],
-             ["inputs 2", "channel0 %s" % one("red"), "expr0 B.depth.Z",
-              "channel1 %s" % one("green"), "expr1 A.depth.Z", "channel2 none", "channel3 none"] + dis),
-        ]
-        chain += [
-            ("Smooth%d" % k, "MergeExpression", [prev, "Neighbours%d" % k],
-             ["inputs 2",
-              "temp_name0 t", "temp_expr0 %s" % q("max(parent.smooth_tol, 0.01)/100"),
-              "temp_name1 c", "temp_expr1 %s" % ("B.depth.Z" if k == 1 else "B.blue"),
-              "temp_name2 wp", "temp_expr2 %s" % q(wp),
-              "temp_name3 wn", "temp_expr3 %s" % q(wn),
-              "channel0 %s" % one("red"), "expr0 %s" % q(num),
-              "channel1 %s" % one("green"), "expr1 %s" % q(den),
-              "channel2 %s" % one("blue"), "expr2 c",
-              "channel3 depth", "expr3 %s" % q("(%s)/(%s)" % (num, den))] + dis),
-        ]
-        prev = "Smooth%d" % k
-    out += chain
-    out.append(("SmoothOut", "MergeExpression", ["Remap", prev],
-                ["inputs 2", "channel0 depth", "expr0 A.depth.Z",
-                 "channel1 none", "channel2 none", "channel3 none"]))
-    return out
 
 
 def nodes():
@@ -300,11 +256,19 @@ def nodes():
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
-        # Temporal smooth: up to SMOOTH_MAX frames each side (see temporal_nodes()).
-        ] + temporal_nodes() + [
-        ("TemporalSwitch", "Switch", ["Remap", "SmoothOut"], ["inputs 2", "which {{parent.temporal}}"]),
+        # Match to hold frame: ColorTransfer the remapped depth (grey in rgba: only red comes
+        # out valid) to its levels on the frame the fit read, then back into depth.Z.
+        ("DepthToRGBA", "Expression", ["Remap"],
+         ["channel0 rgba", "expr0 depth.Z", "channel1 none", "channel2 none", "channel3 none"]),
+        ("HoldFrame", "FrameHold", ["DepthToRGBA"], ["firstFrame {{parent.hold_frame}}"]),
+        ("Transfer", "ColorTransfer", ["DepthToRGBA", "HoldFrame"],
+         ["inputs 2", "ROI {%s}" % " ".join('{"parent.roi_bbox ? bbox.%s : format.%s"}' % (c, c) for c in "xyrt")]),
+        ("Matched", "MergeExpression", ["Remap", "Transfer"],
+         ["inputs 2", "channel0 depth", "expr0 %s" % q("A.red == A.red ? A.red : B.depth.Z"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        ("MatchSwitch", "Switch", ["Remap", "Matched"], ["inputs 2", "which {{parent.match_hold}}"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
-        ("ErrorView", "MergeExpression", ["TemporalSwitch", "cg"],
+        ("ErrorView", "MergeExpression", ["MatchSwitch", "cg"],
          ["inputs 2",
           "temp_name0 c", "temp_expr0 %s" % q(cg_val),
           "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
@@ -314,7 +278,7 @@ def nodes():
           "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
           "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["TemporalSwitch", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
+        ("ViewOutput", "Switch", ["MatchSwitch", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
         ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
@@ -326,12 +290,12 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"WithDepth|Remap"),
-    ("Temporal smooth", 0x4a4a6aff, r"Prev\d|Next\d|Neighbours\d|Smooth.*|TemporalSwitch"),
+    ("Match to hold frame", 0x4a4a6aff, r"DepthToRGBA|HoldFrame|Transfer|Matched|MatchSwitch"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
-HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view", "TemporalSwitch": "temporal smooth"},
+HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
          "direct": []}
 
 

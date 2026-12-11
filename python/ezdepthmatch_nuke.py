@@ -191,11 +191,25 @@ def _set_points(n, pts, w, h):
 
 
 def _html(rows):
-    out = ["<table cellspacing=3>"]
+    """Detail rows as a narrow two-column table, so long lines wrap inside the panel."""
+    out = ["<table width=460 cellspacing=2>"]
     for label, text in rows:
-        out.append("<tr><td valign=top><b>%s</b></td><td>%s</td></tr>" % (label, text))
+        out.append("<tr><td valign=top width=60><b>%s</b></td><td>%s</td></tr>" % (label, text))
     out.append("</table>")
     return "".join(out)
+
+
+def _show(n, summary, rows):
+    """One short line always in view; the rest under 'readout details'."""
+    n["readout"].setValue("<b>%s</b>" % summary)
+    n["readout_details"].setValue(_html(rows))
+    return summary
+
+
+def _err(rows):
+    """'typical error 1.2% (0.03 m at 2.6 m)' from the report's error row."""
+    t = dict(rows).get("error", "")
+    return ("typical error " + t.split(", 9 in 10")[0][len("typical "):]) if t.startswith("typical") else t
 
 
 def _run(title, func):
@@ -203,7 +217,7 @@ def _run(title, func):
     try:
         msg = func(n)
     except Exception as e:
-        n["readout"].setValue(_html([("not done", str(e))]))
+        _show(n, "not done: " + str(e), [])
         if nuke.GUI:
             nuke.message(title + "\n\n" + str(e))
         else:
@@ -260,8 +274,8 @@ def _fit(n):
     rows.insert(0, ("read", "frame %d: ML %s (%s is near), CG %s as %s; %.1f s." % (
         f, n["ml_chan"].value(), "1" if flip else "0", n["cg_chan"].value(), "1/Z" if inv else "Z",
         time.time() - t0)))
-    n["readout"].setValue(_html(rows))
-    return "\n".join("%s: %s" % r for r in rows)
+    n["hold_frame"].setValue(f)
+    return _show(n, "Fitted at frame %d: %s." % (f, _err(rows)), rows)
 
 
 def _range(n):
@@ -373,8 +387,10 @@ def _analyze(n):
             ("worst", "frame %d: typical error %.1f%%." % (worst[1], 100 * worst[0])),
             ("frame", "the lines below are for frame %d." % f_r)]
     rows = head + rows
-    n["readout"].setValue(_html(rows))
-    return "\n".join("%s: %s" % r for r in rows)
+    n["hold_frame"].setValue(f_r)
+    nk = "no keys" if not keys else "%d key%s" % (len(keys), "" if len(keys) == 1 else "s")
+    return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%." % (
+        frames[0], frames[-1], nk, worst[1], 100 * worst[0]), rows)
 
 
 def _sample_box(src, chan, X, Y, r=2):
@@ -432,8 +448,9 @@ def _fit_points(n):
     if len(knots) < len(samples):
         rows.append(("note", "%d points disagreed with their neighbours (farther CG but nearer ML) and were "
                              "merged." % (len(samples) - len(knots))))
-    n["readout"].setValue(_html(rows))
-    return "\n".join("%s: %s" % r for r in rows)
+    n["hold_frame"].setValue(f)
+    return _show(n, "Curve through %d point%s at frame %d%s." % (
+        len(knots), "" if len(knots) == 1 else "s", f, " (some left out, see details)" if missed else ""), rows)
 
 
 def apply_curve():
@@ -455,4 +472,4 @@ def apply_curve():
             show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
         undo.end()
-    n["readout"].setValue(_html([("curve", "%d points set by hand." % len(knots))]))
+    _show(n, "%d points set by hand." % len(knots), [("curve", "%d points set by hand." % len(knots))])
