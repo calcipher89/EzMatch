@@ -158,6 +158,8 @@ def knob_lines():
     add('addUserKnob {4 match_over l "match over" t %s -STARTLINE M {"CG area" format bbox}}'
         % q("The region the match measures. CG area (set by the fit, keeps the sky out of it); the "
             "format; or the whole bbox when the plate has overscan."))
+    add('addUserKnob {7 match_fill +INVISIBLE}')
+    add('match_fill 0.5')
     add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
     add('match_box {0 0 0 0}')
     add('addUserKnob {26 readout_div l Readout}')
@@ -255,14 +257,25 @@ def nodes():
         # area (no sky in the stats).
         ("MLPrep", "Expression", ["WithDepth"],
          ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
-          "channel0 rgba", "expr0 %s" % q("min(parent.ml_flip ? 1 - m : m, parent.sky_ml)"),
+          "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
+          "temp_name2 k", "temp_expr2 %s" % q("d < parent.sky_ml && d == d"),
+          "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 k ? d : 0",
+          "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 k",
+          "channel2 none", "channel3 none"]),
+        # The sky gets the blurred ML round it (a linear blur of the non-sky ML only), so it moves
+        # with the model's drift like the rest and doesn't drag the match.
+        ("MLBlur", "Blur", ["MLPrep"],
+         ["channels {rgba.red rgba.green -rgba.blue none}", "size {{input.width/8}}"]),
+        ("MLFill", "MergeExpression", ["MLPrep", "MLBlur"],
+         ["inputs 2", "channel0 rgba", "expr0 %s" % q(
+             "B.green > 0.5 ? B.red : A.green > 1e-6 ? A.red/A.green : parent.match_fill"),
           "channel1 none", "channel2 none", "channel3 none"]),
-        ("HoldFrame", "FrameHold", ["MLPrep"], ["firstFrame {{parent.hold_frame}}"]),
-        ("Transfer", "ColorTransfer", ["MLPrep", "HoldFrame"],
+        ("HoldFrame", "FrameHold", ["MLFill"], ["firstFrame {{parent.hold_frame}}"]),
+        ("Transfer", "ColorTransfer", ["MLFill", "HoldFrame"],
          ["inputs 2", "ROI {%s}" % " ".join(
              '{"parent.match_over == 0 ? parent.match_box.%s : parent.match_over == 1 ? format.%s : bbox.%s"}'
              % (c, c, c) for c in "xyrt")]),
-        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
+        ("MatchSwitch", "Switch", ["MLFill", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
         # The remap: only knob values, no Python, so it renders anywhere. B is the plate (its
         # channels pass through), A the (matched) ML in red; the sky stays sky.
         ("Remap", "MergeExpression", ["WithDepth", "MatchSwitch"],
@@ -299,7 +312,7 @@ def nodes():
 
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
-    ("Match to hold frame", 0x4a4a6aff, r"WithDepth|MLPrep|HoldFrame|Transfer|MatchSwitch"),
+    ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Blur|Fill)|HoldFrame|Transfer|MatchSwitch"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),

@@ -203,6 +203,15 @@ def _set_box(n, pairs, w, h):
                              (max(xs) + 1) / float(w) * W, (1.0 - min(rs) / float(h)) * H])
 
 
+def _set_fill(n, ml, flip):
+    """Mean ML (not sky) on the hold frame: match to hold frame puts the sky at it."""
+    sky = n["sky_ml"].value()
+    v = [(1.0 - x) if flip else x for x in ml if x == x and abs(x) < 1e9]
+    v = [x for x in v if x < sky]
+    if v:
+        n["match_fill"].setValue(sum(v) / len(v))
+
+
 def _html(rows):
     """Detail rows as a narrow two-column table, so long lines wrap inside the panel."""
     out = ["<table width=460 cellspacing=2>"]
@@ -289,6 +298,7 @@ def _fit(n):
         time.time() - t0)))
     n["hold_frame"].setValue(f)
     _set_box(n, pairs, w, h)
+    _set_fill(n, ml, flip)
     return _show(n, "Fitted at frame %d: %s." % (f, _err(rows)), rows)
 
 
@@ -340,7 +350,7 @@ def _analyze(n):
             flip, inv = fl, iv
             per.append((f, pairs))
             if last is None or abs(f - here) < abs(last[2] - here):
-                last = (cg, pairs, f, w, h)
+                last = (cg, pairs, f, w, h, ml)
     finally:
         if task is not None:
             del task
@@ -372,7 +382,7 @@ def _analyze(n):
     finally:
         undo.end()
     # Points and readout on the analysed frame nearest the current one.
-    cg, pairs, f_r, w, h = last
+    cg, pairs, f_r, w, h, ml_r = last
     a, b = n["ml_gain"].getValueAt(f_r), n["ml_offset"].getValueAt(f_r)
     fixed = apply_gain(pairs, a, b)
     keep = [abs(evaluate(knots, p[0]) / p[1] - 1) < 0.1 for p in fixed]
@@ -403,6 +413,7 @@ def _analyze(n):
     rows = head + rows
     n["hold_frame"].setValue(f_r)
     _set_box(n, pairs, w, h)
+    _set_fill(n, ml_r, flip)
     nk = "no keys" if not keys else "%d key%s" % (len(keys), "" if len(keys) == 1 else "s")
     return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%." % (
         frames[0], frames[-1], nk, worst[1], 100 * worst[0]), rows)
