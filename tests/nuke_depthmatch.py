@@ -277,13 +277,14 @@ def main():
     check(not node["match_hold"].value(), "analyze with keys turns match to hold frame off")
     ek = node["error_pct"].animation(0).keys() if node["error_pct"].isAnimated() else []
     dk = node["drift_pct"].animation(0).keys() if node["drift_pct"].isAnimated() else []
-    check(len(ek) == 50 and len(dk) == 50, "analyze keys error % and drift % on every frame read (%d, %d)"
+    check(len(ek) == 50 and len(dk) == 50, "analyze keys error %% and drift %% on every frame read (%d, %d)"
           % (len(ek), len(dk)))
-    d30, e30 = node["drift_pct"].getValueAt(30), node["error_pct"].getValueAt(30)
-    print("frame 30: drift %.2f%%, error %.2f%%; frame 10: drift %.2f%%, error %.2f%%" % (
-        d30, e30, node["drift_pct"].getValueAt(10), node["error_pct"].getValueAt(10)))
-    check(e30 < d30 and e30 < 3.0, "after the ML's step the keys bring the error under the drift (%.2f%% < %.2f%%)"
-          % (e30, d30))
+    dmax = max(k.y for k in dk)
+    emax = max(k.y for k in ek)
+    print("drift up to %.2f%%, error up to %.2f%%; frame 10: drift %.2f%%, error %.2f%%" % (
+        dmax, emax, node["drift_pct"].getValueAt(10), node["error_pct"].getValueAt(10)))
+    check(emax < 3.0 and dmax > 3 * emax, "the curves show the ML's drift and the keys removing it "
+          "(drift up to %.2f%%, error up to %.2f%%)" % (dmax, emax))
     dt = time.time() - t
     print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top width=60>", "")
           .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))
@@ -324,6 +325,8 @@ def main():
     nuke.frame(22)
     run_code(node, "fit_button")
     check(int(node["hold_frame"].value()) == 22, "fit to CG sets the hold frame (%d)" % node["hold_frame"].value())
+    check(not node["error_pct"].isAnimated() and not node["drift_pct"].isAnimated(),
+          "fit to CG clears the error and drift curves")
     print(node["readout"].value())
     e_fit_off = err_at(22, H // 2)
     e_off = err_at(30, H // 2)

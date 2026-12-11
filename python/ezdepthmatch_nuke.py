@@ -396,7 +396,6 @@ def _analyze(n):
     fixed = apply_gain(pairs, a, b)
     keep = [abs(evaluate(knots, p[0]) / p[1] - 1) < 0.1 for p in fixed]
     _set_points(n, pick_points(knots, fixed, keep), w, h)
-    # Worst frame with the keys as rendered.
     # Worst frame with the keys as rendered, and the error / drift curves over the shot.
     worst = (0.0, per[0][0])
     curves = []
