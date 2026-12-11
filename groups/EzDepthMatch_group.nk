@@ -243,7 +243,7 @@ push $N1a700003
   temp_name2 k
   temp_expr2 "d < parent.sky_ml && d == d"
   channel0 {rgba.red -rgba.green -rgba.blue none}
-  expr0 k ? d : 0
+  expr0 "k ? d : 0"
   channel1 {-rgba.red rgba.green -rgba.blue none}
   expr1 k
   channel2 none
@@ -308,24 +308,24 @@ push $N1a700009
   ypos 468
  }
 set N1a70000a [stack 0]
-push $N1a700007
+push $N1a700004
  Dot {
-  name LayoutDot6
-  xpos 446
-  ypos 363
+  name LayoutDot7
+  xpos 266
+  ypos 243
  }
 set N1a70000b [stack 0]
 push $N1a70000b
  Dot {
-  name LayoutDot7
-  xpos 446
+  name LayoutDot8
+  xpos 266
   ypos 510
  }
 set N1a70000c [stack 0]
 push $N1a70000a
  Dot {
-  name LayoutDot22
-  xpos 394
+  name LayoutDot3
+  xpos 214
   ypos 471
  }
 set N1a70000d [stack 0]
@@ -335,28 +335,28 @@ push $N1a70000c
   inputs 2
   which {{parent.match_hold}}
   name MatchSwitch
-  xpos 360
+  xpos 180
   ypos 528
   label "match to hold frame"
  }
 set N1a70000e [stack 0]
 push $N1a70000e
  Dot {
-  name LayoutDot8
-  xpos 470
+  name LayoutDot9
+  xpos 290
   ypos 531
  }
 set N1a70000f [stack 0]
 push $N1a70000f
  Dot {
-  name LayoutDot9
-  xpos 470
+  name LayoutDot10
+  xpos 290
   ypos 678
  }
 set N1a700010 [stack 0]
 push $N1a700010
  Dot {
-  name LayoutDot10
+  name LayoutDot11
   xpos 124
   ypos 678
  }
@@ -385,42 +385,42 @@ push $N1a700003
 set N1a700012 [stack 0]
 push $N1a700012
  Dot {
-  name LayoutDot11
+  name LayoutDot12
   xpos 110
   ypos 699
  }
 set N1a700013 [stack 0]
 push $N1a700013
  Dot {
-  name LayoutDot12
+  name LayoutDot13
   xpos 110
   ypos 873
  }
 set N1a700014 [stack 0]
 push $N1a700014
  Dot {
-  name LayoutDot13
+  name LayoutDot14
   xpos 214
   ypos 873
  }
 set N1a700015 [stack 0]
 push $N1a700001
  Dot {
-  name LayoutDot14
-  xpos 266
+  name LayoutDot15
+  xpos 314
   ypos 3
  }
 set N1a700016 [stack 0]
 push $N1a700016
  Dot {
-  name LayoutDot15
-  xpos 266
+  name LayoutDot16
+  xpos 314
   ypos 903
  }
 set N1a700017 [stack 0]
 push $N1a700017
  Dot {
-  name LayoutDot16
+  name LayoutDot17
   xpos 232
   ypos 903
  }
@@ -459,21 +459,21 @@ push $N1a700012
 set N1a70001a [stack 0]
 push $N1a700000
  Dot {
-  name LayoutDot3
+  name LayoutDot4
   xpos 86
   ypos 3
  }
 set N1a70001b [stack 0]
 push $N1a70001b
  Dot {
-  name LayoutDot4
+  name LayoutDot5
   xpos 86
   ypos 1191
  }
 set N1a70001c [stack 0]
 push $N1a70001c
  Dot {
-  name LayoutDot5
+  name LayoutDot6
   xpos 394
   ypos 1191
  }
@@ -494,14 +494,14 @@ push $N1a70001d
 set N1a70001e [stack 0]
 push $N1a700017
  Dot {
-  name LayoutDot17
-  xpos 266
+  name LayoutDot18
+  xpos 314
   ypos 1221
  }
 set N1a70001f [stack 0]
 push $N1a70001f
  Dot {
-  name LayoutDot18
+  name LayoutDot19
   xpos 214
   ypos 1221
  }
@@ -522,21 +522,21 @@ push $N1a700020
 set N1a700021 [stack 0]
 push $N1a700002
  Dot {
-  name LayoutDot19
-  xpos 494
+  name LayoutDot20
+  xpos 446
   ypos 3
  }
 set N1a700022 [stack 0]
 push $N1a700022
  Dot {
-  name LayoutDot20
-  xpos 494
+  name LayoutDot21
+  xpos 446
   ypos 1251
  }
 set N1a700023 [stack 0]
 push $N1a700023
  Dot {
-  name LayoutDot21
+  name LayoutDot22
   xpos 574
   ypos 1251
  }

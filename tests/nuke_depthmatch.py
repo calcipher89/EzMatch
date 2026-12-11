@@ -320,7 +320,7 @@ def main():
           % (100 * e_fit_off, 100 * e_fit_on, 100 * e_off, 100 * e_on))
     check(abs(e_fit_on - e_fit_off) <= 0.003, "on the hold frame the match changes little (%.2f%% vs %.2f%%)"
           % (100 * e_fit_on, 100 * e_fit_off))
-    check(e_on <= 0.5 * e_off, "frame 30 after the ML's step: error halved or better (%.2f%% -> %.2f%%)"
+    check(e_on <= 0.25 * e_off, "frame 30 after the ML's step: error cut to a quarter or better (%.2f%% -> %.2f%%)"
           % (100 * e_off, 100 * e_on))
     o2 = render(node, 30, "all")
     bad = 0

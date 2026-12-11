@@ -259,7 +259,7 @@ def nodes():
          ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
           "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
           "temp_name2 k", "temp_expr2 %s" % q("d < parent.sky_ml && d == d"),
-          "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 k ? d : 0",
+          "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("k ? d : 0"),
           "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 k",
           "channel2 none", "channel3 none"]),
         # The sky gets the blurred ML round it (a linear blur of the non-sky ML only), so it moves
@@ -275,7 +275,7 @@ def nodes():
          ["inputs 2", "ROI {%s}" % " ".join(
              '{"parent.match_over == 0 ? parent.match_box.%s : parent.match_over == 1 ? format.%s : bbox.%s"}'
              % (c, c, c) for c in "xyrt")]),
-        ("MatchSwitch", "Switch", ["MLFill", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
+        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
         # The remap: only knob values, no Python, so it renders anywhere. B is the plate (its
         # channels pass through), A the (matched) ML in red; the sky stays sky.
         ("Remap", "MergeExpression", ["WithDepth", "MatchSwitch"],
