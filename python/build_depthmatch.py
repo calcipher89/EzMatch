@@ -147,17 +147,19 @@ def knob_lines():
              "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
-        % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's remapped "
-            "depth to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
+        % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
+            "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
             "the frame they read). Best on shots whose depth range stays about the same."))
     add('match_hold true')
     add('addUserKnob {3 hold_frame l "hold frame" t %s -STARTLINE}'
         % q("The frame the match holds to. Set by fit to CG, fit from points and analyze range; type to "
             "change."))
     add('hold_frame 1')
-    add('addUserKnob {4 roi_bbox l "match over" t %s -STARTLINE M {format bbox}}'
-        % q("The region the ColorTransfer measures: the format, or the whole bbox when the plate has "
-            "overscan."))
+    add('addUserKnob {4 match_over l "match over" t %s -STARTLINE M {"CG area" format bbox}}'
+        % q("The region the match measures. CG area (set by the fit, keeps the sky out of it); the "
+            "format; or the whole bbox when the plate has overscan."))
+    add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
+    add('match_box {0 0 0 0}')
     add('addUserKnob {26 readout_div l Readout}')
     add('addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}')
     add('addUserKnob {20 details l "readout details" n 1}')
@@ -247,28 +249,36 @@ def nodes():
         ("cg", "Input", [], ["inputs 0", "number 1"]),
         ("matte", "Input", [], ["inputs 0", "number 2"]),
         ("WithDepth", "AddChannels", ["ml"], ["channels depth"]),
-        # The remap: only knob values, no Python, so it renders anywhere.
-        ("Remap", "Expression", ["WithDepth"],
+        # Match to hold frame, in ML space (where the model's drift is a gain and offset, so a
+        # mean/std match undoes it): the ML (flipped, sky clamped) grey in rgba (ColorTransfer
+        # gives only red valid on grey), matched to its levels on the hold frame over the CG's
+        # area (no sky in the stats).
+        ("MLPrep", "Expression", ["WithDepth"],
          ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
-          "temp_name1 d", "temp_expr1 %s" % q("min(parent.ml_flip ? 1 - m : m, parent.sky_ml)*parent.ml_gain + "
-                                              "parent.ml_offset"),
+          "channel0 rgba", "expr0 %s" % q("min(parent.ml_flip ? 1 - m : m, parent.sky_ml)"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        ("HoldFrame", "FrameHold", ["MLPrep"], ["firstFrame {{parent.hold_frame}}"]),
+        ("Transfer", "ColorTransfer", ["MLPrep", "HoldFrame"],
+         ["inputs 2", "ROI {%s}" % " ".join(
+             '{"parent.match_over == 0 ? parent.match_box.%s : parent.match_over == 1 ? format.%s : bbox.%s"}'
+             % (c, c, c) for c in "xyrt")]),
+        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
+        # The remap: only knob values, no Python, so it renders anywhere. B is the plate (its
+        # channels pass through), A the (matched) ML in red; the sky stays sky.
+        ("Remap", "MergeExpression", ["WithDepth", "MatchSwitch"],
+         ["inputs 2",
+          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
+          "temp_name1 d", "temp_expr1 %s" % q(
+              "(min(parent.ml_flip ? 1 - m : m, parent.sky_ml) >= parent.sky_ml || A.red != A.red ? "
+              "parent.sky_ml : min(A.red, parent.sky_ml))*"
+              "(parent.match_hold ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
+              "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset)"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
-        # Match to hold frame: ColorTransfer the remapped depth (grey in rgba: only red comes
-        # out valid) to its levels on the frame the fit read, then back into depth.Z.
-        ("DepthToRGBA", "Expression", ["Remap"],
-         ["channel0 rgba", "expr0 depth.Z", "channel1 none", "channel2 none", "channel3 none"]),
-        ("HoldFrame", "FrameHold", ["DepthToRGBA"], ["firstFrame {{parent.hold_frame}}"]),
-        ("Transfer", "ColorTransfer", ["DepthToRGBA", "HoldFrame"],
-         ["inputs 2", "ROI {%s}" % " ".join('{"parent.roi_bbox ? bbox.%s : format.%s"}' % (c, c) for c in "xyrt")]),
-        ("Matched", "MergeExpression", ["Remap", "Transfer"],
-         ["inputs 2", "channel0 depth", "expr0 %s" % q("A.red == A.red ? A.red : B.depth.Z"),
-          "channel1 none", "channel2 none", "channel3 none"]),
-        ("MatchSwitch", "Switch", ["Remap", "Matched"], ["inputs 2", "which {{parent.match_hold}}"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
-        ("ErrorView", "MergeExpression", ["MatchSwitch", "cg"],
+        ("ErrorView", "MergeExpression", ["Remap", "cg"],
          ["inputs 2",
           "temp_name0 c", "temp_expr0 %s" % q(cg_val),
           "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
@@ -278,7 +288,7 @@ def nodes():
           "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
           "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["MatchSwitch", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
+        ("ViewOutput", "Switch", ["Remap", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
         ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
@@ -289,8 +299,8 @@ def nodes():
 
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
-    ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"WithDepth|Remap"),
-    ("Match to hold frame", 0x4a4a6aff, r"DepthToRGBA|HoldFrame|Transfer|Matched|MatchSwitch"),
+    ("Match to hold frame", 0x4a4a6aff, r"WithDepth|MLPrep|HoldFrame|Transfer|MatchSwitch"),
+    ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),

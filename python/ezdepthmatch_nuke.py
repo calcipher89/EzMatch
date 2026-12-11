@@ -190,6 +190,19 @@ def _set_points(n, pts, w, h):
             show_handle(n, i + 1, False)
 
 
+def _set_box(n, pairs, w, h):
+    """The CG's area (where the fit read pairs), in the plate's pixels: what match to hold frame
+    measures, so the sky stays out of its stats."""
+    if not pairs:
+        return
+    src = n.input(0)
+    W, H = float(src.width()), float(src.height())
+    xs = [p[2] for p in pairs]
+    rs = [p[3] for p in pairs]
+    n["match_box"].setValue([min(xs) / float(w) * W, (1.0 - (max(rs) + 1) / float(h)) * H,
+                             (max(xs) + 1) / float(w) * W, (1.0 - min(rs) / float(h)) * H])
+
+
 def _html(rows):
     """Detail rows as a narrow two-column table, so long lines wrap inside the panel."""
     out = ["<table width=460 cellspacing=2>"]
@@ -275,6 +288,7 @@ def _fit(n):
         f, n["ml_chan"].value(), "1" if flip else "0", n["cg_chan"].value(), "1/Z" if inv else "Z",
         time.time() - t0)))
     n["hold_frame"].setValue(f)
+    _set_box(n, pairs, w, h)
     return _show(n, "Fitted at frame %d: %s." % (f, _err(rows)), rows)
 
 
@@ -388,6 +402,7 @@ def _analyze(n):
             ("frame", "the lines below are for frame %d." % f_r)]
     rows = head + rows
     n["hold_frame"].setValue(f_r)
+    _set_box(n, pairs, w, h)
     nk = "no keys" if not keys else "%d key%s" % (len(keys), "" if len(keys) == 1 else "s")
     return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%." % (
         frames[0], frames[-1], nk, worst[1], 100 * worst[0]), rows)
