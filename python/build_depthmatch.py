@@ -166,8 +166,11 @@ def knob_lines():
         % q("The region the match measures. CG area (set by the fit, keeps the sky out of it); the "
             "format; or the whole bbox when the plate has overscan."))
     add('addUserKnob {4 fill_with l "sky fill" t %s +STARTLINE M {inpaint blur}}'
-        % q("How the sky is filled for the match (so its fixed value doesn't drag it): inpaint (Inpaint2, "
-            "even, needs NukeX on the farm) or blur (a normalised blur, any Nuke)."))
+        % q("How the sky is filled for the match (so its fixed value doesn't drag it). blur (default): a "
+            "normalised blur, mid values that drift with the model like the ground does; tested best (16% -> "
+            "2% on a x1.08 ML step). inpaint: Inpaint2 (NukeX), looks more even but carries the horizon's "
+            "near-1 ML up the sky, which drifts less and holds the match back (16% -> 4.8%)."))
+    add('fill_with blur')
     add('addUserKnob {7 match_fill +INVISIBLE}')
     add('match_fill 0.5')
     add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
@@ -273,7 +276,7 @@ def nodes():
           "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 k",
           "channel2 none", "channel3 alpha", "expr3 k"]),
         # The sky gets filled from the ML round it, so it moves with the model's drift like the
-        # rest and doesn't drag the match: Inpaint2 (NukeX) by default, or a normalised blur.
+        # rest and doesn't drag the match: a normalised blur by default, or Inpaint2 (NukeX).
         # The sky gets the blurred ML round it (a linear blur of the non-sky ML only), so it moves
         # with the model's drift like the rest and doesn't drag the match.
         ("MLBlur", "Blur", ["MLPrep"],

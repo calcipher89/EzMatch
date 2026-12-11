@@ -337,11 +337,11 @@ def main():
           % (100 * e_fit_off, 100 * e_fit_on, 100 * e_off, 100 * e_on))
     check(abs(e_fit_on - e_fit_off) <= 0.003, "on the hold frame the match changes little (%.2f%% vs %.2f%%)"
           % (100 * e_fit_on, 100 * e_fit_off))
-    node["fill_with"].setValue("blur")
-    e_blur = err_at(30, H // 2)
     node["fill_with"].setValue("inpaint")
-    print("sky fill: inpaint %.2f%%, blur %.2f%%" % (100 * e_on, 100 * e_blur))
-    check(e_blur <= 0.25 * e_off, "sky fill blur works too (%.2f%%)" % (100 * e_blur))
+    e_inp = err_at(30, H // 2)
+    node["fill_with"].setValue("blur")
+    print("sky fill: blur %.2f%%, inpaint %.2f%%" % (100 * e_on, 100 * e_inp))
+    check(e_inp <= 0.5 * e_off, "sky fill inpaint works too, error halved (%.2f%%)" % (100 * e_inp))
     check(e_on <= 0.25 * e_off, "frame 30 after the ML's step: error cut to a quarter or better (%.2f%% -> %.2f%%)"
           % (100 * e_off, 100 * e_on))
     o2 = render(node, 30, "all")

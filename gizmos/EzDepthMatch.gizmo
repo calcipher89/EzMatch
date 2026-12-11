@@ -34,7 +34,8 @@ Gizmo {
  addUserKnob {3 hold_frame l "hold frame" t "The frame the match holds to. Set by fit to CG, fit from points and analyze range; type to change." -STARTLINE}
  hold_frame 1
  addUserKnob {4 match_over l "match over" t "The region the match measures. CG area (set by the fit, keeps the sky out of it); the format; or the whole bbox when the plate has overscan." -STARTLINE M {"CG area" format bbox}}
- addUserKnob {4 fill_with l "sky fill" t "How the sky is filled for the match (so its fixed value doesn't drag it): inpaint (Inpaint2, even, needs NukeX on the farm) or blur (a normalised blur, any Nuke)." +STARTLINE M {inpaint blur}}
+ addUserKnob {4 fill_with l "sky fill" t "How the sky is filled for the match (so its fixed value doesn't drag it). blur (default): a normalised blur, mid values that drift with the model like the ground does; tested best (16% -> 2% on a x1.08 ML step). inpaint: Inpaint2 (NukeX), looks more even but carries the horizon's near-1 ML up the sky, which drifts less and holds the match back (16% -> 4.8%)." +STARTLINE M {inpaint blur}}
+ fill_with blur
  addUserKnob {7 match_fill +INVISIBLE}
  match_fill 0.5
  addUserKnob {15 match_box l "CG area" +INVISIBLE}
