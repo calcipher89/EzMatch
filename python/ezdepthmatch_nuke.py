@@ -290,15 +290,15 @@ def _fit(n):
         _set_gains(n, {}, [])
         n["curve"].setValue(curve_text(knots))
         _set_points(n, pick_points(knots, pairs, kept), w, h)
+        n["hold_frame"].setValue(f)
+        _set_box(n, pairs, w, h)
+        _set_fill(n, ml, flip)
     finally:
         undo.end()
     rows = report(knots, pairs, kept, w, h, regions(cg, w, h, inv), _units(n))
     rows.insert(0, ("read", "frame %d: ML %s (%s is near), CG %s as %s; %.1f s." % (
         f, n["ml_chan"].value(), "1" if flip else "0", n["cg_chan"].value(), "1/Z" if inv else "Z",
         time.time() - t0)))
-    n["hold_frame"].setValue(f)
-    _set_box(n, pairs, w, h)
-    _set_fill(n, ml, flip)
     return _show(n, "Fitted at frame %d: %s." % (f, _err(rows)), rows)
 
 
@@ -379,10 +379,17 @@ def _analyze(n):
         _set_knots(n, knots)
         _set_gains(n, ab, keys)
         n["curve"].setValue(curve_text(knots))
+        # The keys follow the ML's drift frame by frame, so the hold-frame match (which renders
+        # with the hold frame's gain) is turned off when there are keys.
+        cg, pairs, f_r, w, h, ml_r = last
+        n["hold_frame"].setValue(f_r)
+        _set_box(n, pairs, w, h)
+        _set_fill(n, ml_r, flip)
+        if keys:
+            n["match_hold"].setValue(False)
     finally:
         undo.end()
     # Points and readout on the analysed frame nearest the current one.
-    cg, pairs, f_r, w, h, ml_r = last
     a, b = n["ml_gain"].getValueAt(f_r), n["ml_offset"].getValueAt(f_r)
     fixed = apply_gain(pairs, a, b)
     keep = [abs(evaluate(knots, p[0]) / p[1] - 1) < 0.1 for p in fixed]
@@ -410,13 +417,13 @@ def _analyze(n):
             ("keys", kt),
             ("worst", "frame %d: typical error %.1f%%." % (worst[1], 100 * worst[0])),
             ("frame", "the lines below are for frame %d." % f_r)]
+    if keys:
+        head.append(("match", "match to hold frame turned off: the keys follow the drift."))
     rows = head + rows
-    n["hold_frame"].setValue(f_r)
-    _set_box(n, pairs, w, h)
-    _set_fill(n, ml_r, flip)
     nk = "no keys" if not keys else "%d key%s" % (len(keys), "" if len(keys) == 1 else "s")
-    return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%." % (
-        frames[0], frames[-1], nk, worst[1], 100 * worst[0]), rows)
+    return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%%s." % (
+        frames[0], frames[-1], nk, worst[1], 100 * worst[0],
+        " (match to hold frame off)" if keys else ""), rows)
 
 
 def _sample_box(src, chan, X, Y, r=2):
@@ -466,6 +473,7 @@ def _fit_points(n):
             n["z_%d" % (i + 1)].clearAnimated()
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
+        n["hold_frame"].setValue(f)
     finally:
         undo.end()
     rows = [("points", "curve through %d point%s at frame %d%s." % (
@@ -474,7 +482,6 @@ def _fit_points(n):
     if len(knots) < len(samples):
         rows.append(("note", "%d points disagreed with their neighbours (farther CG but nearer ML) and were "
                              "merged." % (len(samples) - len(knots))))
-    n["hold_frame"].setValue(f)
     return _show(n, "Curve through %d point%s at frame %d%s." % (
         len(knots), "" if len(knots) == 1 else "s", f, " (some left out, see details)" if missed else ""), rows)
 

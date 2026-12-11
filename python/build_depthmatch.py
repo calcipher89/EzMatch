@@ -273,8 +273,8 @@ def nodes():
         ("HoldFrame", "FrameHold", ["MLFill"], ["firstFrame {{parent.hold_frame}}"]),
         ("Transfer", "ColorTransfer", ["MLFill", "HoldFrame"],
          ["inputs 2", "ROI {%s}" % " ".join(
-             '{"parent.match_over == 0 ? parent.match_box.%s : parent.match_over == 1 ? format.%s : bbox.%s"}'
-             % (c, c, c) for c in "xyrt")]),
+             '{"parent.match_over == 0 && parent.match_box.r > parent.match_box.x ? parent.match_box.%s : '
+             'parent.match_over == 2 ? bbox.%s : format.%s"}' % (c, c, c) for c in "xyrt")]),
         ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
         # The remap: only knob values, no Python, so it renders anywhere. B is the plate (its
         # channels pass through), A the (matched) ML in red; the sky stays sky.

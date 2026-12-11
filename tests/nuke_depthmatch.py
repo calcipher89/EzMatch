@@ -148,13 +148,16 @@ def main():
     print("loaded %s (%s) in %.1f s" % (node.name(), node["version"].value(), time.time() - t0))
     check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)), "a fresh node shows no handles")
     check(bool(node["match_hold"].value()), "match to hold frame is on by default")
+    o0 = render(node, 1)  # before any fit: the CG area is empty, so the match measures the format
+    v0 = [o0.sample("depth.Z", px + 0.5, py + 0.5) for py in range(20, H, 97) for px in range(13, W, 131)]
+    check(all(v == v for v in v0) and min(v0) < 0.9, "match on before a fit renders (no NaN, not all sky)")
     node["match_hold"].setValue(False)  # the Expression-made ML can't be held; tested on footage below
 
     t = time.time()
     g = run_code(node, "fit_button")
     print("fit in %.1f s" % (time.time() - t))
     print(node["curve"].value())
-    print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top>", "")
+    print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top width=60>", "")
           .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))
     check(time.time() - t < 10, "fit under 10 s (%.1f s)" % (time.time() - t))
     check(not node["ml_flip"].value() and node["cg_inverse"].value(), "ML direction and CG 1/Z read from the numbers")
@@ -268,10 +271,12 @@ def main():
     node["last_frame"].setValue(50)
     node["step"].setValue(1)
     node["keys"].setValue("auto")
+    node["match_hold"].setValue(True)
     t = time.time()
     run_code(node, "analyze_button")
+    check(not node["match_hold"].value(), "analyze with keys turns match to hold frame off")
     dt = time.time() - t
-    print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top>", "")
+    print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top width=60>", "")
           .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))
     keys = sorted(int(k.x) for k in node["ml_gain"].animation(0).keys()) if node["ml_gain"].isAnimated() else []
     print("analyze 50 frames in %.1f s; keys %s" % (dt, keys))

@@ -322,11 +322,17 @@ curve**. Past the farthest CG the last slope carries on; **far distance** caps i
 sky). Nearer than the nearest CG the curve carries on in log depth, so it never reaches 0.
 
 **match to hold frame** (on by default) evens out the ML's level changes from frame to frame: a
-ColorTransfer matches each frame's remapped depth to its levels on **hold frame**, which fit to
-CG, fit from points and analyze range set to the frame they read (type to change). **match over**
-picks the region it measures: the format, or the bbox for plates with overscan. Like any
-FrameHold, it needs ML from footage (a Read). For shimmer on moving objects, use a vector-based
-frame blend (e.g. VectorFrameBlend) after the node.
+ColorTransfer matches each frame's ML to its levels on **hold frame**, before the curve, and the
+curve then uses the hold frame's ml gain and offset. Fit to CG, fit from points and analyze range
+set the hold frame to the frame they read (type to change). It works on the ML, not on the
+remapped depth: the model's drift is a gain and offset on the ML, which a mean/std match undoes,
+while on depth the sky dominated the stats and turned it into an offset (no better in tests). The
+sky is filled with the blurred ML round it for the match, so it moves with the drift. **match
+over** picks the region it measures: CG area (set by the fit; the format until then), the
+format, or the bbox for plates with overscan. Analyze range turns it off when it sets keys, since
+the keys follow the drift frame by frame. Like any FrameHold, it needs ML from footage (a Read).
+For shimmer on moving objects, use a vector-based frame blend (e.g. VectorFrameBlend) after the
+node.
 
 ### Views
 
