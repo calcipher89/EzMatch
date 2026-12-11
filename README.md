@@ -35,6 +35,10 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.3.1: the sky is filled with Inpaint2 for the hold-frame match (more even than the
+blur, which stays as **sky fill: blur** for farms without NukeX); **drift %** now shows only the
+model's level drift (the keys' effect), 0 on a steady shot.
+
 EzDepthMatch 0.3.0: **match to hold frame** (a ColorTransfer to the depth's levels on the frame
 the fit read) replaces temporal smooth, which doubled edges on moving objects and motion blur; for
 that, use a vector-based frame blend after the node. The readout is one summary line, with the
@@ -285,7 +289,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.3.0): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.3.1): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
@@ -328,7 +332,8 @@ curve then uses the hold frame's ml gain and offset. Fit to CG, fit from points 
 set the hold frame to the frame they read (type to change). It works on the ML, not on the
 remapped depth: the model's drift is a gain and offset on the ML, which a mean/std match undoes,
 while on depth the sky dominated the stats and turned it into an offset (no better in tests). The
-sky is filled with the blurred ML round it for the match, so it moves with the drift. **match
+sky is filled from the ML round it for the match (**sky fill**: Inpaint2, needs NukeX; or a
+normalised blur), so it moves with the drift. **match
 over** picks the region it measures: CG area (set by the fit; the format until then), the
 format, or the bbox for plates with overscan. Analyze range turns it off when it sets keys, since
 the keys follow the drift frame by frame. Like any FrameHold, it needs ML from footage (a Read).
