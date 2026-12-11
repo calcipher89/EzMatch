@@ -117,8 +117,10 @@ def _clear_keys(n):
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
-    for k in ("ml_gain", "ml_offset"):
+    for k in ("ml_gain", "ml_offset", "error_pct", "drift_pct"):
         n[k].clearAnimated()
+        if k.endswith("_pct"):
+            n[k].setValue(0)
 
 
 def _set_knots(n, knots):
@@ -395,12 +397,29 @@ def _analyze(n):
     keep = [abs(evaluate(knots, p[0]) / p[1] - 1) < 0.1 for p in fixed]
     _set_points(n, pick_points(knots, fixed, keep), w, h)
     # Worst frame with the keys as rendered.
+    # Worst frame with the keys as rendered, and the error / drift curves over the shot.
     worst = (0.0, per[0][0])
+    curves = []
     for f, ps in per:
         a, b = n["ml_gain"].getValueAt(f), n["ml_offset"].getValueAt(f)
         e = median([abs(evaluate(knots, a * p[0] + b) - p[1]) / p[1] for p in ps])
+        dr = median([abs(evaluate(knots, p[0]) - p[1]) / p[1] for p in ps])
+        curves.append((f, e, dr))
         if e > worst[0]:
             worst = (e, f)
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch error curves")
+    try:
+        for name, i in (("error_pct", 1), ("drift_pct", 2)):
+            k = n[name]
+            k.clearAnimated()
+            k.setAnimated()
+            for c in curves:
+                k.setValueAt(round(100.0 * c[i], 3), c[0])
+            for an in k.animations():
+                an.changeInterpolation(an.keys(), nuke.LINEAR)
+    finally:
+        undo.end()
     rows = report(knots, fixed, keep, w, h, regions(cg, w, h, inv), _units(n))
     rows = [r for r in rows if r[0] != "fit"]
     if mode == 2:

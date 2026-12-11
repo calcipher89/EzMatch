@@ -146,6 +146,14 @@ def knob_lines():
         % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
              "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
+    add('addUserKnob {7 error_pct l "error %%" t %s +STARTLINE R 0 20}'
+        % q("Set by analyze range, keyed on every frame it read: the typical depth error vs the CG with the "
+            "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
+            "shot."))
+    add('addUserKnob {7 drift_pct l "drift %%" t %s -STARTLINE R 0 20}'
+        % q("Set by analyze range: the typical depth error on each frame read without the ML gain/offset keys, "
+            "i.e. how far the model's ML drifts from the shot's curve. Compare with error % in the Curve "
+            "Editor."))
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
         % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
             "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "

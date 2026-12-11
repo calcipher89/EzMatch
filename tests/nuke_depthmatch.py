@@ -275,6 +275,15 @@ def main():
     t = time.time()
     run_code(node, "analyze_button")
     check(not node["match_hold"].value(), "analyze with keys turns match to hold frame off")
+    ek = node["error_pct"].animation(0).keys() if node["error_pct"].isAnimated() else []
+    dk = node["drift_pct"].animation(0).keys() if node["drift_pct"].isAnimated() else []
+    check(len(ek) == 50 and len(dk) == 50, "analyze keys error % and drift % on every frame read (%d, %d)"
+          % (len(ek), len(dk)))
+    d30, e30 = node["drift_pct"].getValueAt(30), node["error_pct"].getValueAt(30)
+    print("frame 30: drift %.2f%%, error %.2f%%; frame 10: drift %.2f%%, error %.2f%%" % (
+        d30, e30, node["drift_pct"].getValueAt(10), node["error_pct"].getValueAt(10)))
+    check(e30 < d30 and e30 < 3.0, "after the ML's step the keys bring the error under the drift (%.2f%% < %.2f%%)"
+          % (e30, d30))
     dt = time.time() - t
     print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top width=60>", "")
           .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))

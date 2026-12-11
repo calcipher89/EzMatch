@@ -38,7 +38,8 @@ camera or the handles.
 EzDepthMatch 0.3.0: **match to hold frame** (a ColorTransfer to the depth's levels on the frame
 the fit read) replaces temporal smooth, which doubled edges on moving objects and motion blur; for
 that, use a vector-based frame blend after the node. The readout is one summary line, with the
-rest under **readout details**.
+rest under **readout details**. Analyze range keys **error %** and **drift %** on every frame it
+reads, so the Curve Editor shows the error over the shot.
 
 EzDepthMatch 0.2.1: ML and CG channels are single channel menus, like Shuffle's (no text field).
 
