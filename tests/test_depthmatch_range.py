@@ -1,5 +1,5 @@
 """EzDepthMatch over a frame range (round 2): the ML's per-frame drift as a gain and offset,
-automatic key frames, sample points and the temporal filter, on synthetic sequences.
+automatic key frames and sample points, on synthetic sequences.
 
     python3 tests/test_depthmatch_range.py
 
@@ -7,10 +7,8 @@ Targets (planner r2): 100 frames with 3 drift steps of +-10% and 0.5% noise give
 8 keys (the ends, and two round each step, since keys interpolate straight), all at the ends or
 within one step of a step, and every frame's curve error median <= 1.5%,
 p90 <= 3%; a steady ML gives no keys; each point's pixel is within 0.02 ML and 4% depth (160-wide grid) of its
-point; a fit through the points is within 2% of the automatic curve; the temporal filter cuts a
-still pixel's shimmer by 40% or more and leaves a moving edge alone."""
+point; a fit through the points is within 2% of the automatic curve."""
 import os
-import random
 import sys
 import time
 
@@ -125,29 +123,6 @@ def main():
     e = [abs(L.evaluate(k4, p[0]) - L.evaluate(k3, p[0])) / L.evaluate(k3, p[0]) for p in ps0]
     print("  fit from %d points vs automatic: median %.2f%%" % (len(k4), 100 * L.median(e)))
     check(L.median(e) <= 0.02, "fit through the points within 2% of the automatic curve")
-
-    print("\n4. Temporal filter (threshold 6%)")
-    rnd = random.Random(3)
-    still = [100.0 * (1 + rnd.gauss(0, 0.01)) for _ in range(400)]
-    out = [L.temporal_smooth(still[i - 1], still[i], still[i + 1], 0.06) for i in range(1, len(still) - 1)]
-
-    def std(v):
-        m = sum(v) / len(v)
-        return (sum((x - m) ** 2 for x in v) / len(v)) ** 0.5
-    cut = 1 - std(out) / std(still[1:-1])
-    print("  still pixel shimmer: %.2f%% -> %.2f%% (cut %.0f%%)" % (std(still) , std(out), 100 * cut))
-    check(cut >= 0.40, "still pixel shimmer cut by 40% or more")
-    out3 = [L.temporal_smooth_n(still[i], [(still[i - k], still[i + k]) for k in (1, 2, 3)], 0.06)
-            for i in range(3, len(still) - 3)]
-    cut3 = 1 - std(out3) / std(still[3:-3])
-    print("  3 frames each side: cut %.0f%%" % (100 * cut3))
-    check(cut3 > cut, "3 frames each side cut more than 1 (%.0f%% > %.0f%%)" % (100 * cut3, 100 * cut))
-    edge3 = L.temporal_smooth_n(100.0, [(30.0, 30.0), (30.0, 30.0), (30.0, 30.0)], 0.06)
-    check(edge3 == 100.0, "3 frames each side leaves a moving edge alone")
-    edge = L.temporal_smooth(30.0, 100.0, 30.0, 0.06)
-    check(edge == 100.0, "a moving edge (100 between 30s) is left alone")
-    half = L.temporal_smooth(103.0, 100.0, 97.0, 0.06)
-    check(abs(half - 100.0) <= 4.0, "change bounded by the threshold")
 
     print("\nFAILED: %d" % len(FAILS) if FAILS else "\nall passed")
     for f in FAILS:

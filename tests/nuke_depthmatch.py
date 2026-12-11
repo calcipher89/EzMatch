@@ -147,12 +147,17 @@ def main():
     node.setInput(1, cg)
     print("loaded %s (%s) in %.1f s" % (node.name(), node["version"].value(), time.time() - t0))
     check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)), "a fresh node shows no handles")
+    check(bool(node["match_hold"].value()), "match to hold frame is on by default")
+    o0 = render(node, 1)  # before any fit: the CG area is empty, so the match measures the format
+    v0 = [o0.sample("depth.Z", px + 0.5, py + 0.5) for py in range(20, H, 97) for px in range(13, W, 131)]
+    check(all(v == v for v in v0) and min(v0) < 0.9, "match on before a fit renders (no NaN, not all sky)")
+    node["match_hold"].setValue(False)  # the Expression-made ML can't be held; tested on footage below
 
     t = time.time()
     g = run_code(node, "fit_button")
     print("fit in %.1f s" % (time.time() - t))
     print(node["curve"].value())
-    print(node["readout"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top>", "")
+    print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top width=60>", "")
           .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))
     check(time.time() - t < 10, "fit under 10 s (%.1f s)" % (time.time() - t))
     check(not node["ml_flip"].value() and node["cg_inverse"].value(), "ML direction and CG 1/Z read from the numbers")
@@ -228,7 +233,7 @@ def main():
         vis1 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
         run_code(node, "points_button")
         vis2 = [i for i in range(12) if not node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE)]
-        check(vis1 == vis0 and vis2 == vis0 and "left out" in node["readout"].value(),
+        check(vis1 == vis0 and vis2 == vis0 and "left out" in node["readout_details"].value(),
               "fit from points twice with a handle in the sky keeps all %d handles" % len(vis0))
     finally:
         nuke.thisNode, nuke.thisKnob = old0
@@ -266,10 +271,22 @@ def main():
     node["last_frame"].setValue(50)
     node["step"].setValue(1)
     node["keys"].setValue("auto")
+    node["match_hold"].setValue(True)
     t = time.time()
     run_code(node, "analyze_button")
+    check(not node["match_hold"].value(), "analyze with keys turns match to hold frame off")
+    ek = node["error_pct"].animation(0).keys() if node["error_pct"].isAnimated() else []
+    dk = node["drift_pct"].animation(0).keys() if node["drift_pct"].isAnimated() else []
+    check(len(ek) == 50 and len(dk) == 50, "analyze keys error %% and drift %% on every frame read (%d, %d)"
+          % (len(ek), len(dk)))
+    dmax = max(k.y for k in dk)
+    emax = max(k.y for k in ek)
+    print("drift up to %.2f%%, error up to %.2f%%; frame 10: drift %.2f%%, error %.2f%%" % (
+        dmax, emax, node["drift_pct"].getValueAt(10), node["error_pct"].getValueAt(10)))
+    check(emax < 3.0 and dmax > 3 * emax, "the curves show the ML's drift and the keys removing it "
+          "(drift up to %.2f%%, error up to %.2f%%)" % (dmax, emax))
     dt = time.time() - t
-    print(node["readout"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top>", "")
+    print(node["readout_details"].value().replace("</tr>", "\n").replace("<tr>", "").replace("<td valign=top width=60>", "")
           .replace("</td>", " ").replace("<b>", "").replace("</b>", ""))
     keys = sorted(int(k.x) for k in node["ml_gain"].animation(0).keys()) if node["ml_gain"].isAnimated() else []
     print("analyze 50 frames in %.1f s; keys %s" % (dt, keys))
@@ -291,44 +308,46 @@ def main():
     node["keys"].setValue("auto")
     run_code(node, "analyze_button")
 
-    # Temporal smooth: frame-to-frame change on still pixels drops; the depth stays put.
-    # Real ML is footage: Nuke's TimeOffset doesn't offset an Expression that uses 'frame'
-    # when the same tree also reads it at the current frame, so write the ML out and read it.
+    # Match to hold frame: fit on frame 22, before the ML's x1.08 step at 25; on frame 30 the
+    # ColorTransfer pulls the depth back to frame 22's levels. Real ML is footage: a FrameHold
+    # (like a TimeOffset) doesn't hold an Expression that uses 'frame', so write the ML out first.
     seq = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_ml.####.exr").replace("\\", "/")
     wml = nuke.nodes.Write(inputs=[ml], file=seq, file_type="exr", channels="rgba")
     wml["datatype"].setValue("32 bit float")
-    nuke.execute(wml, 27, 34)
+    nuke.execute(wml, 20, 32)
     nuke.delete(wml)
-    rml = nuke.nodes.Read(file=seq, first=27, last=34, format="ezdm_test")
-    rml["origfirst"].setValue(27)
-    rml["origlast"].setValue(34)
+    rml = nuke.nodes.Read(file=seq, first=20, last=32, format="ezdm_test")
+    rml["origfirst"].setValue(20)
+    rml["origlast"].setValue(32)
     rml["on_error"].setValue("black")
     node.setInput(0, rml)
-    probe = [(px + 0.5, py + 0.5) for py in range(20, H // 2, 23) for px in range(13, W, 29)
-             if true_z(px, py)[1] != "sky"]
-
-    def jitter():
-        a, b = render(node, 30), None
-        va = [a.sample("depth.Z", x, y) for x, y in probe]
-        b = render(node, 31)
-        vb = [b.sample("depth.Z", x, y) for x, y in probe]
-        return g["median"]([abs(p - q) / p for p, q in zip(va, vb) if p > 0]), va
-    j_off, v_off = jitter()
-    node["temporal"].setValue(True)
-    j_on, v_on = jitter()
-    move = max(abs(p - q) / p for p, q in zip(v_off, v_on) if p > 0)
-    print("frame-to-frame change: off %.3f%%, on %.3f%%; largest change from smoothing %.2f%%"
-          % (100 * j_off, 100 * j_on, 100 * move))
-    check(j_on <= 0.7 * j_off, "temporal smooth cuts frame-to-frame jitter by 30% or more")
-    check(move <= 0.06, "temporal smooth moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move))
-    node["smooth_frames"].setValue(3)
-    j_3, v_3 = jitter()
-    move3 = max(abs(p - q) / p for p, q in zip(v_off, v_3) if p > 0)
-    print("3 frames each side: frame-to-frame change %.3f%%; largest change %.2f%%" % (100 * j_3, 100 * move3))
-    check(j_3 < j_on, "3 frames each side steadies more than 1 (%.3f%% < %.3f%%)" % (100 * j_3, 100 * j_on))
-    check(move3 <= 0.06, "3 frames each side moves no pixel by more than 'smooth up to' (%.2f%%)" % (100 * move3))
-    node["smooth_frames"].setValue(1)
-    node["temporal"].setValue(False)
+    node["match_hold"].setValue(False)
+    nuke.frame(22)
+    run_code(node, "fit_button")
+    check(int(node["hold_frame"].value()) == 22, "fit to CG sets the hold frame (%d)" % node["hold_frame"].value())
+    check(not node["error_pct"].isAnimated() and not node["drift_pct"].isAnimated(),
+          "fit to CG clears the error and drift curves")
+    print(node["readout"].value())
+    e_fit_off = err_at(22, H // 2)
+    e_off = err_at(30, H // 2)
+    node["match_hold"].setValue(True)
+    e_fit_on = err_at(22, H // 2)
+    e_on = err_at(30, H // 2)
+    print("match to hold frame: frame 22 %.2f%% -> %.2f%%, frame 30 %.2f%% -> %.2f%%"
+          % (100 * e_fit_off, 100 * e_fit_on, 100 * e_off, 100 * e_on))
+    check(abs(e_fit_on - e_fit_off) <= 0.003, "on the hold frame the match changes little (%.2f%% vs %.2f%%)"
+          % (100 * e_fit_on, 100 * e_fit_off))
+    check(e_on <= 0.25 * e_off, "frame 30 after the ML's step: error cut to a quarter or better (%.2f%% -> %.2f%%)"
+          % (100 * e_off, 100 * e_on))
+    o2 = render(node, 30, "all")
+    bad = 0
+    for py in range(20, H, 37):
+        for px in range(13, W, 41):
+            for c in ("depth.Z", "rgba.red", "rgba.green", "rgba.blue"):
+                v = o2.sample(c, px + 0.5, py + 0.5)
+                bad += v != v
+    check(bad == 0, "no NaN in the output (%d)" % bad)
+    node["match_hold"].setValue(False)
     node.setInput(0, ml)
 
     # Save, reopen and render: the result must come back from the saved knobs alone.

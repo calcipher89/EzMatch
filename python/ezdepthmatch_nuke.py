@@ -117,8 +117,10 @@ def _clear_keys(n):
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
-    for k in ("ml_gain", "ml_offset"):
+    for k in ("ml_gain", "ml_offset", "error_pct", "drift_pct"):
         n[k].clearAnimated()
+        if k.endswith("_pct"):
+            n[k].setValue(0)
 
 
 def _set_knots(n, knots):
@@ -190,12 +192,48 @@ def _set_points(n, pts, w, h):
             show_handle(n, i + 1, False)
 
 
+def _set_box(n, pairs, w, h):
+    """The CG's area (where the fit read pairs), in the plate's pixels: what match to hold frame
+    measures, so the sky stays out of its stats."""
+    if not pairs:
+        return
+    src = n.input(0)
+    W, H = float(src.width()), float(src.height())
+    xs = [p[2] for p in pairs]
+    rs = [p[3] for p in pairs]
+    n["match_box"].setValue([min(xs) / float(w) * W, (1.0 - (max(rs) + 1) / float(h)) * H,
+                             (max(xs) + 1) / float(w) * W, (1.0 - min(rs) / float(h)) * H])
+
+
+def _set_fill(n, ml, flip):
+    """Mean ML (not sky) on the hold frame: match to hold frame puts the sky at it."""
+    sky = n["sky_ml"].value()
+    v = [(1.0 - x) if flip else x for x in ml if x == x and abs(x) < 1e9]
+    v = [x for x in v if x < sky]
+    if v:
+        n["match_fill"].setValue(sum(v) / len(v))
+
+
 def _html(rows):
-    out = ["<table cellspacing=3>"]
+    """Detail rows as a narrow two-column table, so long lines wrap inside the panel."""
+    out = ["<table width=460 cellspacing=2>"]
     for label, text in rows:
-        out.append("<tr><td valign=top><b>%s</b></td><td>%s</td></tr>" % (label, text))
+        out.append("<tr><td valign=top width=60><b>%s</b></td><td>%s</td></tr>" % (label, text))
     out.append("</table>")
     return "".join(out)
+
+
+def _show(n, summary, rows):
+    """One short line always in view; the rest under 'readout details'."""
+    n["readout"].setValue("<b>%s</b>" % summary)
+    n["readout_details"].setValue(_html(rows))
+    return summary
+
+
+def _err(rows):
+    """'typical error 1.2% (0.03 m at 2.6 m)' from the report's error row."""
+    t = dict(rows).get("error", "")
+    return ("typical error " + t.split(", 9 in 10")[0][len("typical "):]) if t.startswith("typical") else t
 
 
 def _run(title, func):
@@ -203,7 +241,7 @@ def _run(title, func):
     try:
         msg = func(n)
     except Exception as e:
-        n["readout"].setValue(_html([("not done", str(e))]))
+        _show(n, "not done: " + str(e), [])
         if nuke.GUI:
             nuke.message(title + "\n\n" + str(e))
         else:
@@ -254,14 +292,16 @@ def _fit(n):
         _set_gains(n, {}, [])
         n["curve"].setValue(curve_text(knots))
         _set_points(n, pick_points(knots, pairs, kept), w, h)
+        n["hold_frame"].setValue(f)
+        _set_box(n, pairs, w, h)
+        _set_fill(n, ml, flip)
     finally:
         undo.end()
     rows = report(knots, pairs, kept, w, h, regions(cg, w, h, inv), _units(n))
     rows.insert(0, ("read", "frame %d: ML %s (%s is near), CG %s as %s; %.1f s." % (
         f, n["ml_chan"].value(), "1" if flip else "0", n["cg_chan"].value(), "1/Z" if inv else "Z",
         time.time() - t0)))
-    n["readout"].setValue(_html(rows))
-    return "\n".join("%s: %s" % r for r in rows)
+    return _show(n, "Fitted at frame %d: %s." % (f, _err(rows)), rows)
 
 
 def _range(n):
@@ -312,7 +352,7 @@ def _analyze(n):
             flip, inv = fl, iv
             per.append((f, pairs))
             if last is None or abs(f - here) < abs(last[2] - here):
-                last = (cg, pairs, f, w, h)
+                last = (cg, pairs, f, w, h, ml)
     finally:
         if task is not None:
             del task
@@ -341,21 +381,44 @@ def _analyze(n):
         _set_knots(n, knots)
         _set_gains(n, ab, keys)
         n["curve"].setValue(curve_text(knots))
+        # The keys follow the ML's drift frame by frame, so the hold-frame match (which renders
+        # with the hold frame's gain) is turned off when there are keys.
+        cg, pairs, f_r, w, h, ml_r = last
+        n["hold_frame"].setValue(f_r)
+        _set_box(n, pairs, w, h)
+        _set_fill(n, ml_r, flip)
+        if keys:
+            n["match_hold"].setValue(False)
     finally:
         undo.end()
     # Points and readout on the analysed frame nearest the current one.
-    cg, pairs, f_r, w, h = last
     a, b = n["ml_gain"].getValueAt(f_r), n["ml_offset"].getValueAt(f_r)
     fixed = apply_gain(pairs, a, b)
     keep = [abs(evaluate(knots, p[0]) / p[1] - 1) < 0.1 for p in fixed]
     _set_points(n, pick_points(knots, fixed, keep), w, h)
-    # Worst frame with the keys as rendered.
+    # Worst frame with the keys as rendered, and the error / drift curves over the shot.
     worst = (0.0, per[0][0])
+    curves = []
     for f, ps in per:
         a, b = n["ml_gain"].getValueAt(f), n["ml_offset"].getValueAt(f)
         e = median([abs(evaluate(knots, a * p[0] + b) - p[1]) / p[1] for p in ps])
+        dr = median([abs(evaluate(knots, p[0]) - p[1]) / p[1] for p in ps])
+        curves.append((f, e, dr))
         if e > worst[0]:
             worst = (e, f)
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch error curves")
+    try:
+        for name, i in (("error_pct", 1), ("drift_pct", 2)):
+            k = n[name]
+            k.clearAnimated()
+            k.setAnimated()
+            for c in curves:
+                k.setValueAt(round(100.0 * c[i], 3), c[0])
+            for an in k.animations():
+                an.changeInterpolation(an.keys(), nuke.LINEAR)
+    finally:
+        undo.end()
     rows = report(knots, fixed, keep, w, h, regions(cg, w, h, inv), _units(n))
     rows = [r for r in rows if r[0] != "fit"]
     if mode == 2:
@@ -372,9 +435,13 @@ def _analyze(n):
             ("keys", kt),
             ("worst", "frame %d: typical error %.1f%%." % (worst[1], 100 * worst[0])),
             ("frame", "the lines below are for frame %d." % f_r)]
+    if keys:
+        head.append(("match", "match to hold frame turned off: the keys follow the drift."))
     rows = head + rows
-    n["readout"].setValue(_html(rows))
-    return "\n".join("%s: %s" % r for r in rows)
+    nk = "no keys" if not keys else "%d key%s" % (len(keys), "" if len(keys) == 1 else "s")
+    return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%%s." % (
+        frames[0], frames[-1], nk, worst[1], 100 * worst[0],
+        " (match to hold frame off)" if keys else ""), rows)
 
 
 def _sample_box(src, chan, X, Y, r=2):
@@ -424,6 +491,7 @@ def _fit_points(n):
             n["z_%d" % (i + 1)].clearAnimated()
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
+        n["hold_frame"].setValue(f)
     finally:
         undo.end()
     rows = [("points", "curve through %d point%s at frame %d%s." % (
@@ -432,8 +500,8 @@ def _fit_points(n):
     if len(knots) < len(samples):
         rows.append(("note", "%d points disagreed with their neighbours (farther CG but nearer ML) and were "
                              "merged." % (len(samples) - len(knots))))
-    n["readout"].setValue(_html(rows))
-    return "\n".join("%s: %s" % r for r in rows)
+    return _show(n, "Curve through %d point%s at frame %d%s." % (
+        len(knots), "" if len(knots) == 1 else "s", f, " (some left out, see details)" if missed else ""), rows)
 
 
 def apply_curve():
@@ -455,4 +523,4 @@ def apply_curve():
             show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
         undo.end()
-    n["readout"].setValue(_html([("curve", "%d points set by hand." % len(knots))]))
+    _show(n, "%d points set by hand." % len(knots), [("curve", "%d points set by hand." % len(knots))])
