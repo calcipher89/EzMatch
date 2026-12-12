@@ -402,7 +402,10 @@ def _analyze(n):
     for f, ps in per:
         a, b = n["ml_gain"].getValueAt(f), n["ml_offset"].getValueAt(f)
         e = median([abs(evaluate(knots, a * p[0] + b) - p[1]) / p[1] for p in ps])
-        dr = median([abs(evaluate(knots, p[0]) - p[1]) / p[1] for p in ps])
+        # Drift: how far this frame's gain/offset moves the depth, i.e. the model's level change
+        # alone (0 on a steady shot), not the curve's mismatch with the CG.
+        dr = median([abs(evaluate(knots, a * p[0] + b) / evaluate(knots, p[0]) - 1) for p in ps
+                     if evaluate(knots, p[0]) > 0])
         curves.append((f, e, dr))
         if e > worst[0]:
             worst = (e, f)

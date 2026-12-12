@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -151,9 +151,8 @@ def knob_lines():
             "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
             "shot."))
     add('addUserKnob {7 drift_pct l "drift %%" t %s -STARTLINE R 0 20}'
-        % q("Set by analyze range: the typical depth error on each frame read without the ML gain/offset keys, "
-            "i.e. how far the model's ML drifts from the shot's curve. Compare with error % in the Curve "
-            "Editor."))
+        % q("Set by analyze range: how much the ML gain/offset keys move the depth on each frame read, i.e. the "
+            "model's level drift (0 on a steady shot). error % is what is left after it."))
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
         % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
             "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
@@ -166,6 +165,12 @@ def knob_lines():
     add('addUserKnob {4 match_over l "match over" t %s -STARTLINE M {"CG area" format bbox}}'
         % q("The region the match measures. CG area (set by the fit, keeps the sky out of it); the "
             "format; or the whole bbox when the plate has overscan."))
+    add('addUserKnob {4 fill_with l "sky fill" t %s +STARTLINE M {inpaint blur}}'
+        % q("How the sky is filled for the match (so its fixed value doesn't drag it). blur (default): a "
+            "normalised blur, mid values that drift with the model like the ground does; tested best (16% -> "
+            "2% on a x1.08 ML step). inpaint: Inpaint2 (NukeX), looks more even but carries the horizon's "
+            "near-1 ML up the sky, which drifts less and holds the match back (16% -> 4.8%)."))
+    add('fill_with blur')
     add('addUserKnob {7 match_fill +INVISIBLE}')
     add('match_fill 0.5')
     add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
@@ -269,17 +274,26 @@ def nodes():
           "temp_name2 k", "temp_expr2 %s" % q("d < parent.sky_ml && d == d"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("k ? d : 0"),
           "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 k",
-          "channel2 none", "channel3 none"]),
+          "channel2 none", "channel3 alpha", "expr3 k"]),
+        # The sky gets filled from the ML round it, so it moves with the model's drift like the
+        # rest and doesn't drag the match: a normalised blur by default, or Inpaint2 (NukeX).
         # The sky gets the blurred ML round it (a linear blur of the non-sky ML only), so it moves
         # with the model's drift like the rest and doesn't drag the match.
         ("MLBlur", "Blur", ["MLPrep"],
-         ["channels {rgba.red rgba.green -rgba.blue none}", "size {{input.width/8}}"]),
+         ["channels {rgba.red rgba.green -rgba.blue none}", "size {{input.width/8}}",
+          "disable {{!parent.fill_with}}"]),
         ("MLFill", "MergeExpression", ["MLPrep", "MLBlur"],
          ["inputs 2", "channel0 rgba", "expr0 %s" % q(
              "B.green > 0.5 ? B.red : A.green > 1e-6 ? A.red/A.green : parent.match_fill"),
           "channel1 none", "channel2 none", "channel3 none"]),
-        ("HoldFrame", "FrameHold", ["MLFill"], ["firstFrame {{parent.hold_frame}}"]),
-        ("Transfer", "ColorTransfer", ["MLFill", "HoldFrame"],
+        ("MLInpaint", "Inpaint2", ["MLPrep"],
+         ["inputs 1", "channels rgb", 'fillRegion "Source Inverted Alpha"',
+          "disable {{parent.fill_with}}"]),
+        ("MLInpaintGrey", "Expression", ["MLInpaint"],
+         ["channel0 rgba", "expr0 red", "channel1 none", "channel2 none", "channel3 none"]),
+        ("FillSwitch", "Switch", ["MLInpaintGrey", "MLFill"], ["inputs 2", "which {{parent.fill_with}}"]),
+        ("HoldFrame", "FrameHold", ["FillSwitch"], ["firstFrame {{parent.hold_frame}}"]),
+        ("Transfer", "ColorTransfer", ["FillSwitch", "HoldFrame"],
          ["inputs 2", "ROI {%s}" % " ".join(
              '{"parent.match_over == 0 && parent.match_box.r > parent.match_box.x ? parent.match_box.%s : '
              'parent.match_over == 2 ? bbox.%s : format.%s"}' % (c, c, c) for c in "xyrt")]),
@@ -320,13 +334,13 @@ def nodes():
 
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
-    ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Blur|Fill)|HoldFrame|Transfer|MatchSwitch"),
+    ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Inpaint|InpaintGrey|Blur|Fill)|FillSwitch|HoldFrame|Transfer|MatchSwitch"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
-HINTS = {"modules": MODULES, "left": [], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
+HINTS = {"modules": MODULES, "left": [r"MLBlur"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
          "direct": []}
 
 
