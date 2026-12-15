@@ -128,7 +128,7 @@ def main():
     node["edge_crisp"].setValue(4)
     for nm in ("EdgeIn", "EdgeFar", "EdgeNear", "EdgeNF2", "EdgeM0", "EdgeBlur1", "EdgeAB", "EdgeBlur2", "EdgeOut"):
         inner = node.node(nm)
-        for (px, py) in ((128, 170), (128, 175), (140, 190), (100, 200), (180, 120)):
+        for (px, py) in ((128, 170), (140, 190)):
             print("DBG %-9s (%d,%d) r=%.4f g=%.4f b=%.4f a=%.4f" % (
                 nm, px, py, inner.sample("red", px + 0.5, py + 0.5), inner.sample("green", px + 0.5, py + 0.5),
                 inner.sample("blue", px + 0.5, py + 0.5), inner.sample("alpha", px + 0.5, py + 0.5)))

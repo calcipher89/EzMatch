@@ -548,12 +548,10 @@ push $N1a70001f
 set N1a700022 [stack 0]
 push $N1a700022
  Expression {
-  temp_name0 g
-  temp_expr0 g
-  temp_name1 sp
-  temp_expr1 "r - b"
-  temp_name2 m
-  temp_expr2 "sp > 1e-6 ? clamp((r - a)/sp, 0, 1) : 0"
+  temp_name0 sp
+  temp_expr0 "r - b"
+  temp_name1 m
+  temp_expr1 "sp > 1e-6 ? clamp((r - a)/sp, 0, 1) : 0"
   channel0 {rgba.red -rgba.green -rgba.blue none}
   expr0 m
   channel1 {-rgba.red rgba.green -rgba.blue none}

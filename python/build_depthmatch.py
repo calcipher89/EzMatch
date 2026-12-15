@@ -345,9 +345,8 @@ def nodes():
         ("EdgeNF2", "Copy", ["EdgeNF1", "EdgeIn"], ["inputs 2", "from0 rgba.red", "to0 rgba.alpha"]),
         # The soft foreground share, and the sums a guided filter needs: m, g, g*m, g*g.
         ("EdgeM0", "Expression", ["EdgeNF2"],
-         ["temp_name0 g", "temp_expr0 g",
-          "temp_name1 sp", "temp_expr1 %s" % q("r - b"),
-          "temp_name2 m", "temp_expr2 %s" % q("sp > 1e-6 ? clamp((r - a)/sp, 0, 1) : 0"),
+         ["temp_name0 sp", "temp_expr0 %s" % q("r - b"),
+          "temp_name1 m", "temp_expr1 %s" % q("sp > 1e-6 ? clamp((r - a)/sp, 0, 1) : 0"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 m",
           "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 g",
           "channel2 {-rgba.red -rgba.green rgba.blue none}", "expr2 g*m",
