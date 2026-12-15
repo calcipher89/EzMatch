@@ -368,9 +368,9 @@ def nodes():
          ["channels rgba", "filter box", "size {{parent.edge_detail*2}}", "crop false"]),
         # Step or ramp: the depth spread at half the reach (alpha), to tell an edge from a slope.
         ("EdgeFar2", "Dilate", ["EdgeIn"],
-         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{max(1, int(parent.edge_radius/2))}}"]),
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius/2}}"]),
         ("EdgeNear2", "Dilate", ["EdgeIn"],
-         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-max(1, int(parent.edge_radius/2))}}"]),
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-parent.edge_radius/2}}"]),
         ("EdgeHalf", "MergeExpression", ["EdgeFar2", "EdgeNear2"],
          ["inputs 2", "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("B.red - A.red"),
           "channel1 none", "channel2 none", "channel3 none"]),

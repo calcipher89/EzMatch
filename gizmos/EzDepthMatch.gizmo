@@ -614,7 +614,7 @@ set N1a700027 [stack 0]
 push $N1a700027
  Dilate {
   channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}
-  size {{max(1, int(parent.edge_radius/2))}}
+  size {{parent.edge_radius/2}}
   name EdgeFar2
   xpos -180
   ypos 906
@@ -630,7 +630,7 @@ set N1a700029 [stack 0]
 push $N1a700029
  Dilate {
   channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}
-  size {{-max(1, int(parent.edge_radius/2))}}
+  size {{-parent.edge_radius/2}}
   name EdgeNear2
   xpos -360
   ypos 906
