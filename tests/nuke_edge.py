@@ -38,12 +38,12 @@ def scene():
     temps = (("dx", "x - 128"), ("dy", "y - 110"), ("r", "sqrt(dx*dx + dy*dy)"),
              ("hair", "(r >= 58 && r < 95) ? 0.8*pow(max(0, cos(30*atan2(dy, dx) + r*0.12)), 20) : 0"))
     truth = expr(base, "max(clamp(60 - r, 0, 1), hair)", None, None, None, temps)
-    plate = expr(truth, "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))", "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))",
-                 "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))", "1")
+    PL = "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))*(y < 30 ? 0.6 + 0.4*sin(x/3)*sin(y/3) : 1)"
+    plate = expr(truth, PL, PL, PL, "1")
     blur = nuke.nodes.Blur(inputs=[truth], size=4)
     shift = nuke.nodes.Transform(inputs=[blur])
     shift["translate"].setValue([2, 0])
-    ml = expr(shift, "0.9*(1 - r)")
+    ml = expr(shift, "y < 30 ? 0.7 - 0.2*y/30 : 0.9*(1 - r)")
     both = nuke.nodes.Copy(inputs=[plate, ml])
     both["from0"].setValue("rgba.red")
     both["to0"].setValue("rgba.alpha")
@@ -109,7 +109,7 @@ def main():
     check(not any(v != v for v in E), "on: no NaN")
 
     def stats(D):
-        band = [i for i, p in enumerate(pts) if 50 < p[2] < 105]
+        band = [i for i, p in enumerate(pts) if 50 < p[2] < 105 and p[1] > 32]
         inner = [i for i, p in enumerate(pts) if p[2] < 40]
         bg = [i for i, p in enumerate(pts) if p[2] > 125]
         be = sum(abs(D[i] - Z(A[i])) for i in band) / len(band)
@@ -156,6 +156,16 @@ def main():
     check(c1 > c0, "hair matches the true matte better (%.3f -> %.3f)" % (c0, c1))
     check(i1 <= i0 + 0.5, "inside objects and background unchanged (%.3f -> %.3f)" % (i0, i1))
     check(lo >= 10 - 0.05 and hi <= 60 + 0.05, "no halo: depth stays between near and far (%.2f..%.2f)" % (lo, hi))
+    fl = [i for i, p in enumerate(pts) if p[1] < 18]
+    leak = sum(abs(E[i] - O[i]) for i in fl) / len(fl)
+    print("floor ramp (textured plate, no edge): mean change %.4f depth units" % leak)
+    check(leak < 0.05, "a textured floor ramp is left alone (change %.4f)" % leak)
+    node["edge_ramp"].setValue(False)
+    e2 = render(node, "noramp", "depth")
+    leak2 = sum(abs(e2.sample("depth.Z", pts[i][0], pts[i][1]) - O[i]) for i in fl[::5]) / len(fl[::5])
+    print("same with ignore ramps off: %.4f" % leak2)
+    check(leak2 > 5 * max(leak, 1e-3), "ignore ramps is what protects the floor (off: %.4f)" % leak2)
+    node["edge_ramp"].setValue(True)
     node["edge_strength"].setValue(0)
     z = render(node, "zero", "depth")
     wz = max(abs(z.sample("depth.Z", x, y) - o) for (x, y, r), o in zip(pts[::7], O[::7]))

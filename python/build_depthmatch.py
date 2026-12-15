@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -212,6 +212,12 @@ def knob_lines():
     add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
         % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
     add('edge_crisp 2')
+    add('addUserKnob {6 edge_ramp l "ignore ramps" t %s +STARTLINE}'
+        % q("A smooth slope in the ML (a floor or wall receding) has no edge to re-cut, but the stage sees a near "
+            "and far across it and would copy the plate's texture into it. With this on, the stage only acts "
+            "where the ML changes in a step: the depth spread over half the reach has to be most of the "
+            "spread over the full reach."))
+    add('edge_ramp true')
 
     add('addUserKnob {20 advanced l Advanced n 1}')
     add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
@@ -360,12 +366,23 @@ def nodes():
           "channel2 none", "channel3 none"]),
         ("EdgeBlur2", "Blur", ["EdgeAB"],
          ["channels rgba", "filter box", "size {{parent.edge_detail*2}}", "crop false"]),
-        ("EdgeOut", "MergeExpression", ["EdgeNF2", "EdgeBlur2"],
+        # Step or ramp: the depth spread at half the reach (alpha), to tell an edge from a slope.
+        ("EdgeFar2", "Dilate", ["EdgeIn"],
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{max(1, int(parent.edge_radius/2))}}"]),
+        ("EdgeNear2", "Dilate", ["EdgeIn"],
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-max(1, int(parent.edge_radius/2))}}"]),
+        ("EdgeHalf", "MergeExpression", ["EdgeFar2", "EdgeNear2"],
+         ["inputs 2", "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("B.red - A.red"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        ("EdgeRamp", "Copy", ["EdgeBlur2", "EdgeHalf"], ["inputs 2", "from0 rgba.red", "to0 rgba.alpha"]),
+        ("EdgeOut", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
          ["inputs 2",
           "temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
           "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
           "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue"),
-          "temp_name3 w", "temp_expr3 %s" % q("clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength"),
+          "temp_name3 w", "temp_expr3 %s" % q(
+              "clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength*"
+              "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}",
           "expr0 %s" % q("B.alpha + w*((B.red - m*sp) - B.alpha)"),
           "channel1 none", "channel2 none", "channel3 none"]),
@@ -413,7 +430,7 @@ MODULES = [
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
-HINTS = {"modules": MODULES, "left": [r"MLBlur"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
+HINTS = {"modules": MODULES, "left": [r"MLBlur", r"EdgeFar2", r"EdgeNear2"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
          "direct": []}
 
 
