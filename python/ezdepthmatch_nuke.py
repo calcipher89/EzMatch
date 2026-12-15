@@ -440,11 +440,95 @@ def _analyze(n):
             ("frame", "the lines below are for frame %d." % f_r)]
     if keys:
         head.append(("match", "match to hold frame turned off: the keys follow the drift."))
-    rows = head + rows
+    try:
+        rows = head + rows + _suggest_edge(n)
+    except Exception as e:
+        rows = head + rows + [("edge detail", "settings not suggested: %s" % e)]
     nk = "no keys" if not keys else "%d key%s" % (len(keys), "" if len(keys) == 1 else "s")
     return _show(n, "Frames %d-%d: %s; worst frame %d at %.1f%%%s." % (
         frames[0], frames[-1], nk, worst[1], 100 * worst[0],
         " (match to hold frame off)" if keys else ""), rows)
+
+
+def _edge_profiles(n, count=16, half=15):
+    """Profiles across the strongest ML edges: (ml, luma) lists, one pixel apart, read at full resolution
+    from the ml input. Edges are found on the proxy (not sky, steepest per block)."""
+    ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
+    pm = n.node("ProxyML")
+    _render_once(pm, int(nuke.frame())) if not getattr(nuke, "GUI", True) else None
+    fmt = pm.format()
+    W, H = fmt.width(), fmt.height()
+    full = n.node("WithDepth").format()
+    scale = float(full.width()) / W
+    sky = n["sky_ml"].value()
+    flip = n["ml_flip"].value()
+    v = [[pm.sample(ml_c, x + 0.5, H - r - 0.5) for x in range(W)] for r in range(H)]
+    if flip:
+        v = [[1 - a for a in row] for row in v]
+    cand = []
+    for r in range(2, H - 2):
+        for x in range(2, W - 2):
+            c = v[r][x]
+            if c != c or c >= sky or v[r][x + 1] >= sky or v[r + 1][x] >= sky or v[r][x - 1] >= sky or v[r - 1][x] >= sky:
+                continue
+            gx, gy = (v[r][x + 1] - v[r][x - 1]) / 2.0, (v[r - 1][x] - v[r + 1][x]) / 2.0
+            g = math.hypot(gx, gy)
+            if g > 0.01:
+                cand.append((g, x, r, gx / g, gy / g))
+    best = {}
+    for g, x, r, dx, dy in cand:
+        key = (x // 16, r // 16)
+        if key not in best or g > best[key][0]:
+            best[key] = (g, x, r, dx, dy)
+    picks = sorted(best.values(), reverse=True)[:count]
+    wd = n.node("WithDepth")
+    out = []
+    for g, x, r, dx, dy in picks:
+        cx, cy = (x + 0.5) * scale, (H - r - 0.5) * scale
+        ml, lum = [], []
+        for t in range(-half, half + 1):
+            px, py = cx + t * dx, cy + t * dy
+            m = wd.sample(ml_c, px, py)
+            if flip:
+                m = 1 - m
+            ml.append(m)
+            lum.append(0.2126 * wd.sample("rgba.red", px, py) + 0.7152 * wd.sample("rgba.green", px, py) +
+                       0.0722 * wd.sample("rgba.blue", px, py))
+        out.append((ml, lum))
+    return out
+
+
+def _suggest_edge(n):
+    """Edge reach, detail size and crispness from the plate and the ML at the shot's own edges. Returns the
+    readout rows (or an empty list when too few edges were found)."""
+    s = suggest_edge(_edge_profiles(n))
+    if s is None:
+        return [("edge detail", "no clear ML edges found to measure; settings left as they are.")]
+    n["edge_radius"].setValue(s["reach"])
+    n["edge_detail"].setValue(s["detail"])
+    n["edge_crisp"].setValue(s["crisp"])
+    why = ("reach %d px: the ML's edges are %.0f px wide and sit %.1f px off the plate's; detail size %d px: the "
+           "plate's grain is %.2f stops against %.1f stops of edge contrast; crispness %.1f: the plate's edges are "
+           "%.1f px wide." % (s["reach"], s["ml_width"], s["offset"], s["detail"], s["noise"], s["contrast"],
+                              s["crisp"], s["plate_width"]))
+    if not s["usable"]:
+        why += " The plate has little more contrast at its edges than its own grain, so edge detail may add little."
+    return [("edge detail", "set from %d edges. %s Turn edge detail on and check the edge views; fine-tune from "
+                            "there." % (s["edges"], why))]
+
+
+def suggest_edge_button():
+    _run("EzDepthMatch: suggest edge settings", _suggest_edge_msg)
+
+
+def _suggest_edge_msg(n):
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch suggest edge settings")
+    try:
+        rows = _suggest_edge(n)
+    finally:
+        undo.end()
+    return _show(n, "Edge detail settings suggested.", rows)
 
 
 def _sample_box(src, chan, X, Y, r=2):
@@ -537,7 +621,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():

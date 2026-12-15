@@ -60,6 +60,14 @@ def load():
     return [n for n in nuke.allNodes() if n.name() not in before and n.knob("ezdm_code") is not None][0]
 
 
+def run_code(node, func):
+    g = {"nuke": nuke, "__name__": "ezdepthmatch"}
+    exec(node["ezdm_code"].value(), g)
+    g["_node"] = lambda: node
+    g[func]()
+    return g
+
+
 def render(src, tag, channels):
     path = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_edge_%s.exr" % tag).replace("\\", "/")
     w = nuke.nodes.Write(inputs=[src], file=path, file_type="exr", channels=channels)
@@ -166,6 +174,44 @@ def main():
     print("same with ignore ramps off: %.4f" % leak2)
     check(leak2 > 5 * max(leak, 1e-3), "ignore ramps is what protects the floor (off: %.4f)" % leak2)
     node["edge_ramp"].setValue(True)
+    # Views: matte colours the band, change view shows the moved depth; both leave the depth alone elsewhere.
+    node["edge_on"].setValue(True)
+    node["view"].setValue("Edge matte")
+    vm = render(node, "vm", "rgb")
+    node["view"].setValue("Edge change")
+    vc = render(node, "vc", "rgb")
+    node["view"].setValue("Result")
+    bx, by = None, None
+    best_c = 0
+    for (x, y, r_) in pts:
+        if 50 < r_ < 100 and y > 40:
+            c = abs(vm.sample("red", x, y) - vm.sample("blue", x, y))
+            if c > best_c:
+                best_c, bx, by = c, x, y
+    check(best_c > 0.3, "edge matte view colours the band orange / blue (%.2f)" % best_c)
+    check(abs(vm.sample("red", 5.5, 100.5) - vm.sample("blue", 5.5, 100.5)) < 1e-3, "edge matte view is grey away from edges")
+    ch = max(abs(vc.sample("red", x, y) - vc.sample("green", x, y)) + abs(vc.sample("blue", x, y) - vc.sample("green", x, y))
+             for (x, y, r_) in pts if 50 < r_ < 100 and y > 40)
+    check(ch > 0.1, "edge change view shows the moved depth (%.2f)" % ch)
+    check(abs(vc.sample("red", 5.5, 100.5) - vc.sample("blue", 5.5, 100.5)) < 1e-3, "edge change view is grey away from edges")
+    # Highlight limit: capping the guide doesn't break the result.
+    node["edge_hl"].setValue(2.0)
+    hl = render(node, "hl", "depth")
+    Dh = [hl.sample("depth.Z", x, y) for x, y, r_ in pts]
+    bh, ih, ch2 = stats(Dh)
+    check(bh <= 0.9 * b0 and not any(v != v for v in Dh), "highlight limit 2 still helps (band error %.3f)" % bh)
+    node["edge_hl"].setValue(0.0)
+    # Suggested settings: close to the best of the sweep.
+    node["edge_radius"].setValue(5)
+    node["edge_detail"].setValue(2)
+    node["edge_crisp"].setValue(1)
+    run_code(node, "suggest_edge_button")
+    sr, sd, sc = node["edge_radius"].value(), node["edge_detail"].value(), node["edge_crisp"].value()
+    es = render(node, "sug", "depth")
+    Ds = [es.sample("depth.Z", x, y) for x, y, r_ in pts]
+    bs, is_, cs = stats(Ds)
+    print("suggested: reach %d detail %d crisp %.1f -> band error %.3f, hair match %.3f (best %.3f)" % (sr, sd, sc, bs, cs, b1))
+    check(bs <= 0.75 * b0 and bs <= 1.25 * b1, "suggested settings land near the best (%.3f vs best %.3f, off %.3f)" % (bs, b1, b0))
     node["edge_strength"].setValue(0)
     z = render(node, "zero", "depth")
     wz = max(abs(z.sample("depth.Z", x, y) - o) for (x, y, r), o in zip(pts[::7], O[::7]))

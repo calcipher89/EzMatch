@@ -652,3 +652,60 @@ def knots_from_samples(samples):
     depth and made to rise. Pairs whose ML doesn't rise with depth are pooled."""
     ks = [[d, z, 1] for d, z in sorted(samples, key=lambda s: s[1])]
     return [(a, b) for a, b, _ in _monotone(ks)] if len(ks) >= 2 else []
+
+
+def _crossings(v, lo_frac=0.1, hi_frac=0.9):
+    """Width (samples) between the lo_frac and hi_frac levels of a profile, and the position of its mid level."""
+    lo, hi = min(v), max(v)
+    if hi - lo < 1e-9:
+        return None, None
+    if v[0] > v[-1]:
+        v = [-x for x in v]
+        lo, hi = -hi, -lo
+    t = lambda f: lo + f * (hi - lo)
+
+    def at(level):
+        for i in range(len(v) - 1):
+            if v[i] <= level <= v[i + 1] and v[i + 1] > v[i]:
+                return i + (level - v[i]) / (v[i + 1] - v[i])
+        return None
+    a, b, m = at(t(lo_frac)), at(t(hi_frac)), at(t(0.5))
+    if a is None or b is None or m is None:
+        return None, None
+    return abs(b - a), m
+
+
+def suggest_edge(profiles):
+    """Edge detail settings from profiles across ML edges. profiles: list of (ml, luma), each a list of
+    samples one pixel apart through the edge (centre in the middle). Returns a dict or None:
+    reach (px), detail (px), crisp, plus the medians used (ml_width, plate_width, offset, contrast in
+    stops, noise in stops) and 'usable' (False when the plate has no more contrast at the edges than
+    its own noise)."""
+    rows = []
+    for ml, luma in profiles:
+        if len(ml) < 9 or len(luma) != len(ml):
+            continue
+        lg = [math.log(max(x, 0.0) + 0.05, 2) for x in luma]
+        wm, mid = _crossings(ml)
+        wp, _ = _crossings(lg)
+        if wm is None or wp is None:
+            continue
+        grad = [abs(lg[i + 1] - lg[i]) for i in range(len(lg) - 1)]
+        steep = grad.index(max(grad)) + 0.5
+        n3 = len(lg) // 3
+        outer = lg[:n3] + lg[-n3:]
+        d2 = [abs(outer[i + 1] - 2 * outer[i] + outer[i - 1]) for i in range(1, len(outer) - 1)
+              if not (i == n3 - 1 or i == n3)]
+        if not d2:
+            continue
+        noise = 1.4826 * median(d2) / math.sqrt(6.0)
+        rows.append((wm, wp, abs(mid - steep), abs(sum(lg[-n3:]) - sum(lg[:n3])) / n3, noise))
+    if len(rows) < 3:
+        return None
+    wm, wp, off, c, s = [median([r[i] for r in rows]) for i in range(5)]
+    reach = int(min(48, max(4, math.ceil(0.75 * wm + off + 2))))
+    need = (8.0 * s / max(c, 1e-6) - 1.0) / 2.0
+    detail = int(min(max(2, reach // 2), max(2, math.ceil(need), round(0.6 * wm))))
+    crisp = min(8.0, max(1.0, (2 * detail + 1) / max(wp, 1.0)))
+    return {"reach": reach, "detail": detail, "crisp": round(crisp, 1), "ml_width": wm, "plate_width": wp,
+            "offset": off, "contrast": c, "noise": s, "edges": len(rows), "usable": c > 3.0 * s}

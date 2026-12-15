@@ -22,13 +22,13 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
 
 PROXY_W = 320
-VIEWS = ["Result", "Error vs CG"]
+VIEWS = ["Result", "Error vs CG", "Edge matte", "Edge change"]
 
 
 def code():
@@ -218,6 +218,14 @@ def knob_lines():
             "where the ML changes in a step: the depth spread over half the reach has to be most of the "
             "spread over the full reach."))
     add('edge_ramp true')
+    add('addUserKnob {7 edge_hl l "highlight limit" t %s R 0 20}'
+        % q("Caps the plate's brightness (scene-linear luma) in the guide, so specular highlights and bright "
+            "sky on an edge can't pull the matte. 0: off. Try 1-4 if the edge views show blotches at highlights."))
+    add('edge_hl 0')
+    add('addUserKnob {22 edge_suggest_btn l "suggest edge settings" t %s T %s +STARTLINE}'
+        % (q("Measures the ML's edges against the plate's on this frame and sets edge reach, detail size and "
+             "crispness as a starting point (analyze range does this too). Undoable."),
+           q(button("suggest_edge_button"))))
 
     add('addUserKnob {20 advanced l Advanced n 1}')
     add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
@@ -286,6 +294,15 @@ def proxy(src):
 
 
 
+# The edge matte, shared by the stage and its views: B = near/far/luma/depth stream, A = the guided filter's
+# a and b (means) with the half-reach spread in alpha.
+EDGE_TEMPS = ["temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
+              "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
+              "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue")]
+EDGE_W = ("clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength*"
+          "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
+
+
 def nodes():
     """(name, class, [input names], [knob lines]) in creation order. Two-input merges take B first."""
     ml_val = "[value parent.ml_chan]"
@@ -340,7 +357,9 @@ def nodes():
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q(
               "(min(d, parent.sky_ml) >= parent.sky_ml || A.red != A.red) ? parent.sky_ml : min(A.red, parent.sky_ml)"),
           "channel1 {-rgba.red rgba.green -rgba.blue none}",
-          "expr1 %s" % q("0.2126*B.red + 0.7152*B.green + 0.0722*B.blue"),
+          "expr1 %s" % q(
+              "parent.edge_hl > 0 ? min(0.2126*B.red + 0.7152*B.green + 0.0722*B.blue, parent.edge_hl) : "
+              "0.2126*B.red + 0.7152*B.green + 0.0722*B.blue"),
           "channel2 none", "channel3 none"]),
         ("EdgeFar", "Dilate", ["EdgeIn"],
          ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius}}"]),
@@ -376,13 +395,8 @@ def nodes():
           "channel1 none", "channel2 none", "channel3 none"]),
         ("EdgeRamp", "Copy", ["EdgeBlur2", "EdgeHalf"], ["inputs 2", "from0 rgba.red", "to0 rgba.alpha"]),
         ("EdgeOut", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
-         ["inputs 2",
-          "temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
-          "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
-          "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue"),
-          "temp_name3 w", "temp_expr3 %s" % q(
-              "clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength*"
-              "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)"),
+         ["inputs 2"] + EDGE_TEMPS + [
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W),
           "channel0 {rgba.red -rgba.green -rgba.blue none}",
           "expr0 %s" % q("B.alpha + w*((B.red - m*sp) - B.alpha)"),
           "channel1 none", "channel2 none", "channel3 none"]),
@@ -412,7 +426,24 @@ def nodes():
           "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
           "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["Remap", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
+        # Edge views (what the stage does, whether it is on or not): the near / far split inside the edge band,
+        # and how far it moves the depth (red nearer, blue farther), over the dimmed plate.
+        ("EdgeMatteView", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
+         ["inputs 2"] + EDGE_TEMPS + [
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W),
+          "expr0 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*1.0 + (1 - m)*0.1)"),
+          "expr1 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*0.55 + (1 - m)*0.4)"),
+          "expr2 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*0.1 + (1 - m)*1.0)"),
+          "channel3 none"]),
+        ("EdgeChangeView", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
+         ["inputs 2"] + EDGE_TEMPS + [
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W),
+          "expr0 %s" % q("0.25*B.green/(1 + B.green) + clamp(-w*((B.red - m*sp) - B.alpha)/0.1, 0, 1)"),
+          "expr1 %s" % q("0.25*B.green/(1 + B.green)"),
+          "expr2 %s" % q("0.25*B.green/(1 + B.green) + clamp(w*((B.red - m*sp) - B.alpha)/0.1, 0, 1)"),
+          "channel3 none"]),
+        ("ViewOutput", "Switch", ["Remap", "ErrorView", "EdgeMatteView", "EdgeChangeView"],
+         ["inputs 4", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
         ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
@@ -424,9 +455,9 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Inpaint|InpaintGrey|Blur|Fill)|FillSwitch|HoldFrame|Transfer|MatchSwitch"),
-    ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch).*"),
+    ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch|MatteView|ChangeView).*"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap|EdgeSwitch"),
-    ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
+    ("Views", 0x5a4a6aff, r"ErrorView|EdgeMatteView|EdgeChangeView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
