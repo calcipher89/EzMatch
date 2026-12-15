@@ -211,7 +211,7 @@ def knob_lines():
     add('edge_strength 1')
     add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
         % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
-    add('edge_crisp 3')
+    add('edge_crisp 2')
 
     add('addUserKnob {20 advanced l Advanced n 1}')
     add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
