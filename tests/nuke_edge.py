@@ -219,6 +219,7 @@ def main():
     print("\n%s in %.0f s" % ("FAILED %d" % len(FAILS) if FAILS else "ALL PASS", time.time() - t0))
 
 
-main()
-if FAILS:
-    sys.exit(1)
+if __name__ == "__main__":
+    main()
+    if FAILS:
+        sys.exit(1)

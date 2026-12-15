@@ -1,0 +1,121 @@
+// EzDepthEdge: the edge detail stage of EzDepthMatch as one Blink kernel run in three passes (param stage),
+// the same maths as the stock-node Edge* chain (near/far depth round each pixel, a matte from where the ML
+// sits between them, a guided filter on the plate's luma, depth blended between near and far).
+//
+// Input 'src' is the stage's input: red = ML depth (0-1, sky = sky level), green = plate luma.
+//   pass 0: src, aux = src.  Out: red m0 (soft foreground share), green g, blue g*m0, alpha g*g.
+//   pass 1: src, aux = pass 0.  Box means of those, then the guided filter's a (red) and b (green).
+//   pass 2: src = the stage's input again, aux = pass 1. Means of a and b, the matte, the blend.
+//           Out: red the new depth; green, blue, alpha as the input.
+// Windows are in pixels, horizontal ones divided by the pixel aspect, so anamorphic plates reach the same
+// distance on screen both ways. Edges are clamped, so the output has the input's bounding box.
+
+kernel EzDepthEdge : ImageComputationKernel<ePixelWise>
+{
+  Image<eRead, eAccessRandom, eEdgeClamped> src;
+  Image<eRead, eAccessRandom, eEdgeClamped> aux;
+  Image<eWrite> dst;
+
+param:
+  int stage;
+  int reach;
+  int detail;
+  float crisp;
+  float strength;
+  int ramp;
+  float pixelAspect;
+
+local:
+  int rx;
+  int ry;
+  int hx;
+  int hy;
+  int dx;
+  int dy;
+
+  void define()
+  {
+    defineParam(stage, "stage", 0);
+    defineParam(reach, "reach", 12);
+    defineParam(detail, "detail", 6);
+    defineParam(crisp, "crisp", 2.0f);
+    defineParam(strength, "strength", 1.0f);
+    defineParam(ramp, "ramp", 1);
+    defineParam(pixelAspect, "pixel_aspect", 1.0f);
+  }
+
+  void init()
+  {
+    float pa = max(pixelAspect, 0.01f);
+    ry = max(reach, 1);
+    rx = max(int(float(ry) / pa + 0.5f), 1);
+    hy = max(ry / 2, 1);
+    hx = max(int(float(hy) / pa + 0.5f), 1);
+    dy = max(detail, 1);
+    dx = max(int(float(dy) / pa + 0.5f), 1);
+  }
+
+  void process(int2 pos)
+  {
+    int x = pos.x;
+    int y = pos.y;
+    float4 here = src(x, y);
+    if (stage == 0) {
+      float d = here.x;
+      float nr = d;
+      float fr = d;
+      for (int j = -ry; j <= ry; j++)
+        for (int i = -rx; i <= rx; i++) {
+          float v = src(x + i, y + j).x;
+          nr = min(nr, v);
+          fr = max(fr, v);
+        }
+      float sp = fr - nr;
+      float m0 = sp > 1e-6f ? clamp((fr - d) / sp, 0.0f, 1.0f) : 0.0f;
+      float g = here.y;
+      dst() = float4(m0, g, g * m0, g * g);
+    } else if (stage == 1) {
+      float4 s = float4(0.0f);
+      for (int j = -dy; j <= dy; j++)
+        for (int i = -dx; i <= dx; i++)
+          s += aux(x + i, y + j);
+      s /= float((2 * dx + 1) * (2 * dy + 1));
+      float a = (s.z - s.y * s.x) / (s.w - s.y * s.y + 0.001f);
+      dst() = float4(a, s.x - a * s.y, 0.0f, 0.0f);
+    } else {
+      float2 s = float2(0.0f);
+      for (int j = -dy; j <= dy; j++)
+        for (int i = -dx; i <= dx; i++) {
+          float4 v = aux(x + i, y + j);
+          s += float2(v.x, v.y);
+        }
+      s /= float((2 * dx + 1) * (2 * dy + 1));
+      float d = here.x;
+      float nr = d;
+      float fr = d;
+      for (int j = -ry; j <= ry; j++)
+        for (int i = -rx; i <= rx; i++) {
+          float v = src(x + i, y + j).x;
+          nr = min(nr, v);
+          fr = max(fr, v);
+        }
+      float sp = fr - nr;
+      float q = s.x * here.y + s.y;
+      float m = clamp((q - 0.5f) * crisp + 0.5f, 0.0f, 1.0f);
+      float w = clamp((sp - 0.05f) / 0.05f, 0.0f, 1.0f) * strength;
+      if (ramp != 0) {
+        float n2 = d;
+        float f2 = d;
+        for (int j = -hy; j <= hy; j++)
+          for (int i = -hx; i <= hx; i++) {
+            float v = src(x + i, y + j).x;
+            n2 = min(n2, v);
+            f2 = max(f2, v);
+          }
+        w *= clamp(((f2 - n2) / max(sp, 1e-6f) - 0.6f) / 0.2f, 0.0f, 1.0f);
+      }
+      float res = d + w * ((fr - m * sp) - d);
+      dst() = float4(res, here.y, here.z, here.w);
+    }
+  }
+};
