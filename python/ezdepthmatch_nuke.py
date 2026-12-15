@@ -450,7 +450,7 @@ def _analyze(n):
         " (match to hold frame off)" if keys else ""), rows)
 
 
-def _edge_profiles(n, count=16, half=15):
+def _edge_profiles(n, count=16, half=None):
     """Profiles across the strongest ML edges: (ml, luma) lists, one pixel apart, read at full resolution
     from the ml input. Edges are found on the proxy (not sky, steepest per block)."""
     ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
@@ -462,6 +462,7 @@ def _edge_profiles(n, count=16, half=15):
     scale = float(full.width()) / W
     sky = n["sky_ml"].value()
     flip = n["ml_flip"].value()
+    half = half or int(max(15, 3 * scale))  # a wide ML edge on a big plate needs a wider profile
     v = [[pm.sample(ml_c, x + 0.5, H - r - 0.5) for x in range(W)] for r in range(H)]
     if flip:
         v = [[1 - a for a in row] for row in v]
@@ -504,9 +505,14 @@ def _suggest_edge(n):
     s = suggest_edge(_edge_profiles(n))
     if s is None:
         return [("edge detail", "no clear ML edges found to measure; settings left as they are.")]
-    n["edge_radius"].setValue(s["reach"])
-    n["edge_detail"].setValue(s["detail"])
-    n["edge_crisp"].setValue(s["crisp"])
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch edge settings")
+    try:
+        n["edge_radius"].setValue(s["reach"])
+        n["edge_detail"].setValue(s["detail"])
+        n["edge_crisp"].setValue(s["crisp"])
+    finally:
+        undo.end()
     why = ("reach %d px: the ML's edges are %.0f px wide and sit %.1f px off the plate's; detail size %d px: the "
            "plate's grain is %.2f stops against %.1f stops of edge contrast; crispness %.1f: the plate's edges are "
            "%.1f px wide." % (s["reach"], s["ml_width"], s["offset"], s["detail"], s["noise"], s["contrast"],
@@ -522,12 +528,7 @@ def suggest_edge_button():
 
 
 def _suggest_edge_msg(n):
-    undo = nuke.Undo()
-    undo.begin("EzDepthMatch suggest edge settings")
-    try:
-        rows = _suggest_edge(n)
-    finally:
-        undo.end()
+    rows = _suggest_edge(n)
     return _show(n, "Edge detail settings suggested.", rows)
 
 

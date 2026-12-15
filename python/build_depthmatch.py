@@ -299,6 +299,8 @@ def proxy(src):
 EDGE_TEMPS = ["temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
               "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
               "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue")]
+EDGE_W_VIEW = ("clamp((sp - 0.05)/0.05, 0, 1)*"
+               "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
 EDGE_W = ("clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength*"
           "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
 
@@ -430,7 +432,7 @@ def nodes():
         # and how far it moves the depth (red nearer, blue farther), over the dimmed plate.
         ("EdgeMatteView", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
          ["inputs 2"] + EDGE_TEMPS + [
-          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W),
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W_VIEW),
           "expr0 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*1.0 + (1 - m)*0.1)"),
           "expr1 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*0.55 + (1 - m)*0.4)"),
           "expr2 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*0.1 + (1 - m)*1.0)"),
