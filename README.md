@@ -35,6 +35,16 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.4.0: optional **edge detail** (off by default; off is the same image as 0.3.2). The ML blurs
+depth edges, so hair and fine detail are lost. Round every depth edge the stage takes the near and far depth
+within **edge reach** pixels, finds where the ML sits between them, sharpens that matte with a guided filter on
+the plate's luma (the ml input's rgb, so keep the ML in another channel), and blends the depth between near and
+far by it. Away from edges nothing changes and the depth can't pass the near or far value, so no halos.
+Knobs: edge reach, detail size, strength, crispness. Synthetic hair scene in NukeX: band error 3.84 -> 1.83,
+hair match to the true matte 0.88 -> 0.94. Limits: it can only recover detail within the reach of an ML edge
+and where the plate shows it (dark hair on a dark background stays as the ML); the guide is the plate's luma,
+so plate grain and texture can leak a little into the depth.
+
 EzDepthMatch 0.3.2: a **reset all** button (Advanced tab) puts every knob back to its default (no keys, points or handles, straight curve; inputs stay plugged; undoable), and **ML channel** now defaults to depth.Z like CG channel.
 
 EzDepthMatch 0.3.1: **sky fill** for the hold-frame match: blur (default) or Inpaint2. Inpaint
@@ -292,7 +302,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.3.2): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.4.0): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
