@@ -527,3 +527,40 @@ def apply_curve():
     finally:
         undo.end()
     _show(n, "%d points set by hand." % len(knots), [("curve", "%d points set by hand." % len(knots))])
+
+
+# Build defaults of the value knobs (the enumerations are set by their item name).
+RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("keys", "auto"),
+                ("key_tol", 2.5), ("first_frame", 0), ("last_frame", 0), ("step", 1),
+                ("match_hold", True), ("hold_frame", 1), ("match_over", "CG area"),
+                ("fill_with", "blur"), ("match_fill", 0.5), ("far", 0), ("sky_ml", 0.99),
+                ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
+                ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
+                ("cg_inverse", True), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+
+
+def reset_button():
+    """Every knob back to its build default: channels depth.Z, no keys, no points or handles, a straight
+    curve, the readout cleared. The inputs stay plugged. One undo step."""
+    n = _node()
+    if nuke.GUI and not nuke.ask("EzDepthMatch: reset all knobs to their defaults? (Undoable.)"):
+        return
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch reset")
+    try:
+        _clear_keys(n)
+        for i in range(MAX_KNOTS):
+            show_handle(n, i + 1, False)
+        for k, v in RESET_VALUES:
+            n[k].setValue(v)
+        _set_knots(n, [(0.0, 0.0), (1.0, 1.0)])
+        n["match_box"].setValue([0, 0, 0, 0])
+        for c in ("ml_", "cg_"):
+            m = n[c + "channel"]
+            if "depth.Z" not in m.values():
+                m.setValues(list(m.values()) + ["depth.Z"])
+            m.setValue("depth.Z")
+        n["readout"].setValue("press fit to CG")
+        n["readout_details"].setValue("")
+    finally:
+        undo.end()

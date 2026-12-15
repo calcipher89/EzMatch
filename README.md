@@ -35,6 +35,8 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.3.2: a **reset all** button (Advanced tab) puts every knob back to its default (no keys, points or handles, straight curve; inputs stay plugged; undoable), and **ML channel** now defaults to depth.Z like CG channel.
+
 EzDepthMatch 0.3.1: **sky fill** for the hold-frame match: blur (default) or Inpaint2. Inpaint
 looks more even but carries the horizon's near-1 ML up the sky, which drifts less than the rest and
 holds the match back (a x1.08 ML step: 16% to 4.8% with inpaint, to 2% with blur); **drift %** now shows only the
@@ -290,7 +292,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.3.1): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.3.2): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
