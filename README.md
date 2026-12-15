@@ -35,6 +35,12 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.4.1: edge detail gets **ignore ramps** (on by default). A smooth slope in the ML (a floor or wall
+receding) has no edge to re-cut, but the stage saw a near and far across it and copied the plate's texture into
+it. Now it acts only where the depth changes in a step (the spread over half the reach has to be most of the
+spread over the full reach). Synthetic textured floor ramp in NukeX: depth change 1.05 -> 0.07 (of a 50 range);
+hair test still passes (band error 4.02 -> 2.16, hair match 0.885 -> 0.943).
+
 EzDepthMatch 0.4.0: optional **edge detail** (off by default; off is the same image as 0.3.2). The ML blurs
 depth edges, so hair and fine detail are lost. Round every depth edge the stage takes the near and far depth
 within **edge reach** pixels, finds where the ML sits between them, sharpens that matte with a guided filter on
@@ -302,7 +308,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.4.0): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.4.1): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can
