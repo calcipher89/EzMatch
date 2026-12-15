@@ -38,7 +38,7 @@ def main():
     blink = setup(BLINK, truth, both, cg)
     stock = setup(STOCK, truth, both, cg)
     T.check("Blink" in blink["version"].value(), "loaded the Blink variant (%s)" % blink["version"].value())
-    pa = blink.node("EdgeBlink0")["pixel_aspect"].value()
+    pa = blink.node("EdgeBlink0")["EzDepthEdge_pixel_aspect"].value()
     T.check(abs(pa - 1.0) < 1e-6, "pixel aspect expression reads 1 on a square-pixel format (%.3f)" % pa)
     tr = T.render(truth, "btruth", "rgba")
     pts = []
