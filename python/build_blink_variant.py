@@ -13,6 +13,7 @@ import nuke
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
+P = "EzDepthEdge_"  # a BlinkScript names its parameter knobs <kernel>_<param>
 KERNEL = os.path.join(ROOT, "blink", "EzDepthEdge.blink").replace("\\", "/")
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_blink_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch_blink.gizmo")
@@ -38,13 +39,14 @@ def build():
         ks = []
         for i, name in enumerate(("EdgeBlink0", "EdgeBlink1", "EdgeBlink2")):
             k = compiled(name, KERNEL)
-            k["stage"].setValue(i)
-            k["reach"].setExpression("parent.edge_radius")
-            k["detail"].setExpression("parent.edge_detail")
-            k["crisp"].setExpression("parent.edge_crisp")
-            k["strength"].setExpression("parent.edge_strength")
-            k["ramp"].setExpression("parent.edge_ramp")
-            k["pixel_aspect"].setExpression("format.pixel_aspect")
+            print("%s knobs: %s" % (name, ", ".join(sorted(x for x in k.knobs() if x.startswith(P)))))
+            k[P + "stage"].setValue(i)
+            k[P + "reach"].setExpression("parent.edge_radius")
+            k[P + "detail"].setExpression("parent.edge_detail")
+            k[P + "crisp"].setExpression("parent.edge_crisp")
+            k[P + "strength"].setExpression("parent.edge_strength")
+            k[P + "ramp"].setExpression("parent.edge_ramp")
+            k[P + "pixel_aspect"].setExpression("format.pixel_aspect")
             k["xpos"].setValue(edge_in["xpos"].value() + 360)
             k["ypos"].setValue(edge_in["ypos"].value() + 60 * (i + 1))
             ks.append(k)
