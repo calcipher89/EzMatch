@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -104,14 +104,14 @@ def knob_lines():
           "where the result agrees, red where it is farther than the CG, blue where nearer (full at 10%); "
           "elsewhere the ML depth, dimmed."),
         " ".join('"%s"' % v for v in VIEWS)))
-    add('addUserKnob {4 ml_channel l "ML channel" t %s +DO_NOT_WRITE M {rgba.red}}'
-        % q("The ml input's channel holding the ML depth (0 to 1), e.g. rgba.red or depth.Z."))
+    add('addUserKnob {4 ml_channel l "ML channel" t %s +DO_NOT_WRITE M {depth.Z}}'
+        % q("The ml input's channel holding the ML depth (0 to 1), e.g. depth.Z or rgba.red. Default depth.Z."))
     add('addUserKnob {4 cg_channel l "CG channel" t %s +DO_NOT_WRITE M {depth.Z}}'
         % q("The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format "
             "as the plate."))
     # What the menus picked, in full (the menus are refilled from the inputs, so not saved).
     add('addUserKnob {1 ml_chan +INVISIBLE}')
-    add('ml_chan rgba.red')
+    add('ml_chan depth.Z')
     add('addUserKnob {1 cg_chan +INVISIBLE}')
     add('cg_chan depth.Z')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
@@ -209,6 +209,9 @@ def knob_lines():
     add('curve "0  0\\n1  1"')
     add('addUserKnob {22 apply_btn l "apply curve" t %s T %s +STARTLINE}'
         % (q("Sets the points from the curve text above."), q(button("apply_curve"))))
+    add('addUserKnob {22 reset_btn l "reset all" t %s T %s +STARTLINE}'
+        % (q("Sets every knob back to its default (channels depth.Z, no keys, points or handles, a straight "
+             "curve). The inputs stay plugged. Undoable."), q(button("reset_button"))))
     add('addUserKnob {20 endGroup n -1}')
 
     add('addUserKnob {20 points_tab l Points}')

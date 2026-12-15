@@ -147,6 +147,10 @@ def main():
     node.setInput(1, cg)
     print("loaded %s (%s) in %.1f s" % (node.name(), node["version"].value(), time.time() - t0))
     check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)), "a fresh node shows no handles")
+    check(node["ml_chan"].value() == "depth.Z" and node["cg_chan"].value() == "depth.Z"
+          and node["ml_channel"].value() == "depth.Z" and node["cg_channel"].value() == "depth.Z",
+          "ML and CG channel default to depth.Z")
+    node["ml_chan"].setValue("rgba.red")  # the test ML is written in rgba.red
     check(bool(node["match_hold"].value()), "match to hold frame is on by default")
     o0 = render(node, 1)  # before any fit: the CG area is empty, so the match measures the format
     v0 = [o0.sample("depth.Z", px + 0.5, py + 0.5) for py in range(20, H, 97) for px in range(13, W, 131)]
@@ -379,6 +383,33 @@ def main():
     out4 = render(node, 1, "rgb")
     gsum = sum(out4.sample("green", px + 0.5, 200.5) for px in range(100, W, 200))
     check(gsum > 0, "Error vs CG view renders (green where they agree)")
+
+    # Reset: after a fit and an analyze, every knob goes back to its default.
+    node["ml_chan"].setValue("rgba.red")
+    node["far"].setValue(500)
+    node["points"].setValue(5)
+    node["match_hold"].setValue(False)
+    node["fill_with"].setValue("inpaint")
+    run_code(node, "fit_button")
+    check(node["error_pct"].value() >= 0 and node["ml_2"].value() <= 2, "reset test: fit gave points")
+    node["first_frame"].setValue(1)
+    node["last_frame"].setValue(50)
+    run_code(node, "analyze_button")
+    check(node["ml_gain"].isAnimated(), "reset test: analyze keyed the gain")
+    run_code(node, "reset_button")
+    check(node["ml_chan"].value() == "depth.Z" and node["ml_channel"].value() == "depth.Z"
+          and node["cg_channel"].value() == "depth.Z", "reset: channels back to depth.Z")
+    check(not any(node[k].isAnimated() for k in ("ml_gain", "ml_offset", "error_pct", "drift_pct"))
+          and not any(node["ml_%d" % (i + 1)].isAnimated() for i in range(12)), "reset: no keys left")
+    check(node["ml_gain"].value() == 1 and node["ml_offset"].value() == 0 and node["far"].value() == 0
+          and node["points"].value() == 8 and node["match_hold"].value() and node["fill_with"].value() == "blur"
+          and node["keys"].value() == "auto" and node["last_frame"].value() == 0,
+          "reset: knobs at their defaults")
+    check(node["ml_1"].value() == 0 and node["z_1"].value() == 0 and node["ml_2"].value() == 1
+          and node["z_2"].value() == 1 and node["ml_3"].value() > 2, "reset: straight curve")
+    check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)) and not node["pt_shown"].value(),
+          "reset: handles hidden")
+    check(node["readout"].value() == "press fit to CG", "reset: readout cleared")
 
     print("\n%s in %.0f s" % ("FAILED %d" % len(FAILS) if FAILS else "ALL PASS", time.time() - t0))
     for f in FAILS:
