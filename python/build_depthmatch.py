@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.3.2"
+VERSION = "0.4.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -190,6 +190,29 @@ def knob_lines():
             "of this value (then 'far distance' if that is lower)."))
     add('sky_ml 0.99')
 
+    add('addUserKnob {26 edge_div l "Edge detail"}')
+    add('addUserKnob {6 edge_on l "edge detail" t %s +STARTLINE}'
+        % q("Puts fine edges (hair, fingers, thin props) back: round every depth edge the ML blurred, the depth "
+            "is split into its near and far values and blended between them by a matte that follows the "
+            "plate's own edges (a guided filter on the plate's luma, the ml input's rgb). Away from edges "
+            "the depth is untouched, and it never goes past the near or far value, so there are no halos. "
+            "Off by default; off is the same image as without the stage."))
+    add('edge_on false')
+    add('addUserKnob {3 edge_radius l "edge reach" t %s -STARTLINE}'
+        % q("How far from a depth edge (pixels) the stage looks for the near and far depth. At least as "
+            "wide as the ML's blur at the edge; wider catches more strands but pulls in other objects."))
+    add('edge_radius 12')
+    add('addUserKnob {3 edge_detail l "detail size" t %s}'
+        % q("Size (pixels) of the plate patch the matte is fitted over. Smaller follows finer strands but "
+            "picks up more plate noise."))
+    add('edge_detail 6')
+    add('addUserKnob {7 edge_strength l "edge strength" t %s -STARTLINE R 0 1}'
+        % q("0: the ML as it is. 1: the full edge detail."))
+    add('edge_strength 1')
+    add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
+        % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
+    add('edge_crisp 3')
+
     add('addUserKnob {20 advanced l Advanced n 1}')
     add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
                                           "fewer is steadier." % lib.MAX_KNOTS))
@@ -301,9 +324,56 @@ def nodes():
              '{"parent.match_over == 0 && parent.match_box.r > parent.match_box.x ? parent.match_box.%s : '
              'parent.match_over == 2 ? bbox.%s : format.%s"}' % (c, c, c) for c in "xyrt")]),
         ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
+        # Edge detail (optional): the ML's depth edges, re-cut along the plate's. Grey ML (sky = sky) with the
+        # plate's luma in green; the near / far depth round each pixel (Dilate); a matte from where the ML
+        # sits between them, sharpened by a guided filter on the luma; depth blended between near and far.
+        ("EdgeIn", "MergeExpression", ["WithDepth", "MatchSwitch"],
+         ["inputs 2",
+          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
+          "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
+          "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q(
+              "(min(d, parent.sky_ml) >= parent.sky_ml || A.red != A.red) ? parent.sky_ml : min(A.red, parent.sky_ml)"),
+          "channel1 {-rgba.red rgba.green -rgba.blue none}",
+          "expr1 %s" % q("0.2126*B.red + 0.7152*B.green + 0.0722*B.blue"),
+          "channel2 none", "channel3 none"]),
+        ("EdgeFar", "Dilate", ["EdgeIn"],
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius}}", "filter box"]),
+        ("EdgeNear", "Dilate", ["EdgeIn"],
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-parent.edge_radius}}", "filter box"]),
+        # red far, green luma, blue near, alpha the depth itself
+        ("EdgeNF1", "Copy", ["EdgeFar", "EdgeNear"], ["inputs 2", "from0 rgba.red", "to0 rgba.blue"]),
+        ("EdgeNF2", "Copy", ["EdgeNF1", "EdgeIn"], ["inputs 2", "from0 rgba.red", "to0 rgba.alpha"]),
+        # The soft foreground share, and the sums a guided filter needs: m, g, g*m, g*g.
+        ("EdgeM0", "Expression", ["EdgeNF2"],
+         ["temp_name0 g", "temp_expr0 g",
+          "temp_name1 sp", "temp_expr1 %s" % q("r - b"),
+          "temp_name2 m", "temp_expr2 %s" % q("sp > 1e-6 ? clamp((r - a)/sp, 0, 1) : 0"),
+          "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 m",
+          "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 g",
+          "channel2 {-rgba.red -rgba.green rgba.blue none}", "expr2 g*m",
+          "channel3 alpha", "expr3 g*g"]),
+        ("EdgeBlur1", "Blur", ["EdgeM0"],
+         ["channels rgba", "filter box", "size {{parent.edge_detail*2}}", "crop false"]),
+        ("EdgeAB", "Expression", ["EdgeBlur1"],
+         ["temp_name0 aa", "temp_expr0 %s" % q("(b - g*r)/(a - g*g + 0.001)"),
+          "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 aa",
+          "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 %s" % q("r - aa*g"),
+          "channel2 none", "channel3 none"]),
+        ("EdgeBlur2", "Blur", ["EdgeAB"],
+         ["channels rgba", "filter box", "size {{parent.edge_detail*2}}", "crop false"]),
+        ("EdgeOut", "MergeExpression", ["EdgeNF2", "EdgeBlur2"],
+         ["inputs 2",
+          "temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
+          "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
+          "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue"),
+          "temp_name3 w", "temp_expr3 %s" % q("clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength"),
+          "channel0 {rgba.red -rgba.green -rgba.blue none}",
+          "expr0 %s" % q("B.alpha + w*((B.red - m*sp) - B.alpha)"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        ("EdgeSwitch", "Switch", ["MatchSwitch", "EdgeOut"], ["inputs 2", "which {{parent.edge_on}}"]),
         # The remap: only knob values, no Python, so it renders anywhere. B is the plate (its
         # channels pass through), A the (matched) ML in red; the sky stays sky.
-        ("Remap", "MergeExpression", ["WithDepth", "MatchSwitch"],
+        ("Remap", "MergeExpression", ["WithDepth", "EdgeSwitch"],
          ["inputs 2",
           "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
           "temp_name1 d", "temp_expr1 %s" % q(
@@ -338,7 +408,8 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Inpaint|InpaintGrey|Blur|Fill)|FillSwitch|HoldFrame|Transfer|MatchSwitch"),
-    ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap"),
+    ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch).*"),
+    ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap|EdgeSwitch"),
     ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),

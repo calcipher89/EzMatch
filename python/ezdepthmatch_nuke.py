@@ -536,7 +536,8 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("fill_with", "blur"), ("match_fill", 0.5), ("far", 0), ("sky_ml", 0.99),
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
-                ("cg_inverse", True), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
+                ("edge_strength", 1.0), ("edge_crisp", 3.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
