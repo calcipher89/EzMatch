@@ -36,9 +36,8 @@ def scene():
     base = nuke.nodes.Constant(format="ezdm_edge", channels="rgba")
     base["color"].setValue([0, 0, 0, 1])
     temps = (("dx", "x - 128"), ("dy", "y - 110"), ("r", "sqrt(dx*dx + dy*dy)"),
-             ("head", "clamp(60 - r, 0, 1)"),
              ("hair", "(r >= 58 && r < 95) ? 0.8*pow(max(0, cos(30*atan2(dy, dx) + r*0.12)), 20) : 0"))
-    truth = expr(base, "max(head, hair)", None, None, None, temps)
+    truth = expr(base, "max(clamp(60 - r, 0, 1), hair)", None, None, None, temps)
     plate = expr(truth, "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))", "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))",
                  "r*0.1 + (1-r)*(0.75 + 0.1*sin(x/7))", "1")
     blur = nuke.nodes.Blur(inputs=[truth], size=4)
