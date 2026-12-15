@@ -337,9 +337,9 @@ def nodes():
           "expr1 %s" % q("0.2126*B.red + 0.7152*B.green + 0.0722*B.blue"),
           "channel2 none", "channel3 none"]),
         ("EdgeFar", "Dilate", ["EdgeIn"],
-         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius}}", "filter box"]),
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius}}"]),
         ("EdgeNear", "Dilate", ["EdgeIn"],
-         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-parent.edge_radius}}", "filter box"]),
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-parent.edge_radius}}"]),
         # red far, green luma, blue near, alpha the depth itself
         ("EdgeNF1", "Copy", ["EdgeFar", "EdgeNear"], ["inputs 2", "from0 rgba.red", "to0 rgba.blue"]),
         ("EdgeNF2", "Copy", ["EdgeNF1", "EdgeIn"], ["inputs 2", "from0 rgba.red", "to0 rgba.alpha"]),

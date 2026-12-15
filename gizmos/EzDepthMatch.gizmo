@@ -496,7 +496,6 @@ push $N1a70001c
  Dilate {
   channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}
   size {{parent.edge_radius}}
-  filter box
   name EdgeFar
   xpos 180
   ypos 906
@@ -506,7 +505,6 @@ push $N1a70001c
  Dilate {
   channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}
   size {{-parent.edge_radius}}
-  filter box
   name EdgeNear
   xpos 360
   ypos 906

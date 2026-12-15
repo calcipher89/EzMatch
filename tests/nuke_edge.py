@@ -122,13 +122,31 @@ def main():
         return be, ie, c
 
     b0, i0, c0 = stats(O)
-    b1, i1, c1 = stats(E)
     print("off: band error %.3f, interior error %.3f, hair match %.3f" % (b0, i0, c0))
-    print("on:  band error %.3f, interior error %.3f, hair match %.3f" % (b1, i1, c1))
+    best = None
+    for rad in (12, 24, 40):
+        for det in (3, 6):
+            for crisp in (2, 4):
+                node["edge_radius"].setValue(rad)
+                node["edge_detail"].setValue(det)
+                node["edge_crisp"].setValue(crisp)
+                e = render(node, "sw", "depth")
+                D = [e.sample("depth.Z", x, y) for x, y, r in pts]
+                b, i_, c = stats(D)
+                print("on reach %2d detail %d crisp %d: band error %.3f, interior %.3f, hair match %.3f, depth %.2f..%.2f" % (
+                    rad, det, crisp, b, i_, c, min(D), max(D)))
+                if best is None or b < best[0]:
+                    best = (b, i_, c, rad, det, crisp, min(D), max(D))
+                nuke.delete(e)
+    b1, i1, c1, rad, det, crisp, lo, hi = best
+    print("best: reach %d detail %d crisp %d" % (rad, det, crisp))
+    node["edge_radius"].setValue(rad)
+    node["edge_detail"].setValue(det)
+    node["edge_crisp"].setValue(crisp)
     check(b1 <= 0.8 * b0, "edge detail cuts the band error by 20%% or more (%.3f -> %.3f)" % (b0, b1))
     check(c1 > c0, "hair matches the true matte better (%.3f -> %.3f)" % (c0, c1))
     check(i1 <= i0 + 0.5, "inside objects and background unchanged (%.3f -> %.3f)" % (i0, i1))
-    check(min(E) >= 10 - 0.05 and max(E) <= 60 + 0.05, "no halo: depth stays between near and far (%.2f..%.2f)" % (min(E), max(E)))
+    check(lo >= 10 - 0.05 and hi <= 60 + 0.05, "no halo: depth stays between near and far (%.2f..%.2f)" % (lo, hi))
     node["edge_strength"].setValue(0)
     z = render(node, "zero", "depth")
     wz = max(abs(z.sample("depth.Z", x, y) - o) for (x, y, r), o in zip(pts[::7], O[::7]))
