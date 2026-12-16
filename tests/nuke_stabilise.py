@@ -67,6 +67,8 @@ def main():
     T.run_code(node, "stabilise_button")
     check(node["ml_scale"].value() >= 1.2 * max(8.0 * 1.15 * 1.06, 1), "ML range covers the ML (%.0f)" % node["ml_scale"].value())
     check(node["ml_gain"].isAnimated(), "ml gain is keyed per frame")
+    check(len(node["details_saved"].value()) > 200 and node["readout_details"].value() == node["details_saved"].value(),
+          "stabilise keeps its readout details (%d characters)" % len(node["details_saved"].value()))
     print(node["readout"].value())
     after = series("a")
     j_after = jitter(after[200])

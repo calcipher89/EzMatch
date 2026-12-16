@@ -43,20 +43,27 @@ def _check_channel(n, idx, knob, what):
 
 
 def _render_once(node, frame):
-    """Terminal Nuke only: refresh a proxy before sample() (see EzMatch's read_proxy)."""
+    """Render a proxy once at frame so sample() reads that frame (see EzMatch's read_proxy). sample() right after
+    nuke.frame(f) returns the old frame in the NukeX window as well as in a terminal. Undo is paused so the temporary
+    Write doesn't become an undo step of its own (one undo would remove the whole node). A failed render raises."""
     import os
     import tempfile
     path = os.path.join(tempfile.gettempdir(), "ezdepthmatch_refresh.exr").replace("\\", "/")
     w = None
+    was_off = nuke.Undo.disabled()
+    if not was_off:
+        nuke.Undo.disable()
     try:
         w = nuke.nodes.Write(file=path, file_type="exr", channels="all")
         w.setInput(0, node)
         nuke.execute(w, frame, frame)
-    except Exception:
-        pass
+    except Exception as e:
+        raise RuntimeError("Could not read frame %d of the proxy (%s)." % (frame, e))
     finally:
         if w is not None:
             nuke.delete(w)
+        if not was_off:
+            nuke.Undo.enable()
 
 
 def _check_formats(n):
@@ -78,10 +85,9 @@ def read_grids(n, frame, stride=1):
     pt = n.node("ProxyMatte") if has_matte else None
     fmt = pm.format()
     W, H = fmt.width(), fmt.height()
-    if not getattr(nuke, "GUI", True):
-        for p in (pm, pc, pt):
-            if p is not None:
-                _render_once(p, frame)
+    for p in (pm, pc, pt):
+        if p is not None:
+            _render_once(p, frame)
     ml, cg, hold = [], [], []
     S = n["ml_scale"].value() or 1.0
     sm, sc = pm.sample, pc.sample
@@ -237,9 +243,9 @@ def _set_fill(n, ml, flip):
 
 def _html(rows):
     """Detail rows as a narrow two-column table, so long lines wrap inside the panel."""
-    out = ["<table width=460 cellspacing=2>"]
+    out = ["<table width=400 cellspacing=2>"]
     for label, text in rows:
-        out.append("<tr><td valign=top width=60><b>%s</b></td><td>%s</td></tr>" % (label, text))
+        out.append("<tr><td valign=top width=60><b>%s</b></td><td>%s</td></tr>" % (label, _wrap(text, 58)))
     out.append("</table>")
     return "".join(out)
 
@@ -248,8 +254,9 @@ def _set_readout(n, line, details):
     """The result line and its details, also in hidden string knobs (a gizmo doesn't save a text knob's value)."""
     n["readout"].setValue(line)
     n["readout_details"].setValue(details)
-    n["readout_saved"].setValue(line)
+    # details first: setting readout_saved refreshes the panel from both
     n["details_saved"].setValue(details)
+    n["readout_saved"].setValue(line)
 
 
 def _show(n, summary, rows):
@@ -505,7 +512,7 @@ def _edge_profiles(n, count=16, half=None):
     from the ml input. Edges are found on the proxy (not sky, steepest per block)."""
     ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
     pm = n.node("ProxyML")
-    _render_once(pm, int(nuke.frame())) if not getattr(nuke, "GUI", True) else None
+    _render_once(pm, int(nuke.frame()))
     fmt = pm.format()
     W, H = fmt.width(), fmt.height()
     full = n.node("WithDepth").format()
@@ -753,8 +760,8 @@ def refresh_panel(n=None):
     if used:
         note = "%d floor band%s found (from the bottom: %s).<br>%s" % (
             len(used), "" if len(used) == 1 else "s", ", ".join(BAND_COLOURS[k - 1] for k in used),
-            "Press show / hide bands to see them." if n["band_on"].value() else
-            "<br>They are switched off: tick use floor bands.")
+            ("" if view == "Floor bands" else "Press show / hide bands to see them.") if n["band_on"].value() else
+            "They are switched off: tick use floor bands.")
     elif not n["stab_bands"].value():
         note = "No floor bands: look for floor bands is off.<br>Tick it and press stabilise again."
     elif not n["stab_lock"].value():
@@ -860,8 +867,7 @@ def _stabilise(n):
                 task.setProgress(int(100 * k / len(frames)))
             if f != int(nuke.frame()):
                 nuke.frame(f)
-            if not getattr(nuke, "GUI", True):
-                _render_once(pm, f)
+            _render_once(pm, f)
             prow = _proxy_rows(pm, ml_c, W, H)
             vals = [v for yf, vs in prow for u, v in vs]
             pts = [(u - 0.5, yf - 0.5, v) for yf, vs in prow for u, v in vs]
@@ -1079,8 +1085,7 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
     for f, a in zip(frames, lg):
         if int(nuke.frame()) != f:
             nuke.frame(f)
-        if not getattr(nuke, "GUI", True):
-            _render_once(pm, f)
+        _render_once(pm, f)
         prow = _proxy_rows(pm, ml_c, W, H)
         for k in range(nb):
             vs = []
