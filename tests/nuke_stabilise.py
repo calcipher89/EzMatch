@@ -99,6 +99,8 @@ def main():
           max(abs(a / b - 1) for a, b in zip(held_on[50], locked[50])) < 1e-4,
           "match to hold frame is ignored after stabilise (the depth is the same)")
     node["match_hold"].setValue(False)
+    node["stab_lock"].setValue(False)
+    node["stab_window"].setValue(5)
     T.run_code(node, "reset_button")
     check(not node["stab_on"].value(), "reset clears stabilised")
     check(node["stab_lock"].value() and node["ml_scale"].value() == 1 and not node["ml_gain"].isAnimated() and node["stab_window"].value() == 12,
