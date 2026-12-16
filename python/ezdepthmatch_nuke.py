@@ -83,6 +83,7 @@ def read_grids(n, frame, stride=1):
             if p is not None:
                 _render_once(p, frame)
     ml, cg, hold = [], [], []
+    S = n["ml_scale"].value() or 1.0
     sm, sc = pm.sample, pc.sample
     st = pt.sample if pt is not None else None
     rows = range(0, H, stride)
@@ -91,7 +92,7 @@ def read_grids(n, frame, stride=1):
         y = H - row - 0.5
         for x in cols:
             xx = x + 0.5
-            ml.append(sm(ml_c, xx, y))
+            ml.append(sm(ml_c, xx, y) / S)
             cg.append(sc(cg_c, xx, y))
             if st is not None:
                 hold.append(st("rgba.alpha", xx, y) > 0.5)
@@ -463,7 +464,8 @@ def _edge_profiles(n, count=16, half=None):
     sky = n["sky_ml"].value()
     flip = n["ml_flip"].value()
     half = half or int(max(15, 3 * scale))  # a wide ML edge on a big plate needs a wider profile
-    v = [[pm.sample(ml_c, x + 0.5, H - r - 0.5) for x in range(W)] for r in range(H)]
+    S = n["ml_scale"].value() or 1.0
+    v = [[pm.sample(ml_c, x + 0.5, H - r - 0.5) / S for x in range(W)] for r in range(H)]
     if flip:
         v = [[1 - a for a in row] for row in v]
     cand = []
@@ -489,7 +491,7 @@ def _edge_profiles(n, count=16, half=None):
         ml, lum = [], []
         for t in range(-half, half + 1):
             px, py = cx + t * dx, cy + t * dy
-            m = wd.sample(ml_c, px, py)
+            m = wd.sample(ml_c, px, py) / S
             if flip:
                 m = 1 - m
             ml.append(m)
@@ -557,7 +559,7 @@ def _fit_points(n):
             continue
         X, Y = k.getValue(0), k.getValue(1)
         cgv = [v for v in _sample_box(n.input(1), cg_c, X, Y) if v > 0 and v == v and v < 1e30]
-        mlv = _sample_box(n.input(0), ml_c, X, Y)
+        mlv = [v / (n["ml_scale"].value() or 1.0) for v in _sample_box(n.input(0), ml_c, X, Y)]
         if len(cgv) < 13:
             missed.append(str(i + 1))
             continue
@@ -622,7 +624,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("stab_window", 12), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -650,3 +652,113 @@ def reset_button():
         n["readout_details"].setValue("")
     finally:
         undo.end()
+
+
+def stabilise_button():
+    _run("EzDepthMatch: stabilise (no CG)", _stabilise)
+
+
+def _stabilise(n):
+    """No CG: steady the ML's level over the shot. Reads each frame's far level (90th percentile of the ML,
+    which follows the whole-frame scale changes of a model like MoGe), and keys 'ml gain' so every frame
+    sits on the shot's own slow trend (a moving median over +-'trend' frames, or the first frame's level
+    when the trend is 0). Sets 'ML range' to cover the ML's values and a straight curve, so the depth
+    comes out in the ML's own units."""
+    ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
+    pm = n.node("ProxyML")
+    frames = _range(n)
+    fmt = pm.format()
+    W, H = fmt.width(), fmt.height()
+    flip = int(n["ml_near"].getValue()) == 2
+    t0 = time.time()
+    here = int(nuke.frame())
+    task = nuke.ProgressTask("EzDepthMatch: stabilise") if nuke.GUI else None
+    level, top = [], 0.0
+    try:
+        for k, f in enumerate(frames):
+            if task is not None:
+                if task.isCancelled():
+                    raise RuntimeError("cancelled; nothing was changed")
+                task.setMessage("frame %d (%d of %d)" % (f, k + 1, len(frames)))
+                task.setProgress(int(100 * k / len(frames)))
+            if f != int(nuke.frame()):
+                nuke.frame(f)
+            if not getattr(nuke, "GUI", True):
+                _render_once(pm, f)
+            vals = []
+            for row in range(0, H, 2):
+                y = H - row - 0.5
+                for x in range(0, W, 2):
+                    v = pm.sample(ml_c, x + 0.5, y)
+                    if v == v and 0 < v < 1e9:
+                        vals.append(v)
+            if len(vals) < 50:
+                raise RuntimeError("frame %d: the ML has too few valid pixels." % f)
+            level.append(quantile(vals, 0.1 if flip else 0.9))
+            top = max(top, quantile(vals, 0.999))
+    finally:
+        if task is not None:
+            del task
+        if int(nuke.frame()) != here:
+            nuke.frame(here)
+    # Trend: a moving median of the level, or the first frame's.
+    w = max(int(n["stab_window"].value()), 0)
+    trend = []
+    for i, f in enumerate(frames):
+        if w == 0:
+            trend.append(level[0])
+        else:
+            near = [level[j] for j, g in enumerate(frames) if abs(g - f) <= w]
+            trend.append(median(near))
+    gains = [min(4.0, max(0.25, t / l)) for t, l in zip(trend, level)]
+
+    def jitter(v):
+        steps = [math.log(v[i + 1] / v[i]) for i in range(len(v) - 1)]
+        if not steps:
+            return 0.0
+        m = sum(steps) / len(steps)
+        return math.sqrt(sum((a - m) ** 2 for a in steps) / len(steps))
+    before, after = jitter(level), jitter([l * g for l, g in zip(level, gains)])
+    S = 1.0 if top <= 0.9 else float(math.ceil(1.25 * top))
+    knots = [(0.0, 0.0), (1.0, S)]
+    undo = nuke.Undo()
+    undo.begin("EzDepthMatch stabilise")
+    try:
+        _clear_keys(n)
+        _set_knots(n, knots)
+        n["curve"].setValue(curve_text(knots))
+        for i in range(MAX_KNOTS):
+            show_handle(n, i + 1, False)
+        n["ml_scale"].setValue(S)
+        n["match_hold"].setValue(False)
+        n["far"].setValue(0)
+        n["hold_frame"].setValue(frames[0])
+        _set_gains(n, dict((f, (g, 0.0)) for f, g in zip(frames, gains)), frames)
+        dk = n["drift_pct"]
+        dk.setAnimated()
+        for f, g in zip(frames, gains):
+            dk.setValueAt(100.0 * abs(g - 1.0), f)
+    finally:
+        undo.end()
+    rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
+                frames[0], frames[-1], max(int(n["step"].value()), 1), n["ml_chan"].value(),
+                "10th" if flip else "90th", time.time() - t0)),
+            ("level", "the ML's far level moves %.1f%% per frame on average (%.1f%% at worst) before; after: %.1f%%." % (
+                100 * _mean_abs_step(level), 100 * _max_abs_step(level),
+                100 * _mean_abs_step([l * g for l, g in zip(level, gains)]))),
+            ("jitter", "frame-to-frame jitter (std of the log step) %.4f -> %.4f (%.0f%% less)." % (
+                before, after, 100 * (1 - after / before) if before > 0 else 0)),
+            ("trend", ("the slow trend over +-%d frames is kept." % w) if w else "held to the first frame's level."),
+            ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
+                      "drift % is the correction applied." % (S, top))]
+    return _show(n, "Level steadied: jitter %.4f -> %.4f." % (before, after), rows)
+
+
+def _mean_abs_step(v):
+    s = [abs(v[i + 1] / v[i] - 1) for i in range(len(v) - 1)]
+    return sum(s) / len(s) if s else 0.0
+
+
+def _max_abs_step(v):
+    s = [abs(v[i + 1] / v[i] - 1) for i in range(len(v) - 1)]
+    return max(s) if s else 0.0

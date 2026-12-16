@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -114,6 +114,11 @@ def knob_lines():
     add('ml_chan depth.Z')
     add('addUserKnob {1 cg_chan +INVISIBLE}')
     add('cg_chan depth.Z')
+    add('addUserKnob {7 ml_scale l "ML range" t %s R 1 100}'
+        % q("The ML value that counts as 1.0. The tool works on an ML between 0 and 1 (0.99 and up is sky); a metric "
+            "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise (no CG) sets it. "
+            "The depth comes out in the ML's units when the curve is straight."))
+    add('ml_scale 1')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
     add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
@@ -146,6 +151,15 @@ def knob_lines():
         % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
              "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
+    add('addUserKnob {3 stab_window l "trend frames" t %s +STARTLINE}'
+        % q("stabilise (no CG): the ML's level is steadied to its own slow trend, a moving median over +- this many "
+            "frames (so real, slow depth changes stay). 0: hold every frame to the first frame's level."))
+    add('stab_window 12')
+    add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
+        % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
+             "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
+             "straight curve, so the depth comes out in the ML's own units. Undoable."),
+           q(button("stabilise_button"))))
     add('addUserKnob {7 error_pct l "error %%" t %s +STARTLINE R 0 20}'
         % q("Set by analyze range, keyed on every frame it read: the typical depth error vs the CG with the "
             "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
@@ -320,7 +334,7 @@ def nodes():
         # gives only red valid on grey), matched to its levels on the hold frame over the CG's
         # area (no sky in the stats).
         ("MLPrep", "Expression", ["WithDepth"],
-         ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
+         ["temp_name0 m", "temp_expr0 %s" % q(ml_val + "/parent.ml_scale"),
           "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
           "temp_name2 k", "temp_expr2 %s" % q("d < parent.sky_ml && d == d"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("k ? d : 0"),
@@ -354,7 +368,7 @@ def nodes():
         # sits between them, sharpened by a guided filter on the luma; depth blended between near and far.
         ("EdgeIn", "MergeExpression", ["WithDepth", "MatchSwitch"],
          ["inputs 2",
-          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
+          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val + "/parent.ml_scale"),
           "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q(
               "(min(d, parent.sky_ml) >= parent.sky_ml || A.red != A.red) ? parent.sky_ml : min(A.red, parent.sky_ml)"),
@@ -407,7 +421,7 @@ def nodes():
         # channels pass through), A the (matched) ML in red; the sky stays sky.
         ("Remap", "MergeExpression", ["WithDepth", "EdgeSwitch"],
          ["inputs 2",
-          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
+          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val + "/parent.ml_scale"),
           "temp_name1 d", "temp_expr1 %s" % q(
               "(min(parent.ml_flip ? 1 - m : m, parent.sky_ml) >= parent.sky_ml || A.red != A.red ? "
               "parent.sky_ml : min(A.red, parent.sky_ml))*"
@@ -423,7 +437,7 @@ def nodes():
           "temp_name0 c", "temp_expr0 %s" % q(cg_val),
           "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
           "temp_name2 e", "temp_expr2 %s" % q(rel),
-          "temp_name3 m", "temp_expr3 %s" % q("B.%s" % ml_val),
+          "temp_name3 m", "temp_expr3 %s" % q("B.%s/parent.ml_scale" % ml_val),
           "expr0 %s" % q("cz > 0 ? clamp(e/0.1, 0, 1) : 0.35*m"),
           "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
           "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
