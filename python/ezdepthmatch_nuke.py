@@ -116,6 +116,7 @@ def _kinds(n, ml, cg, w, h):
 
 def _clear_keys(n):
     n["stab_far"].setValue(0)
+    n["stab_on"].setValue(False)
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
@@ -798,6 +799,7 @@ def _stabilise(n):
         n["edge_span"].setValue(max(0.1, min(100.0, round(span, 3))))
         n["ml_flip"].setValue(bool(flip))
         n["match_hold"].setValue(False)
+        n["stab_on"].setValue(True)
         n["hold_frame"].setValue(frames[0])
         if lock:
             ab = dict((f, (a[0], max(-0.5, min(0.5, a[1] / S)), max(-0.5, min(0.5, a[2] / S)),
@@ -848,6 +850,8 @@ def _stabilise(n):
         head = "Background locked at %.2f (it drifted %.1f%%)." % (median(bgl), drift0)
     else:
         head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
+    rows.append(("match", "match to hold frame is ignored while this stabilise is in place: it would swap the "
+                          "per-frame keys for the hold frame's and add its own level change each frame."))
     rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
                              "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))

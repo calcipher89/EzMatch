@@ -174,6 +174,11 @@ def knob_lines():
         % q("Set by stabilise (far cap times the background's depth, in the ML's units, sky included); 0 is "
             "no cap. Fit to CG and analyze clear it. Not the CG 'far distance' knob."))
     add('stab_far 0')
+    add('addUserKnob {6 stab_on l "stabilised" t %s +STARTLINE +DISABLED}'
+        % q("Set by stabilise (no CG), cleared by fit, analyze and reset. While it is on, the per-frame gain, offset "
+            "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
+            "hold frame's and add its own per-frame level change)."))
+    add('stab_on false')
     add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
         % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
              "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
@@ -189,7 +194,8 @@ def knob_lines():
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
         % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
             "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
-            "the frame they read). Best on shots whose depth range stays about the same."))
+            "the frame they read). Best on shots whose depth range stays about the same. Ignored after stabilise "
+            "(no CG), which steadies with its own keys."))
     add('match_hold true')
     add('addUserKnob {3 hold_frame l "hold frame" t %s -STARTLINE}'
         % q("The frame the match holds to. Set by fit to CG, fit from points and analyze range; type to "
@@ -385,7 +391,7 @@ def nodes():
          ["inputs 2", "ROI {%s}" % " ".join(
              '{"parent.match_over == 0 && parent.match_box.r > parent.match_box.x ? parent.match_box.%s : '
              'parent.match_over == 2 ? bbox.%s : format.%s"}' % (c, c, c) for c in "xyrt")]),
-        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
+        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold && !parent.stab_on}}"]),
         # Edge detail (optional): the ML's depth edges, re-cut along the plate's. Grey ML (sky = sky) with the
         # plate's luma in green; the near / far depth round each pixel (Dilate); a matte from where the ML
         # sits between them, sharpened by a guided filter on the luma; depth blended between near and far.
@@ -448,9 +454,9 @@ def nodes():
           "temp_name1 d", "temp_expr1 %s" % q(
               "(min(parent.ml_flip ? 1 - m : m, parent.sky_ml) >= parent.sky_ml || A.red != A.red ? "
               "parent.sky_ml : min(A.red, parent.sky_ml))*"
-              "(parent.match_hold ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
-              "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset) + "
-              "(parent.match_hold ? parent.ml_tilt_x(parent.hold_frame) : parent.ml_tilt_x)*((x + 0.5)/width - 0.5) + (parent.match_hold ? parent.ml_tilt_y(parent.hold_frame) : parent.ml_tilt_y)*((y + 0.5)/height - 0.5)"),
+              "((parent.match_hold && !parent.stab_on) ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
+              "((parent.match_hold && !parent.stab_on) ? parent.ml_offset(parent.hold_frame) : parent.ml_offset) + "
+              "((parent.match_hold && !parent.stab_on) ? parent.ml_tilt_x(parent.hold_frame) : parent.ml_tilt_x)*((x + 0.5)/width - 0.5) + ((parent.match_hold && !parent.stab_on) ? parent.ml_tilt_y(parent.hold_frame) : parent.ml_tilt_y)*((y + 0.5)/height - 0.5)"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.stab_far > 0 ? min(parent.far > 0 ? min(f, parent.far) : f, parent.stab_far) : (parent.far > 0 ? min(f, parent.far) : f), 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),

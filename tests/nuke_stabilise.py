@@ -83,7 +83,16 @@ def main():
     print("lock background: jitter %.4f; level change %.4f" % (jl, locked[200][-1] / locked[200][0]))
     check(jl < 0.25 * jitter(raw) and abs(locked[200][-1] / locked[200][0] - 1) < 0.02, "lock background holds the far level flat")
     check(abs(locked[50][10] / locked[50][0] - 1) < 0.1, "the nearer depth stays about where it was (%.3f)" % (locked[50][10] / locked[50][0]))
+    check(node["stab_on"].value(), "stabilise marks the node as stabilised")
+    node["match_hold"].setValue(True)
+    held_on = series("m")
+    check(max(abs(a / b - 1) for a, b in zip(held_on[200], locked[200])) < 1e-4 and
+          max(abs(a / b - 1) for a, b in zip(held_on[50], locked[50])) < 1e-4,
+          "match to hold frame is ignored after stabilise (the depth is the same)")
+    node["match_hold"].setValue(False)
     T.run_code(node, "reset_button")
+    check(not node["stab_on"].value(), "reset clears stabilised")
+    node["stab_lock"].setValue(True)
     check(node["stab_lock"].value() and node["ml_scale"].value() == 1 and not node["ml_gain"].isAnimated() and node["stab_window"].value() == 12,
           "reset puts ML range, gain keys and trend back")
     print("\n%s in %.0f s" % ("FAILED %d" % len(T.FAILS) if T.FAILS else "ALL PASS", time.time() - t0))
