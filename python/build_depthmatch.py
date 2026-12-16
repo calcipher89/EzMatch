@@ -22,13 +22,14 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
 
 PROXY_W = 320
-VIEWS = ["Result", "Error vs CG", "Edge matte", "Edge change"]
+VIEWS = ["Result", "Error vs CG", "Edge matte", "Edge change", "Floor bands"]
+BAND_COLOURS = ("orange", "blue", "yellow", "purple")
 
 
 def code():
@@ -88,25 +89,37 @@ KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 % (lib.MAX_KNOTS + 1)) + \
     "if nuke.thisKnob().name() == 'showPanel':\n" + "".join("    " + l + "\n" for l in SHOW_HANDLES.splitlines())
 
+# The panel's own text and rows (the view's legend, the floor bands' note and a row per band in use): from the stored
+# code, when the panel opens, when the view changes and when the node is created.
+REFRESH = ("try:\n"
+           "    _g = {'nuke': nuke, '__name__': 'ezdepthmatch'}\n"
+           "    exec(nuke.thisNode()['ezdm_code'].value(), _g)\n"
+           "    _g['refresh_panel']()\n"
+           "except Exception as _e:\n"
+           "    nuke.tprint('EzDepthMatch panel: %s' % _e)\n")
+KNOB_CHANGED += ("if _k in ('showPanel', 'view'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
+
 
 def knob_lines():
     k = []
     add = k.append
+
+    # ---------------- tab 1: what you need to get a result ----------------
     add('addUserKnob {20 ezdepthmatch l EzDepthMatch}')
     add('addUserKnob {26 intro l "" +STARTLINE T %s}'
-        % q("1. Plug the plate with its ML depth into <b>ml</b> and the matchmove's depth render into <b>cg</b>. "
-            "2. Pick the two channels. 3. Press <b>fit to CG</b> (this frame), or set the frames "
-            "and press <b>analyze range</b> for the shot. "
-            "The ML depth comes out in depth.Z, in the CG's units, everywhere in the frame. "
-            "Check <b>view: Error vs CG</b>: green where they agree, red where the result is farther, blue nearer."))
+        % q("Plug the plate with its ML depth into <b>ml</b>.<br>"
+            "Have a CG depth render? Plug it into <b>cg</b> and fit to it.<br>"
+            "No CG? Press <b>stabilise</b>."))
     add('addUserKnob {4 view t %s M {%s}}' % (
         q("Result: the ml input with depth.Z replaced by the remapped depth. Error vs CG: over the CG, green "
           "where the result agrees, red where it is farther than the CG, blue where nearer (full at 10%); "
-          "elsewhere the ML depth, dimmed."),
+          "elsewhere the ML depth, dimmed. Edge matte, Edge change: the edge detail stage's views. Floor bands: "
+          "what the floor bands do (press show / hide bands on the Refine tab). Set back to Result before rendering."),
         " ".join('"%s"' % v for v in VIEWS)))
+    add('addUserKnob {26 view_key l "" +STARTLINE T %s}' % q("The finished depth, in depth.Z."))
     add('addUserKnob {4 ml_channel l "ML channel" t %s +DO_NOT_WRITE M {depth.Z}}'
         % q("The ml input's channel holding the ML depth (0 to 1), e.g. depth.Z or rgba.red. Default depth.Z."))
-    add('addUserKnob {4 cg_channel l "CG channel" t %s +DO_NOT_WRITE M {depth.Z}}'
+    add('addUserKnob {4 cg_channel l "CG channel" t %s -STARTLINE +DO_NOT_WRITE M {depth.Z}}'
         % q("The cg input's depth channel. 0 (or a huge distance) means no geometry there. Same format "
             "as the plate."))
     # What the menus picked, in full (the menus are refilled from the inputs, so not saved).
@@ -114,37 +127,179 @@ def knob_lines():
     add('ml_chan depth.Z')
     add('addUserKnob {1 cg_chan +INVISIBLE}')
     add('cg_chan depth.Z')
-    add('addUserKnob {7 ml_scale l "ML range" t %s R 1 100}'
-        % q("The ML value that counts as 1.0. The tool works on an ML between 0 and 1 (0.99 and up is sky); a metric "
-            "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise (no CG) sets it. "
-            "The depth comes out in the ML's units when the curve is straight."))
-    add('ml_scale 1')
-    add('addUserKnob {7 edge_span l "edge depth span" t %s R 0.1 100}'
+    add('addUserKnob {3 first_frame l "frames" t %s}' % q("First frame to analyze. 0 and 0: the script's range."))
+    add('addUserKnob {3 last_frame l "to" t %s -STARTLINE}' % q("Last frame to analyze."))
+    add('addUserKnob {26 analyze_div l "With CG"}')
+    add('addUserKnob {22 fit_btn l "fit to CG (this frame)" t %s T %s +STARTLINE}'
+        % (q("This frame: reads the ML and the CG on a small grid, fits the curve on every pixel where both "
+             "can be trusted (edges, sky and pixels that disagree are left out), sets the points and puts "
+             "their handles in the viewer. Clears any keys. Undoable."),
+           q(button("fit_button"))))
+    add('addUserKnob {22 analyze_btn l "analyze range (whole shot)" t %s T %s -STARTLINE}'
+        % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
+             "frame, and keys the drift (see keys on the Advanced tab). Esc cancels with nothing changed. Undoable."),
+           q(button("analyze_button"))))
+    add('addUserKnob {26 stab_div l "Without CG"}')
+    add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s +STARTLINE}'
+        % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
+             "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
+             "straight curve, so the depth comes out in the ML's own units. Undoable."),
+           q(button("stabilise_button"))))
+    add('addUserKnob {26 readout_div l Result}')
+    add('addUserKnob {26 readout l "" +STARTLINE T "Nothing done yet."}')
+    add('addUserKnob {20 details l "readout details" n 1}')
+    add('addUserKnob {26 readout_details l "" +STARTLINE T ""}')
+    add('addUserKnob {20 endGroup_details l endGroup n -1}')
+    add('addUserKnob {7 match_fill +INVISIBLE}')
+    add('match_fill 0.5')
+    add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
+    add('match_box {0 0 0 0}')
+
+    # ---------------- tab 2: Refine ----------------
+    add('addUserKnob {20 refine_tab l Refine}')
+    add('addUserKnob {26 refine_intro l "" +STARTLINE T %s}' % q("Optional. Switch a part off to compare."))
+    add('addUserKnob {26 steady_div l "Steady (press stabilise again after changing these)"}')
+    add('addUserKnob {6 stab_lock l "lock background" t %s +STARTLINE}'
+        % q("Keeps the background at one fixed depth. Turn off if the camera really moves in or out, then press "
+            "stabilise again."))
+    add('stab_lock true')
+    add('addUserKnob {3 stab_window l "smooth over ± frames" t %s}'
+        % q("Removes jumps but keeps slow, real movement. Higher is steadier. 0 holds the depth flat."))
+    add('stab_window 12')
+    add('addUserKnob {6 stab_bands l "look for floor bands" t %s +STARTLINE}'
+        % q("Stabilise also checks whether the floor jumps by itself and steadies it in stripes. Takes effect the "
+            "next time you press stabilise."))
+    add('stab_bands true')
+
+    add('addUserKnob {26 band_div l "Floor bands"}')
+    add('addUserKnob {26 band_note l "" +STARTLINE T %s}' % q("No floor bands yet."))
+    add('addUserKnob {6 band_on l "use floor bands" t %s +STARTLINE}'
+        % q("Use the floor bands stabilise found. Off: the depth without them."))
+    add('band_on false')
+    add('addUserKnob {22 band_show l "show / hide bands" t %s T %s -STARTLINE}'
+        % (q("Switches the viewer between the Floor bands view and Result. Nothing is stored."),
+           q(button("band_show_button"))))
+    add('addUserKnob {26 band_key l "" +STARTLINE T ""}')
+    for bi in range(1, 5):
+        add('addUserKnob {7 band%d_amt l "band %d (%s) strength" t %s +STARTLINE R 0 1}' % (
+            bi, bi, BAND_COLOURS[bi - 1],
+            q("How much of this band's steadying to use. 1 is all, 0 turns the band off.")))
+        add('band%d_amt 1' % bi)
+        add('addUserKnob {7 band_e%d l "top edge" t %s -STARTLINE R 0 1}' % (
+            bi, q("Where this band ends, as a height in the picture (0 bottom, 1 top). Press show bands and "
+                  "drag this to watch the line move.")))
+        add('band_e%d 0' % bi)
+    add('addUserKnob {20 band_nums l "band numbers (written by stabilise)" n 1}')
+    add('addUserKnob {7 band_e0 l "bottom of band 1" t %s R 0 1}'
+        % q("Band edge, as a fraction of the frame height from the bottom (set by stabilise)."))
+    add('band_e0 0')
+    for bi in range(1, 5):
+        add('addUserKnob {7 band%d_lo l "band %d from" t %s +STARTLINE R 0 100}' % (
+            bi, bi, q("Only depths from here (ML units) up to 'to' are steadied. If a person is coloured in the "
+                      "band view, narrow this.")))
+        add('band%d_lo 0' % bi)
+        add('addUserKnob {7 band%d_hi l "to" t %s -STARTLINE R 0 100}' % (
+            bi, q("Only depths up to here (ML units) are steadied. If a person is coloured in the band view, "
+                  "narrow this.")))
+        add('band%d_hi 0' % bi)
+        add('addUserKnob {7 band%d_gain l "push" t %s -STARTLINE R 0.8 1.2}' % (
+            bi, q("Band %d's level correction, keyed per frame by stabilise." % bi)))
+        add('band%d_gain 1' % bi)
+    add('addUserKnob {7 band_blend l "edge softness" t %s +STARTLINE R 0 0.1}'
+        % q("How soft a band's top and bottom edges are, as a fraction of the frame height."))
+    add('band_blend 0.013')
+    add('addUserKnob {7 band_soft l "depth softness" t %s -STARTLINE R 0 0.3}'
+        % q("How soft a band's depth window is (fraction of its depth): only depths inside the window follow the "
+            "band, so a subject standing on it and the wall are left alone. Keep it under 3%: the window stops at "
+            "97% of the wall's depth."))
+    add('band_soft 0.02')
+    add('addUserKnob {7 band_cap l "largest push" t %s -STARTLINE R 0 0.5}'
+        % q("The largest correction stabilise lets a band make (fraction of depth)."))
+    add('band_cap 0.1')
+    add('addUserKnob {20 endGroup_bandnums l endGroup n -1}')
+
+    add('addUserKnob {26 edge_div l "Edge detail"}')
+    add('addUserKnob {6 edge_on l "edge detail" t %s +STARTLINE}'
+        % q("Puts fine edges (hair, fingers, thin props) back: round every depth edge the ML blurred, the depth "
+            "is split into its near and far values and blended between them by a matte that follows the "
+            "plate's own edges (a guided filter on the plate's luma, the ml input's rgb). Away from edges "
+            "the depth is untouched, and it never goes past the near or far value, so there are no halos. "
+            "Off by default; off is the same image as without the stage."))
+    add('edge_on false')
+    add('addUserKnob {22 edge_suggest_btn l "suggest settings" t %s T %s -STARTLINE}'
+        % (q("Measures the ML's edges against the plate's on this frame and sets edge reach, detail size and "
+             "crispness as a starting point (analyze range does this too). Undoable."),
+           q(button("suggest_edge_button"))))
+    add('addUserKnob {22 edge_show l "show edge matte" t %s T %s -STARTLINE}'
+        % (q("Switches the viewer between the Edge matte view and Result. Nothing is stored."),
+           q(button("edge_show_button"))))
+    add('addUserKnob {7 edge_strength l strength t %s +STARTLINE R 0 1}'
+        % q("0: the ML as it is. 1: the full edge detail."))
+    add('edge_strength 1')
+    add('addUserKnob {20 edge_nums l "edge settings" n 1}')
+    add('addUserKnob {3 edge_radius l "reach (pixels)" t %s}'
+        % q("How far from a depth edge (pixels) the stage looks for the near and far depth. At least as "
+            "wide as the ML's blur at the edge; wider catches more strands but pulls in other objects."))
+    add('edge_radius 12')
+    add('addUserKnob {3 edge_detail l "detail size (pixels)" t %s -STARTLINE}'
+        % q("Size (pixels) of the plate patch the matte is fitted over. Smaller follows finer strands but "
+            "picks up more plate noise."))
+    add('edge_detail 6')
+    add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
+        % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
+    add('edge_crisp 2')
+    add('addUserKnob {6 edge_ramp l "ignore smooth slopes" t %s +STARTLINE}'
+        % q("A smooth slope in the ML (a floor or wall receding) has no edge to re-cut, but the stage sees a near "
+            "and far across it and would copy the plate's texture into it. With this on, the stage only acts "
+            "where the ML changes in a step: the depth spread over half the reach has to be most of the "
+            "spread over the full reach."))
+    add('edge_ramp true')
+    add('addUserKnob {7 edge_hl l "highlight limit" t %s R 0 20}'
+        % q("Caps the plate's brightness (scene-linear luma) in the guide, so specular highlights and bright "
+            "sky on an edge can't pull the matte. 0: off. Try 1-4 if the edge views show blotches at highlights."))
+    add('edge_hl 0')
+    add('addUserKnob {7 edge_span l "smallest depth step" t %s -STARTLINE R 0.1 100}'
         % q("How much depth change counts as a real depth edge for edge detail, as the typical depth spread of the "
             "shot in the ML's own units (1 for a 0 to 1 ML). Edge detail starts at 5% of it and is full at 10%. "
             "Stabilise (no CG) sets it from the shot, so the large ML range doesn't hide the edges."))
     add('edge_span 1')
+    add('addUserKnob {20 endGroup_edgenums l endGroup n -1}')
+
+    add('addUserKnob {26 range_div l Distance}')
+    add('addUserKnob {7 far l "farthest distance (0 = no limit)" t %s R 0 10000}'
+        % q("Caps the depth, in the CG's units (the sky and anything past it get this). 0: off, the curve "
+            "carries on with its last slope past the farthest CG."))
+    add('far 0')
+
+    # ---------------- tab 3: Advanced ----------------
+    add('addUserKnob {20 advanced_tab l Advanced}')
+    add('addUserKnob {26 adv_in_div l Inputs}')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
     add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
         % q("How the CG depth is stored: 1/Z (ScanlineRender, or a DeepToImage with 1/depth.Z), or Z "
             "(distance, e.g. a raw DeepToImage or Arnold's Z). Auto: values under 1 read as 1/Z (anything past "
             "one scene unit), above 1 as Z."))
-    add('addUserKnob {22 fit_btn l "fit to CG" t %s T %s +STARTLINE}'
-        % (q("This frame: reads the ML and the CG on a small grid, fits the curve on every pixel where both "
-             "can be trusted (edges, sky and pixels that disagree are left out), sets the points and puts "
-             "their handles in the viewer. Clears any keys. Undoable."),
-           q(button("fit_button"))))
-    add('addUserKnob {22 points_btn l "fit from points" t %s T %s -STARTLINE}'
-        % (q("Like a multi-sample remap: reads the ML and the CG in a small box under each point handle in "
-             "the viewer (drag them where you trust the CG) and puts the curve straight through them, at "
-             "this frame."), q(button("points_button"))))
-    add('addUserKnob {26 analyze_div l "Frame range"}')
-    add('addUserKnob {3 first_frame l "frames" t %s}' % q("First frame to analyze. 0 and 0: the script's range."))
-    add('addUserKnob {3 last_frame l "to" t %s -STARTLINE}' % q("Last frame to analyze."))
-    add('addUserKnob {3 step t %s -STARTLINE}' % q("Analyze every step-th frame (the last frame always)."))
+    add('addUserKnob {7 ml_scale l "ML range" t %s +STARTLINE R 1 100}'
+        % q("The ML value that counts as 1.0. The tool works on an ML between 0 and 1 (0.99 and up is sky); a metric "
+            "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise (no CG) sets it. "
+            "The depth comes out in the ML's units when the curve is straight."))
+    add('ml_scale 1')
+    add('addUserKnob {7 sky_ml l "sky starts at ML" t %s -STARTLINE R 0.9 1}'
+        % q("ML at or past this (counted from near) is sky: it is left out of the fit, and gets the depth "
+            "of this value (then 'farthest distance' if that is lower)."))
+    add('sky_ml 0.99')
+    add('addUserKnob {26 adv_fit_div l "Fit to CG"}')
+    add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
+                                          "fewer is steadier." % lib.MAX_KNOTS))
+    add('points 8')
+    add('addUserKnob {3 edge_margin l "edge margin" t %s -STARTLINE}'
+        % q("Pixels (on a %d-wide grid) left out round the CG's silhouettes and edges, where the ML is soft "
+            "and the matchmove may be off." % PROXY_W))
+    add('edge_margin 2')
+    add('addUserKnob {3 step l "read every N frames" t %s -STARTLINE}' % q("Analyze every step-th frame (the last frame always)."))
     add('step 1')
-    add('addUserKnob {4 keys t %s M {auto "every frame read" "none (one curve)"}}'
+    add('addUserKnob {4 keys t %s +STARTLINE M {auto "every frame read" "none (one curve)"}}'
         % q("The curve is one for the shot; the ML's own drift over the shot (a model renormalising) is "
             "followed with 'ml gain' and 'ml offset'. auto: keys where the drift changes, like a camera "
             "tracker's key frames (none if the ML holds steady). every frame read: a key on each analyzed "
@@ -152,77 +307,6 @@ def knob_lines():
     add('addUserKnob {7 key_tol l "key within %%" t %s -STARTLINE R 0.5 10}'
         % q("auto keys: add keys until every analyzed frame is within this much depth of its own fit."))
     add('key_tol 2.5')
-    add('addUserKnob {22 analyze_btn l "analyze range" t %s T %s +STARTLINE}'
-        % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
-             "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
-           q(button("analyze_button"))))
-    add('addUserKnob {3 stab_window l "trend frames" t %s +STARTLINE}'
-        % q("stabilise (no CG): the ML's level is steadied to its own slow trend, a moving median over +- this many "
-            "frames (so real, slow depth changes stay). 0: hold every frame to the first frame's level."))
-    add('stab_window 12')
-    add('addUserKnob {6 stab_lock l "lock background" t %s +STARTLINE}'
-        % q("stabilise (no CG): hold the background (the pixels at the far level) at one depth for the whole shot, "
-            "and steady the nearer depth (a subject) to its own slow movement relative to it (trend frames; 0: "
-            "hold it flat). Use it when the background really stays at a fixed distance; if the camera pushes "
-            "in or out, turn it off so the slow change stays."))
-    add('stab_lock true')
-    add('addUserKnob {7 stab_cap l "far cap" t %s +STARTLINE R 0 3}'
-        % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
-            "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
-    add('stab_cap 1.25')
-    add('addUserKnob {7 stab_far l "far cap value" t %s +STARTLINE R 0 100}'
-        % q("Set by stabilise (far cap times the background's depth, in the ML's units, sky included); 0 is "
-            "no cap. Fit to CG and analyze clear it. Not the CG 'far distance' knob."))
-    add('stab_far 0')
-    add('addUserKnob {6 stab_on l "stabilised" t %s +STARTLINE +DISABLED}'
-        % q("Set by stabilise (no CG), cleared by fit, analyze and reset. While it is on, the per-frame gain, offset "
-            "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
-            "hold frame's and add its own per-frame level change)."))
-    add('stab_on false')
-    add('addUserKnob {6 stab_bands l "floor bands" t %s +STARTLINE}'
-        % q("stabilise with lock background: also find bands across the frame (a floor, say) whose depth jumps on "
-            "its own, and key a level correction for each, trend frames like the rest. Only when the depth "
-            "profile shows a floor; otherwise nothing is added."))
-    add('stab_bands true')
-    add('addUserKnob {6 band_on l "bands on" t %s +STARTLINE}'
-        % q("Applies the band corrections (set by stabilise). Off: the depth is exactly what it was without bands."))
-    add('band_on false')
-    add('addUserKnob {7 band_blend l "band blend" t %s -STARTLINE R 0 0.1}'
-        % q("How soft a band's top and bottom edges are, as a fraction of the frame height."))
-    add('band_blend 0.013')
-    add('addUserKnob {7 band_soft l "gate softness" t %s -STARTLINE R 0 0.3}'
-        % q("How soft a band's depth window is (fraction of its depth): only depths inside the window follow the band, "
-            "so a subject standing on it and the wall are left alone. Keep it under 3%: the window stops at 97% of the wall's depth."))
-    add('band_soft 0.02')
-    add('addUserKnob {7 band_cap l "band cap" t %s -STARTLINE R 0 0.5}'
-        % q("The largest correction stabilise lets a band make (fraction of depth)."))
-    add('band_cap 0.1')
-    for bi in range(5):
-        add('addUserKnob {7 band_e%d l "edge %d" t %s %s R 0 1}' % (
-            bi, bi, q("Band edge, as a fraction of the frame height from the bottom (set by stabilise)."),
-            "+STARTLINE" if bi == 0 else "-STARTLINE"))
-        add('band_e%d 0' % bi)
-    for bi in range(1, 5):
-        add('addUserKnob {7 band%d_lo l "band %d from" t %s +STARTLINE R 0 100}' % (
-            bi, bi, q("Band %d follows depths from here (ML units) ..." % bi)))
-        add('band%d_lo 0' % bi)
-        add('addUserKnob {7 band%d_hi l "to" t %s -STARTLINE R 0 100}' % (bi, q("... up to here.")))
-        add('band%d_hi 0' % bi)
-        add('addUserKnob {7 band%d_gain l "gain" t %s -STARTLINE R 0.8 1.2}' % (
-            bi, q("Band %d's level correction, keyed per frame by stabilise." % bi)))
-        add('band%d_gain 1' % bi)
-    add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
-        % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
-             "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
-             "straight curve, so the depth comes out in the ML's own units. Undoable."),
-           q(button("stabilise_button"))))
-    add('addUserKnob {7 error_pct l "error %%" t %s +STARTLINE R 0 20}'
-        % q("Set by analyze range, keyed on every frame it read: the typical depth error vs the CG with the "
-            "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
-            "shot."))
-    add('addUserKnob {7 drift_pct l "drift %%" t %s -STARTLINE R 0 20}'
-        % q("Set by analyze range: how much the ML gain/offset keys move the depth on each frame read, i.e. the "
-            "model's level drift (0 on a steady shot). error % is what is left after it."))
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
         % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
             "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
@@ -242,87 +326,51 @@ def knob_lines():
             "2% on a x1.08 ML step). inpaint: Inpaint2 (NukeX), looks more even but carries the horizon's "
             "near-1 ML up the sky, which drifts less and holds the match back (16% -> 4.8%)."))
     add('fill_with blur')
-    add('addUserKnob {7 match_fill +INVISIBLE}')
-    add('match_fill 0.5')
-    add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
-    add('match_box {0 0 0 0}')
-    add('addUserKnob {26 readout_div l Readout}')
-    add('addUserKnob {26 readout l "" +STARTLINE T "press fit to CG"}')
-    add('addUserKnob {20 details l "readout details" n 1}')
-    add('addUserKnob {26 readout_details l "" +STARTLINE T ""}')
-    add('addUserKnob {20 endGroup_details l endGroup n -1}')
-    add('addUserKnob {26 range_div l Range}')
-    add('addUserKnob {7 far l "far distance" t %s R 0 10000}'
-        % q("Caps the depth, in the CG's units (the sky and anything past it get this). 0: off, the curve "
-            "carries on with its last slope past the farthest CG."))
-    add('far 0')
-    add('addUserKnob {7 sky_ml l "sky from ML" t %s -STARTLINE R 0.9 1}'
-        % q("ML at or past this (counted from near) is sky: it is left out of the fit, and gets the depth "
-            "of this value (then 'far distance' if that is lower)."))
-    add('sky_ml 0.99')
-
-    add('addUserKnob {26 edge_div l "Edge detail"}')
-    add('addUserKnob {6 edge_on l "edge detail" t %s +STARTLINE}'
-        % q("Puts fine edges (hair, fingers, thin props) back: round every depth edge the ML blurred, the depth "
-            "is split into its near and far values and blended between them by a matte that follows the "
-            "plate's own edges (a guided filter on the plate's luma, the ml input's rgb). Away from edges "
-            "the depth is untouched, and it never goes past the near or far value, so there are no halos. "
-            "Off by default; off is the same image as without the stage."))
-    add('edge_on false')
-    add('addUserKnob {3 edge_radius l "edge reach" t %s -STARTLINE}'
-        % q("How far from a depth edge (pixels) the stage looks for the near and far depth. At least as "
-            "wide as the ML's blur at the edge; wider catches more strands but pulls in other objects."))
-    add('edge_radius 12')
-    add('addUserKnob {3 edge_detail l "detail size" t %s}'
-        % q("Size (pixels) of the plate patch the matte is fitted over. Smaller follows finer strands but "
-            "picks up more plate noise."))
-    add('edge_detail 6')
-    add('addUserKnob {7 edge_strength l "edge strength" t %s -STARTLINE R 0 1}'
-        % q("0: the ML as it is. 1: the full edge detail."))
-    add('edge_strength 1')
-    add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
-        % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
-    add('edge_crisp 2')
-    add('addUserKnob {6 edge_ramp l "ignore ramps" t %s +STARTLINE}'
-        % q("A smooth slope in the ML (a floor or wall receding) has no edge to re-cut, but the stage sees a near "
-            "and far across it and would copy the plate's texture into it. With this on, the stage only acts "
-            "where the ML changes in a step: the depth spread over half the reach has to be most of the "
-            "spread over the full reach."))
-    add('edge_ramp true')
-    add('addUserKnob {7 edge_hl l "highlight limit" t %s R 0 20}'
-        % q("Caps the plate's brightness (scene-linear luma) in the guide, so specular highlights and bright "
-            "sky on an edge can't pull the matte. 0: off. Try 1-4 if the edge views show blotches at highlights."))
-    add('edge_hl 0')
-    add('addUserKnob {22 edge_suggest_btn l "suggest edge settings" t %s T %s +STARTLINE}'
-        % (q("Measures the ML's edges against the plate's on this frame and sets edge reach, detail size and "
-             "crispness as a starting point (analyze range does this too). Undoable."),
-           q(button("suggest_edge_button"))))
-
-    add('addUserKnob {20 advanced l Advanced n 1}')
-    add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
-                                          "fewer is steadier." % lib.MAX_KNOTS))
-    add('points 8')
-    add('addUserKnob {3 edge_margin l "edge margin" t %s -STARTLINE}'
-        % q("Pixels (on a %d-wide grid) left out round the CG's silhouettes and edges, where the ML is soft "
-            "and the matchmove may be off." % PROXY_W))
-    add('edge_margin 2')
-    add('addUserKnob {7 units_to_metres l "units to metres" t %s R 0 1}'
+    add('addUserKnob {26 adv_out_div l Output}')
+    add('addUserKnob {4 output_as l "output as" t %s M {"Z (distance)" "1/Z"}}'
+        % q("How depth.Z is written. Z for EzDepthHaze and most tools; 1/Z like Nuke's ScanlineRender."))
+    add('addUserKnob {7 units_to_metres l "units to metres" t %s -STARTLINE R 0 1}'
         % q("For the readout only: scene units to metres (0.1 for decimetres)."))
     add('units_to_metres 0.1')
-    add('addUserKnob {4 output_as l "output as" t %s -STARTLINE M {"Z (distance)" "1/Z"}}'
-        % q("How depth.Z is written. Z for EzDepthHaze and most tools; 1/Z like Nuke's ScanlineRender."))
+    add('addUserKnob {26 adv_written_div l "Written by the buttons"}')
+    add('addUserKnob {6 stab_on l "stabilised" t %s +STARTLINE +DISABLED}'
+        % q("Set by stabilise (no CG), cleared by fit, analyze and reset. While it is on, the per-frame gain, offset "
+            "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
+            "hold frame's and add its own per-frame level change)."))
+    add('stab_on false')
+    add('addUserKnob {7 stab_cap l "far cap (x background)" t %s R 0 3}'
+        % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
+            "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
+    add('stab_cap 1.25')
+    add('addUserKnob {7 stab_far l "cap depth" t %s -STARTLINE R 0 100}'
+        % q("Set by stabilise (far cap times the background's depth, in the ML's units, sky included); 0 is "
+            "no cap. Fit to CG and analyze clear it. Not the CG 'farthest distance' knob."))
+    add('stab_far 0')
+    add('addUserKnob {7 error_pct l "error %%" t %s +STARTLINE R 0 20}'
+        % q("Set by analyze range, keyed on every frame it read: the typical depth error vs the CG with the "
+            "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
+            "shot."))
+    add('addUserKnob {7 drift_pct l "drift %%" t %s -STARTLINE R 0 20}'
+        % q("Set by analyze range: how much the ML gain/offset keys move the depth on each frame read, i.e. the "
+            "model's level drift (0 on a steady shot). error % is what is left after it."))
+    add('addUserKnob {20 advanced l "curve as text" n 1}')
     add('addUserKnob {43 curve t %s +STARTLINE}'
         % q("The fitted points, one 'ML depth' pair per line. Edit and press apply curve to set them by hand "
             "(like a multi-sample remap)."))
     add('curve "0  0\\n1  1"')
     add('addUserKnob {22 apply_btn l "apply curve" t %s T %s +STARTLINE}'
         % (q("Sets the points from the curve text above."), q(button("apply_curve"))))
+    add('addUserKnob {20 endGroup n -1}')
     add('addUserKnob {22 reset_btn l "reset all" t %s T %s +STARTLINE}'
         % (q("Sets every knob back to its default (channels depth.Z, no keys, points or handles, a straight "
              "curve). The inputs stay plugged. Undoable."), q(button("reset_button"))))
-    add('addUserKnob {20 endGroup n -1}')
 
+    # ---------------- tab 4: Points ----------------
     add('addUserKnob {20 points_tab l Points}')
+    add('addUserKnob {22 points_btn l "fit from points" t %s T %s +STARTLINE}'
+        % (q("Like a multi-sample remap: reads the ML and the CG in a small box under each point handle in "
+             "the viewer (drag them where you trust the CG) and puts the curve straight through them, at "
+             "this frame."), q(button("points_button"))))
     add('addUserKnob {26 points_intro l "" +STARTLINE T %s}'
         % q("The curve the node renders with: straight lines between points, the end lines carried on. "
             "Set by fit to CG or analyze range; you can type or key them. Their handles show in the viewer "
@@ -380,19 +428,25 @@ EDGE_W = ("clamp((sp - 0.05*max(parent.edge_span, 1e-3)/parent.ml_scale)/(0.05*m
           "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
 
 
+def band_w(k):
+    """Band k's row weight (a function of v, the height from the bottom) and its depth gate (a function of D)."""
+    e0, e1 = "parent.band_e%d" % (k - 1), "parent.band_e%d" % k
+    w = ("max((%s <= 0 ? 1 : smoothstep(%s - parent.band_blend, %s + parent.band_blend, v)) - "
+         "smoothstep(%s - parent.band_blend, %s + parent.band_blend, v), 0)" % (e0, e0, e0, e1, e1))
+    lo, hi = "parent.band%d_lo" % k, "parent.band%d_hi" % k
+    gate = ("(%s < %s ? smoothstep(%s*(1 - parent.band_soft), %s, D)*(1 - smoothstep(%s, %s*(1 + parent.band_soft), D)) : 0)"
+            % (lo, hi, lo, lo, hi, hi))
+    return w, gate
+
+
 def band_nodes():
     """Floor bands (optional): after the remap, one soft-edged level correction per band, chained, and a switch
     that bypasses them all (band_on off: the depth is exactly the remap's)."""
     out = []
     prev = "Remap"
     for k in range(1, 5):
-        e0, e1 = "parent.band_e%d" % (k - 1), "parent.band_e%d" % k
-        w = ("max((%s <= 0 ? 1 : smoothstep(%s - parent.band_blend, %s + parent.band_blend, v)) - "
-             "smoothstep(%s - parent.band_blend, %s + parent.band_blend, v), 0)" % (e0, e0, e0, e1, e1))
-        lo, hi = "parent.band%d_lo" % k, "parent.band%d_hi" % k
-        gate = ("(%s < %s ? smoothstep(%s*(1 - parent.band_soft), %s, D)*(1 - smoothstep(%s, %s*(1 + parent.band_soft), D)) : 0)"
-                % (lo, hi, lo, lo, hi, hi))
-        fix = "D*(1 + wt*gt*(parent.band%d_gain - 1))" % k
+        w, gate = band_w(k)
+        fix = "D*(1 + wt*gt*(parent.band%d_gain - 1)*parent.band%d_amt)" % (k, k)
         out.append(("BandFix%d" % k, "MergeExpression", [prev, prev],
                     ["inputs 2",
                      "temp_name0 D", "temp_expr0 %s" % q("max(parent.output_as ? 1/max(B.depth.Z, 1e-9) : B.depth.Z, 1e-9)"),
@@ -400,10 +454,70 @@ def band_nodes():
                      "temp_name2 wt", "temp_expr2 %s" % q(w),
                      "temp_name3 gt", "temp_expr3 %s" % q(gate),
                      "channel0 depth",
-                     "expr0 %s" % q("wt*gt > 0 ? (parent.output_as ? 1/max(%s, 1e-9) : %s) : B.depth.Z" % (fix, fix)),
+                     "expr0 %s" % q("wt*gt*parent.band%d_amt > 0 ? (parent.output_as ? 1/max(%s, 1e-9) : %s) : B.depth.Z" % (k, fix, fix)),
                      "channel1 none", "channel2 none", "channel3 none"]))
         prev = "BandFix%d" % k
     out.append(("BandSwitch", "Switch", ["Remap", prev], ["inputs 2", "which {{parent.band_on}}"]))
+    return out
+
+
+# Scene-linear stripe colours of the Floor bands view: orange, blue, yellow, purple from the bottom.
+BAND_RGB = ((0.791, 0.347, 0.0), (0.093, 0.456, 0.815), (0.871, 0.776, 0.054), (0.604, 0.191, 0.386))
+_EXPR_CH = ("channel0 {rgba.red -rgba.green -rgba.blue none}", "channel1 {-rgba.red rgba.green -rgba.blue none}",
+            "channel2 {-rgba.red -rgba.green rgba.blue none}", "channel3 none")
+
+
+def band_view_nodes():
+    """The Floor bands view: the plate dimmed, a stripe per band (solid where the band steadies the depth, diagonal
+    lines where its depth window leaves it alone), then a bar in each stripe for this frame's push. Views only:
+    nothing here feeds the depth."""
+    out = [("BandViewBase", "Expression", ["BandSwitch"],
+            ["temp_name0 L", "temp_expr0 %s" % q("max(0.2126*r + 0.7152*g + 0.0722*b, 0)")]
+            + ["channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("0.35*L/(1 + L)"),
+               "channel1 {-rgba.red rgba.green -rgba.blue none}", "expr1 %s" % q("0.35*L/(1 + L)"),
+               "channel2 {-rgba.red -rgba.green rgba.blue none}", "expr2 %s" % q("0.35*L/(1 + L)"),
+               "channel3 none"])]
+    prev = "BandViewBase"
+    feed = "Remap"
+    for k in range(1, 5):
+        w, gate = band_w(k)
+        hatch = "(((x + y)*24/height - floor((x + y)*24/height)) < 0.15 ? 1 : 0)"
+        mix = ("wt*(parent.band_on ? 1 : 0.5)*(0.6*gt*(0.4 + 0.6*min(parent.band%d_amt, 1)) + 0.35*(1 - gt)*%s)"
+               % (k, hatch))
+        knobs = ["inputs 2",
+                 "temp_name0 D", "temp_expr0 %s" % q("A.depth.Z == A.depth.Z ? max(parent.output_as ? 1/max(A.depth.Z, 1e-9) : A.depth.Z, 1e-9) : 1e-9"),
+                 "temp_name1 v", "temp_expr1 %s" % q("(y + 0.5)/height"),
+                 "temp_name2 wt", "temp_expr2 %s" % q("parent.band_e%d > parent.band_e%d ? (%s) : 0" % (k, k - 1, w)),
+                 "temp_name3 gt", "temp_expr3 %s" % q(gate)]
+        for ci, ch in enumerate(("red", "green", "blue")):
+            knobs.append("expr%d %s" % (ci, q("B.%s + %s*(%g - B.%s)" % (ch, mix, BAND_RGB[k - 1][ci], ch))))
+        knobs.append("channel3 none")
+        out.append(("BandView%d" % k, "MergeExpression", [prev, feed], knobs))
+        prev = "BandView%d" % k
+        feed = "BandFix%d" % k
+    e = ["parent.band_e%d" % i for i in range(5)]
+    g = ["parent.band%d_gain" % i for i in range(5)]
+    a = ["parent.band%d_amt" % i for i in range(5)]
+    lo = ("v < {e0} ? -1 : v < {e1} ? {e0} : v < {e2} ? {e1} : v < {e3} ? {e2} : v < {e4} ? {e3} : -1").format(
+        **dict(("e%d" % i, e[i]) for i in range(5)))
+    hi = "v < {e1} ? {e1} : v < {e2} ? {e2} : v < {e3} ? {e3} : {e4}".format(**dict(("e%d" % i, e[i]) for i in range(5)))
+    push = ("100*(v < {e1} ? ({g1} - 1)*{a1} : v < {e2} ? ({g2} - 1)*{a2} : v < {e3} ? ({g3} - 1)*{a3} : ({g4} - 1)*{a4})"
+            ).format(**dict([("e%d" % i, e[i]) for i in range(5)] + [("g%d" % i, g[i]) for i in range(1, 5)]
+                            + [("a%d" % i, a[i]) for i in range(1, 5)]))
+    P = "(25*((x + 0.5)/width - 0.22))"
+    mark = ("lo < 0 ? {c} : (abs(v - lo)*height < 1.5 || abs(v - hi)*height < 1.5) ? 1 : "
+            "(abs(v - (lo + hi)/2) < max(0.12*(hi - lo), 2/height) && abs({P}) <= 5.05) ? "
+            "(abs({P}) < 50/width ? 1 : ({P}*push > 0 && abs({P}) < abs(push)) ? "
+            "(abs({P} - rint({P})) < 25/width ? 0.02 : (parent.band_on ? 1 : 0.3)) : "
+            "abs({P} - rint({P})) < 25/width ? 0.4 : 0.02) : {c}")
+    knobs = ["temp_name0 v", "temp_expr0 %s" % q("(y + 0.5)/height"),
+             "temp_name1 lo", "temp_expr1 %s" % q(lo),
+             "temp_name2 hi", "temp_expr2 %s" % q(hi),
+             "temp_name3 push", "temp_expr3 %s" % q(push)]
+    for ci, c in enumerate("rgb"):
+        knobs += [_EXPR_CH[ci], "expr%d %s" % (ci, q(mark.format(c=c, P=P)))]
+    knobs.append(_EXPR_CH[3])
+    out.append(("BandMarks", "Expression", [prev], knobs))
     return out
 
 
@@ -547,8 +661,8 @@ def nodes():
           "expr1 %s" % q("0.25*B.green/(1 + B.green)"),
           "expr2 %s" % q("0.25*B.green/(1 + B.green) + clamp(w*((B.red - m*sp) - B.alpha)/(0.1*max(parent.edge_span, 1e-3)/parent.ml_scale), 0, 1)"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["BandSwitch", "ErrorView", "EdgeMatteView", "EdgeChangeView"],
-         ["inputs 4", "which {{parent.view}}"]),
+        ("ViewOutput", "Switch", ["BandSwitch", "ErrorView", "EdgeMatteView", "EdgeChangeView", "BandMarks"],
+         ["inputs 5", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
         ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
@@ -557,6 +671,8 @@ def nodes():
     ]
     at = [o[0] for o in out].index("Remap") + 1
     out[at:at] = band_nodes()
+    at = [o[0] for o in out].index("ViewOutput")
+    out[at:at] = band_view_nodes()
     return out
 
 
@@ -565,18 +681,18 @@ MODULES = [
     ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Inpaint|InpaintGrey|Blur|Fill)|FillSwitch|HoldFrame|Transfer|MatchSwitch"),
     ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch|MatteView|ChangeView).*"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap|EdgeSwitch"),
-    ("Floor bands (optional)", 0x4a5a4aff, r"Band.*"),
-    ("Views", 0x5a4a6aff, r"ErrorView|EdgeMatteView|EdgeChangeView|ViewOutput"),
+    ("Floor bands (optional)", 0x4a5a4aff, r"Band(?!View|Marks).*"),
+    ("Views", 0x5a4a6aff, r"ErrorView|EdgeMatteView|EdgeChangeView|BandView.*|BandMarks|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
-HINTS = {"modules": MODULES, "left": [r"MLBlur", r"EdgeFar2", r"EdgeNear2"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
+HINTS = {"modules": MODULES, "left": [r"matte", r"MLBlur", r"EdgeFar2", r"EdgeNear2"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
          "direct": []}
 
 
 def write(path, kind):
     out = ["version 15.1 v3", "%s {" % kind, " name EzDepthMatch1",
-           " knobChanged " + q(KNOB_CHANGED), " onCreate " + q(SHOW_HANDLES), " tile_color 0x4a7a9aff",
+           " knobChanged " + q(KNOB_CHANGED), " onCreate " + q(SHOW_HANDLES + REFRESH), " tile_color 0x4a7a9aff",
            " note_font_size 14"]
     out += [" " + line for line in knob_lines()]
     out.append("}")

@@ -114,13 +114,23 @@ def _kinds(n, ml, cg, w, h):
     return flip, inv
 
 
-def _clear_keys(n):
-    n["stab_far"].setValue(0)
-    n["stab_on"].setValue(False)
+def _clear_bands(n):
+    """Bands off, edges and windows zeroed (so the band view never draws stale stripes), gains unkeyed, strengths 1."""
     n["band_on"].setValue(False)
+    for i in range(5):
+        n["band_e%d" % i].setValue(0.0)
     for bi in range(1, 5):
         n["band%d_gain" % bi].clearAnimated()
         n["band%d_gain" % bi].setValue(1.0)
+        n["band%d_lo" % bi].setValue(0.0)
+        n["band%d_hi" % bi].setValue(0.0)
+        n["band%d_amt" % bi].setValue(1.0)
+
+
+def _clear_keys(n):
+    n["stab_far"].setValue(0)
+    n["stab_on"].setValue(False)
+    _clear_bands(n)
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
@@ -258,6 +268,10 @@ def _run(title, func):
         else:
             raise
         return
+    try:
+        refresh_panel(n)
+    except Exception:
+        pass
     if nuke.GUI and msg:
         nuke.message(title + "\n\n" + msg)
 
@@ -289,7 +303,8 @@ def _fit(n):
     pairs = make_pairs(ml, cg, w, h, flip, inv, n["sky_ml"].value(), int(n["edge_margin"].value()))
     if len(pairs) < 100:
         raise RuntimeError("Only %d pixels have both a CG depth and a usable ML value. Check the channels, "
-                           "that the CG covers part of the frame, and 'CG depth is'." % len(pairs))
+                           "that the CG covers part of the frame, and 'CG depth is'. If your ML goes above 1, set ML range "
+                           "on the Advanced tab." % len(pairs))
     knots, kept = fit(pairs, int(n["points"].value()))
     if len(knots) < 2:
         raise RuntimeError("The CG covers too little of the frame to fit a curve.")
@@ -326,7 +341,7 @@ def _range(n, limit=True):
     if frames[-1] != b:
         frames.append(b)
     if limit and len(frames) > MAX_FRAMES:
-        raise RuntimeError("%d frames to read; raise 'step' to keep it under %d." % (len(frames), MAX_FRAMES))
+        raise RuntimeError("%d frames to read; raise 'read every N frames' (Advanced tab) to keep it under %d." % (len(frames), MAX_FRAMES))
     return frames
 
 
@@ -614,7 +629,7 @@ def _fit_points(n):
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         n["stab_far"].setValue(0)  # a CG curve replaces stabilise's far cap
-        n["band_on"].setValue(False)  # the bands' depth windows are in the ML's units
+        _clear_bands(n)  # the bands' depth windows are in the ML's units
         n["hold_frame"].setValue(f)
     finally:
         undo.end()
@@ -644,7 +659,7 @@ def apply_curve():
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         n["stab_far"].setValue(0)
-        n["band_on"].setValue(False)
+        _clear_bands(n)
         for i in range(MAX_KNOTS):
             show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
@@ -660,7 +675,72 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.02), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.02), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("band1_amt", 1.0), ("band2_amt", 1.0), ("band3_amt", 1.0), ("band4_amt", 1.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+
+
+INITIAL_READOUT = "Nothing done yet."
+
+LEGEND_BACK = " Set back to Result before rendering."
+VIEW_KEYS = {
+    "Result": "The finished depth, in depth.Z.",
+    "Error vs CG": "Green agrees, red is farther than the CG, blue is nearer." + LEGEND_BACK,
+    "Edge matte": "Orange is pulled to the near side, blue to the far side." + LEGEND_BACK,
+    "Edge change": "Red moved nearer, blue moved farther." + LEGEND_BACK,
+    "Floor bands": ("Stripes are the floor bands: 1 orange, 2 blue, 3 yellow, 4 purple, from the bottom up.<br>"
+                    "Solid colour is being steadied. Diagonal lines are left alone, such as a person or the wall.<br>"
+                    "White bar: the push on this frame. Right is farther, left is nearer, one tick is 1%. "
+                    "Play the shot to see it move." + LEGEND_BACK),
+}
+BAND_COLOURS = ("orange", "blue", "yellow", "purple")
+
+
+def bands_used(n):
+    """The bands (1 to 4) with rows or a depth window set."""
+    used = []
+    for k in range(1, 5):
+        if n["band%d_hi" % k].value() > n["band%d_lo" % k].value() or n["band_e%d" % k].value() > n["band_e%d" % (k - 1)].value():
+            used.append(k)
+    return used
+
+
+def refresh_panel(n=None):
+    """The panel's own text and rows: the legend of the chosen view, the floor bands' status, and a row for each band
+    in use. Only sets what changed. Not called while an edge is dragged."""
+    n = n or _node()
+    view = n["view"].value()
+    key = VIEW_KEYS.get(view, "")
+    if n["view_key"].value() != key:
+        n["view_key"].setValue(key)
+    bk = VIEW_KEYS["Floor bands"] if view == "Floor bands" else ""
+    if n["band_key"].value() != bk:
+        n["band_key"].setValue(bk)
+    used = bands_used(n)
+    if used:
+        note = "%d floor band%s found (from the bottom: %s). %s" % (
+            len(used), "" if len(used) == 1 else "s", ", ".join(BAND_COLOURS[k - 1] for k in used),
+            "Press show / hide bands to see them." if n["band_on"].value() else
+            "They are switched off: tick use floor bands.")
+    elif not n["stab_bands"].value():
+        note = "No floor bands: look for floor bands is off. Tick it and press stabilise again."
+    else:
+        note = ("No floor bands yet. Press stabilise (no CG) with look for floor bands ticked; none are added when "
+                "the shot shows no floor.")
+    if n["band_note"].value() != note:
+        n["band_note"].setValue(note)
+    for k in range(1, 5):
+        on = k in used
+        for name in ("band%d_amt" % k, "band_e%d" % k):
+            n[name].setVisible(on)  # not read back: visible() ignores the INVISIBLE flag
+
+
+def band_show_button():
+    n = _node()
+    n["view"].setValue("Result" if n["view"].value() == "Floor bands" else "Floor bands")
+
+
+def edge_show_button():
+    n = _node()
+    n["view"].setValue("Result" if n["view"].value() == "Edge matte" else "Edge matte")
 
 
 def reset_button():
@@ -684,8 +764,9 @@ def reset_button():
             if "depth.Z" not in m.values():
                 m.setValues(list(m.values()) + ["depth.Z"])
             m.setValue("depth.Z")
-        n["readout"].setValue("press fit to CG")
+        n["readout"].setValue(INITIAL_READOUT)
         n["readout_details"].setValue("")
+        refresh_panel(n)
     finally:
         undo.end()
 
@@ -837,9 +918,11 @@ def _stabilise(n):
         else:
             ab = dict((f, (g, 0.0)) for f, g in zip(frames, gains))
         _set_gains(n, ab, frames)
+        _clear_bands(n)
+        nbands = 0
         band_rows = []
         if n["stab_bands"].value() and not want_bands:
-            band_rows = [("bands", "floor bands need lock background and 'far = high'; none added.")]
+            band_rows = [("bands", "'look for floor bands' needs 'lock background' (Refine tab) and 'far = high'; none added.")]
         elif want_bands and len(frames) < 3:
             band_rows = [("bands", "floor bands need at least 3 frames; none added.")]
         if want_bands and len(frames) >= 3:
@@ -847,7 +930,7 @@ def _stabilise(n):
                 band_rows, nbands = _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w)
             except Exception as e:
                 band_rows = [("bands", "not added: %s" % e)]
-                n["band_on"].setValue(False)
+                _clear_bands(n)
         n["far"].setValue(0)
         n["stab_far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
         dk = n["drift_pct"]
@@ -897,7 +980,12 @@ def _stabilise(n):
     rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
                              "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
-    return _show(n, head, rows)
+    msg = _show(n, head, rows)
+    n["readout"].setValue(n["readout"].value() + "<br>" + (
+        ("%d floor band%s found: see Refine. " % (nbands, "" if nbands == 1 else "s")) if nbands else "No floor bands found. ")
+        + "If the camera moves in or out, turn off lock background there and press again.")
+    refresh_panel(n)
+    return msg
 
 
 def _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w):

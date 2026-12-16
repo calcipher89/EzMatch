@@ -409,7 +409,7 @@ def main():
           and node["z_2"].value() == 1 and node["ml_3"].value() > 2, "reset: straight curve")
     check(all(node["pt_%d" % (i + 1)].getFlag(nuke.INVISIBLE) for i in range(12)) and not node["pt_shown"].value(),
           "reset: handles hidden")
-    check(node["readout"].value() == "press fit to CG", "reset: readout cleared")
+    check(node["readout"].value() == "Nothing done yet.", "reset: readout cleared")
 
     print("\n%s in %.0f s" % ("FAILED %d" % len(FAILS) if FAILS else "ALL PASS", time.time() - t0))
     for f in FAILS:
