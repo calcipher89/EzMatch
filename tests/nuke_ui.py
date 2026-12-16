@@ -108,14 +108,59 @@ def main():
     check(node["view"].value() == "Edge matte", "show edge matte")
     node["view"].setValue("Result")
 
-    # folds start closed (Nuke writes n 2 for a closed group), and the result line survives a save as a gizmo does
-    # (a text knob's value isn't saved, the hidden string is)
-    src = open(T.GROUP).read()
-    check(" n 1}" not in src and src.count(" n 2}") == 4, "the four folds are written closed (n 2)")
-    node["readout_txt"].setValue("<b>kept</b>")
-    node["readout"].setValue("Nothing done yet.")
+    # folds start closed (Nuke writes n 2 for a closed group), in every generated file
+    base = os.path.dirname(os.path.dirname(T.GROUP))
+    for rel in ("groups/EzDepthMatch_group.nk", "gizmos/EzDepthMatch.gizmo", "groups/EzDepthMatch_blink_group.nk",
+                "gizmos/EzDepthMatch_blink.gizmo"):
+        path = os.path.join(base, rel)
+        if os.path.exists(path):
+            src = open(path).read()
+            check(" n 1}" not in src and src.count(" n 2}") == 4, "%s: the four folds are written closed (n 2)" % rel)
+
+    # the legend follows the view knob alone (knobChanged), without a refresh call
+    node["view"].setValue("Edge matte")
+    check("Orange" in node["view_key"].value(), "view_key follows the view knob by itself")
+    node["view"].setValue("Result")
+
+    # a band stays listed (and its row reachable) while its top edge is dragged to 0
+    node["band_e1"].setValue(0.0)
     T.run_code(node, "refresh_panel")
-    check(node["readout"].value() == "<b>kept</b>", "refresh_panel puts the stored result line back")
+    check("1 floor band found" in node["band_note"].value(), "band 1 stays in use with its top edge at 0")
+    node["band_e1"].setValue(0.3)
+
+    # no bands, lock background off: the note says what to tick
+    keep = [node[k].value() for k in ("band1_hi", "band1_lo")]
+    node["band1_hi"].setValue(0.0)
+    node["band1_lo"].setValue(0.0)
+    node["stab_lock"].setValue(False)
+    T.run_code(node, "refresh_panel")
+    check("need lock background" in node["band_note"].value(), "note: no bands because lock background is off")
+    node["stab_lock"].setValue(True)
+    node["band1_hi"].setValue(keep[0])
+    node["band1_lo"].setValue(keep[1])
+
+    # the result line is kept in a hidden string (a gizmo doesn't save a text knob's value) and comes back
+    g = T.run_code(node, "refresh_panel")
+    g["_set_readout"](node, "<b>kept</b>", "details")
+    node["readout"].setValue("")
+    node["readout_details"].setValue("")
+    T.run_code(node, "refresh_panel")
+    check(node["readout"].value() == "<b>kept</b>" and node["readout_details"].value() == "details",
+          "refresh_panel puts the stored result line and details back")
+    try:
+        nuke.Undo.enable()
+        u = nuke.Undo()
+        u.begin("ezdm ui test")
+        g["_set_readout"](node, "<b>after</b>", "d2")
+        u.end()
+        nuke.undo()
+        T.run_code(node, "refresh_panel")
+        check(node["readout"].value() == "<b>kept</b>", "after undo the result line is the earlier one")
+        nuke.redo()
+        T.run_code(node, "refresh_panel")
+        check(node["readout"].value() == "<b>after</b>", "after redo the result line is the later one")
+    except Exception as e:
+        check(False, "undo / redo of the result line (%s)" % e)
 
     # reset clears the bands too
     T.run_code(node, "reset_button")

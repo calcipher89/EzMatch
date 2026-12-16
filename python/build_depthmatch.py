@@ -97,7 +97,7 @@ REFRESH = ("try:\n"
            "    _g['refresh_panel']()\n"
            "except Exception as _e:\n"
            "    nuke.tprint('EzDepthMatch panel: %s' % _e)\n")
-KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
+KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'stab_lock', 'stab_on', 'readout_saved', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
 
 
 def knob_lines():
@@ -152,8 +152,8 @@ def knob_lines():
     add('addUserKnob {20 endGroup_details l endGroup n -1}')
     # A gizmo does not save a text knob's value, so the result line and its details are kept here too and put
     # back by refresh_panel when the panel opens.
-    add('addUserKnob {1 readout_txt +INVISIBLE}')
-    add('addUserKnob {1 details_txt +INVISIBLE}')
+    add('addUserKnob {1 readout_saved +INVISIBLE}')
+    add('addUserKnob {1 details_saved +INVISIBLE}')
     add('addUserKnob {7 match_fill +INVISIBLE}')
     add('match_fill 0.5')
     add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
@@ -161,13 +161,13 @@ def knob_lines():
 
     # ---------------- tab 2: Refine ----------------
     add('addUserKnob {20 refine_tab l Refine}')
-    add('addUserKnob {26 refine_intro l "" +STARTLINE T %s}' % q("Optional. Switch a part off to compare."))
-    add('addUserKnob {26 steady_div l "Steady (press stabilise again after changing these)"}')
+    add('addUserKnob {26 refine_intro l "" +STARTLINE T %s}' % q("Optional. Switch a part off to compare.<br>After changing anything under Steady, press stabilise again."))
+    add('addUserKnob {26 steady_div l Steady}')
     add('addUserKnob {6 stab_lock l "lock background" t %s +STARTLINE}'
         % q("Keeps the background at one fixed depth. Turn off if the camera really moves in or out, then press "
             "stabilise again."))
     add('stab_lock true')
-    add('addUserKnob {7 stab_cap l "far cap (x background)" t %s +STARTLINE R 0 3}'
+    add('addUserKnob {7 stab_cap l "far cap" t %s +STARTLINE R 0 3}'
         % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
             "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
     add('stab_cap 1.25')
@@ -185,7 +185,7 @@ def knob_lines():
         % q("Use the floor bands stabilise found. Off: the depth without them."))
     add('band_on false')
     add('addUserKnob {22 band_show l "show / hide bands" t %s T %s -STARTLINE}'
-        % (q("Switches the viewer between the Floor bands view and Result. Nothing is stored."),
+        % (q("Switches the viewer between the Floor bands view and Result. This changes the view knob, so set it back to Result before rendering."),
            q(button("band_show_button"))))
     add('addUserKnob {26 band_key l "" +STARTLINE T ""}')
     for bi in range(1, 5):
@@ -239,7 +239,7 @@ def knob_lines():
              "crispness as a starting point (analyze range does this too). Undoable."),
            q(button("suggest_edge_button"))))
     add('addUserKnob {22 edge_show l "show edge matte" t %s T %s -STARTLINE}'
-        % (q("Switches the viewer between the Edge matte view and Result. Nothing is stored."),
+        % (q("Switches the viewer between the Edge matte view and Result. This changes the view knob, so set it back to Result before rendering."),
            q(button("edge_show_button"))))
     add('addUserKnob {7 edge_strength l strength t %s +STARTLINE R 0 1}'
         % q("0: the ML as it is. 1: the full edge detail."))
@@ -274,8 +274,8 @@ def knob_lines():
     add('addUserKnob {20 endGroup_edgenums l endGroup n -1}')
 
     add('addUserKnob {26 range_div l Distance}')
-    add('addUserKnob {7 far l "farthest distance (0 = no limit)" t %s R 0 10000}'
-        % q("Caps the depth, in the CG's units (the sky and anything past it get this). 0: off, the curve "
+    add('addUserKnob {7 far l "farthest distance" t %s R 0 10000}'
+        % q("0 = no limit. Caps the depth, in the CG's units (the sky and anything past it get this). 0: off, the curve "
             "carries on with its last slope past the farthest CG."))
     add('far 0')
 
@@ -355,7 +355,7 @@ def knob_lines():
             "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
             "shot."))
     add('addUserKnob {7 drift_pct l "drift %%" t %s -STARTLINE R 0 20}'
-        % q("Set by analyze range: how much the ML gain/offset keys move the depth on each frame read, i.e. the "
+        % q("Set by analyze range (and stabilise): how much the ML gain/offset keys move the depth on each frame read, i.e. the "
             "model's level drift (0 on a steady shot). error % is what is left after it."))
     add('addUserKnob {20 advanced l "curve as text" n 2}')
     add('addUserKnob {43 curve t %s +STARTLINE}'
@@ -376,8 +376,8 @@ def knob_lines():
              "the viewer (drag them where you trust the CG) and puts the curve straight through them, at "
              "this frame."), q(button("points_button"))))
     add('addUserKnob {26 points_intro l "" +STARTLINE T %s}'
-        % q("The curve the node renders with: straight lines between points, the end lines carried on. "
-            "Set by fit to CG or analyze range; you can type or key them. Their handles show in the viewer "
+        % q("The curve the node renders with: straight lines between points, the end lines carried on.<br>"
+            "Set by fit to CG or analyze range; you can type or key them.<br>Their handles show in the viewer "
             "while this panel is open."))
     add('addUserKnob {7 ml_gain l "ml gain" t %s R 0.5 1.5}'
         % q("The ML is read as ml * gain + offset before the curve. 'analyze range' keys these to follow "

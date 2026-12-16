@@ -248,8 +248,8 @@ def _set_readout(n, line, details):
     """The result line and its details, also in hidden string knobs (a gizmo doesn't save a text knob's value)."""
     n["readout"].setValue(line)
     n["readout_details"].setValue(details)
-    n["readout_txt"].setValue(line)
-    n["details_txt"].setValue(details)
+    n["readout_saved"].setValue(line)
+    n["details_saved"].setValue(details)
 
 
 def _show(n, summary, rows):
@@ -264,12 +264,29 @@ def _err(rows):
     return ("typical error " + t.split(", 9 in 10")[0][len("typical "):]) if t.startswith("typical") else t
 
 
+def _wrap(text, width=90):
+    """A long message broken with <br> so the panel doesn't cut it off."""
+    out, line = [], ""
+    for w in text.split():
+        if line and len(line) + 1 + len(w) > width:
+            out.append(line)
+            line = w
+        else:
+            line = (line + " " + w) if line else w
+    out.append(line)
+    return "<br>".join(out)
+
+
 def _run(title, func):
     n = _node()
     try:
         msg = func(n)
     except Exception as e:
-        _show(n, "not done: " + str(e), [])
+        _show(n, "not done: " + _wrap(str(e)), [])
+        try:
+            refresh_panel(n)
+        except Exception:
+            pass
         if nuke.GUI:
             nuke.message(title + "\n\n" + str(e))
         else:
@@ -696,7 +713,7 @@ VIEW_KEYS = {
     "Edge change": "Red moved nearer, blue moved farther." + LEGEND_BACK,
     "Floor bands": ("Stripes are the floor bands, from the bottom up:<br>1 orange, 2 blue, 3 yellow, 4 purple.<br>"
                     "Solid colour: being steadied. Diagonal lines:<br>left alone (a person, the wall).<br>"
-                    "White bar: the push on this frame. Right is<br>farther, left is nearer, one tick is 1%.<br>"
+                    "White bar: the push on this frame. Right is farther,<br>left is nearer, one tick is 1%.<br>"
                     "Play the shot to see it move." + LEGEND_BACK),
 }
 BAND_COLOURS = ("orange", "blue", "yellow", "purple")
@@ -706,7 +723,7 @@ def bands_used(n):
     """The bands (1 to 4) with rows or a depth window set."""
     used = []
     for k in range(1, 5):
-        if n["band%d_hi" % k].value() > n["band%d_lo" % k].value() and n["band_e%d" % k].value() > n["band_e%d" % (k - 1)].value():
+        if n["band%d_hi" % k].value() > n["band%d_lo" % k].value():
             used.append(k)
     return used
 
@@ -715,27 +732,39 @@ def refresh_panel(n=None):
     """The panel's own text and rows: the legend of the chosen view, the floor bands' status, and a row for each band
     in use. Only sets what changed. Not called while an edge is dragged."""
     n = n or _node()
-    if n["readout_txt"].value() and n["readout"].value() != n["readout_txt"].value():
-        n["readout"].setValue(n["readout_txt"].value())
-        n["readout_details"].setValue(n["details_txt"].value())
+    line, det = n["readout_saved"].value(), n["details_saved"].value()
+    if not line:  # nothing stored: a new node, a reset, or an older script
+        if n["stab_on"].value():
+            line = "<b>Stabilised.</b><br>Press stabilise again to see the details."
+        elif n["pt_shown"].value().strip():
+            line = "<b>Fitted to CG.</b><br>Fit again to see the details."
+        else:
+            line = INITIAL_READOUT
+    if n["readout"].value() != line:
+        n["readout"].setValue(line)
+    if n["readout_details"].value() != det:
+        n["readout_details"].setValue(det)
     view = n["view"].value()
     key = VIEW_KEYS.get(view, "")
     if n["view_key"].value() != key:
         n["view_key"].setValue(key)
-    bk = VIEW_KEYS["Floor bands"] if view == "Floor bands" else ""
-    if n["band_key"].value() != bk:
-        n["band_key"].setValue(bk)
+    n["band_key"].setVisible(False)  # the legend is part of the band note below, where the Refine tab can show it
     used = bands_used(n)
     if used:
         note = "%d floor band%s found (from the bottom: %s).<br>%s" % (
             len(used), "" if len(used) == 1 else "s", ", ".join(BAND_COLOURS[k - 1] for k in used),
             "Press show / hide bands to see them." if n["band_on"].value() else
-            "They are switched off: tick use floor bands.")
+            "<br>They are switched off: tick use floor bands.")
     elif not n["stab_bands"].value():
         note = "No floor bands: look for floor bands is off.<br>Tick it and press stabilise again."
+    elif not n["stab_lock"].value():
+        note = "No floor bands: they need lock background.<br>Tick it and press stabilise again."
+    elif n["stab_on"].value():
+        note = "No floor bands in use. Stabilise found none<br>it could steady in this shot."
     else:
-        note = ("No floor bands yet. Press stabilise (no CG)<br>with look for floor bands ticked; none are<br>"
-                "added when the shot shows no floor.")
+        note = "No floor bands yet. Press stabilise (no CG)<br>on the first tab to look for them."
+    if view == "Floor bands":
+        note += "<br>" + VIEW_KEYS["Floor bands"]
     if n["band_note"].value() != note:
         n["band_note"].setValue(note)
     for k in range(1, 5):
@@ -775,9 +804,7 @@ def reset_button():
             if "depth.Z" not in m.values():
                 m.setValues(list(m.values()) + ["depth.Z"])
             m.setValue("depth.Z")
-        _set_readout(n, INITIAL_READOUT, "")
-        n["readout_txt"].setValue("")
-        n["details_txt"].setValue("")
+        _set_readout(n, "", "")
         refresh_panel(n)
     finally:
         undo.end()
@@ -996,7 +1023,7 @@ def _stabilise(n):
     _set_readout(n, n["readout"].value() + "<br>" + (
         ("%d floor band%s found: see Refine." % (nbands, "" if nbands == 1 else "s")) if nbands else
         ("No floor bands found." if want_bands else
-         "Floor bands not looked for: they need lock background, look for<br>floor bands, and ML near not set to '1 (near is bright)'."))
+         "Floor bands not looked for: they need lock background,<br>look for floor bands, and ML near not set to<br>'1 (near is bright)'."))
         + ("<br>If the camera moves in or out, turn off lock background<br>on the Refine tab and press again." if lock else ""),
                  n["readout_details"].value())
     refresh_panel(n)
