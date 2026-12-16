@@ -206,7 +206,7 @@ def detect_kinds(ml, cg, w, h):
 
     CG: deep-to-image renders and ScanlineRender give 1/Z (values under 1 for anything farther
     than one scene unit); a straight Z pass gives distances. The middle covered value says which:
-    below 1 reads as 1/Z (at Jeff's studio, decimetres, that is anything past 10 cm).
+    below 1 reads as 1/Z (in a decimetre scene, that is anything past 10 cm).
     ML: whichever direction makes depth rise with ML (rank correlation with true depth)."""
     vals = [v for v in cg if _finite(v) and 1e-9 < v < 1e9]
     if not vals:

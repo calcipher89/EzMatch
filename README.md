@@ -332,13 +332,16 @@ both be trusted.
    (all CG elements merged in deep and flattened, or a single render; 0 where there's no
    geometry; same format as the plate). Optional: a **matte** whose alpha holds CG out of the fit.
 2. Pick **ML channel** and **CG channel** from their channel menus (like Shuffle's). **ML near is** and **CG depth is** (1/Z or Z) are read from the numbers on Auto.
-3. Press **fit to CG** for this frame, or set **frames** / **to** / **step** (0 and 0: the script's
-   range) and press **analyze range** for the shot. depth.Z comes out remapped, in the CG's
+3. Press **fit to CG (this frame)**, or set **frames** / **to** (0 and 0: the script's range;
+   **read every N frames** is on the Advanced tab) and press **analyze range (whole shot)**. depth.Z comes out remapped, in the CG's
    units, over the whole frame. **view: Error vs CG** shows green where they agree, red where the
-   result is farther, blue nearer.
+   result is farther, blue nearer. No CG: press **stabilise (no CG)** instead. The **Refine** tab
+   holds the optional parts (lock background, floor bands, edge detail, **farthest distance**);
+   its **show / hide bands** button flips the viewer to the **Floor bands** view, which shows what
+   each band does (set the view back to Result before rendering).
 
 The fit: the CG is cut into its surfaces, and pixels near silhouettes and edges (**edge
-margin**), sky (**sky from ML**) and the matte are left out. Pixels are grouped by CG depth
+margin**), sky (**sky starts at ML**, Advanced tab) and the matte are left out. Pixels are grouped by CG depth
 (even steps of log depth), each group gives a point (its median ML and median depth), the points
 are made to rise, and pixels far off the curve are dropped and the curve fitted again. The
 **readout** gives the typical error in metres, the bias near, middle and far, and names any

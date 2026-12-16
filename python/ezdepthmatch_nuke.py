@@ -923,7 +923,7 @@ def _stabilise(n):
         nbands = 0
         band_rows = []
         if n["stab_bands"].value() and not want_bands:
-            band_rows = [("bands", "'look for floor bands' needs 'lock background' (Refine tab) and 'far = high'; none added.")]
+            band_rows = [("bands", "floor bands need 'lock background' (Refine tab) and 'ML near is' not set to '1 (near is bright)' (Advanced tab); none added.")]
         elif want_bands and len(frames) < 3:
             band_rows = [("bands", "floor bands need at least 3 frames; none added.")]
         if want_bands and len(frames) >= 3:
@@ -984,7 +984,7 @@ def _stabilise(n):
     msg = _show(n, head, rows)
     n["readout"].setValue(n["readout"].value() + "<br>" + (
         ("%d floor band%s found: see Refine. " % (nbands, "" if nbands == 1 else "s")) if nbands else
-        ("No floor bands found. " if want_bands else "Floor bands not looked for (they need lock background and look for floor bands). "))
+        ("No floor bands found. " if want_bands else "Floor bands not looked for (they need lock background, look for floor bands, and 'ML near' not set to '1 (near is bright)'). "))
         + ("If the camera moves in or out, turn off lock background there and press again." if lock else ""))
     refresh_panel(n)
     return msg

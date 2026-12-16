@@ -97,7 +97,7 @@ REFRESH = ("try:\n"
            "    _g['refresh_panel']()\n"
            "except Exception as _e:\n"
            "    nuke.tprint('EzDepthMatch panel: %s' % _e)\n")
-KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
+KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
 
 
 def knob_lines():
@@ -163,6 +163,10 @@ def knob_lines():
         % q("Keeps the background at one fixed depth. Turn off if the camera really moves in or out, then press "
             "stabilise again."))
     add('stab_lock true')
+    add('addUserKnob {7 stab_cap l "far cap (x background)" t %s +STARTLINE R 0 3}'
+        % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
+            "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
+    add('stab_cap 1.25')
     add('addUserKnob {3 stab_window l "smooth over +/- frames" t %s}'
         % q("Removes jumps but keeps slow, real movement. Higher is steadier. 0 holds the depth flat."))
     add('stab_window 12')
@@ -186,7 +190,7 @@ def knob_lines():
             q("How much of this band's steadying to use. 1 is all, 0 turns the band off.")))
         add('band%d_amt 1' % bi)
         add('addUserKnob {7 band_e%d l "top edge" t %s -STARTLINE R 0 1}' % (
-            bi, q("Where this band ends, as a height in the picture (0 bottom, 1 top). Press show bands and "
+            bi, q("Where this band ends, as a height in the picture (0 bottom, 1 top). Press show / hide bands and "
                   "drag this to watch the line move.")))
         add('band_e%d 0' % bi)
     add('addUserKnob {20 band_nums l "band numbers (written by stabilise)" n 1}')
@@ -338,10 +342,6 @@ def knob_lines():
             "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
             "hold frame's and add its own per-frame level change)."))
     add('stab_on false')
-    add('addUserKnob {7 stab_cap l "far cap (x background)" t %s R 0 3}'
-        % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
-            "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
-    add('stab_cap 1.25')
     add('addUserKnob {7 stab_far l "cap depth" t %s -STARTLINE R 0 100}'
         % q("Set by stabilise (far cap times the background's depth, in the ML's units, sky included); 0 is "
             "no cap. Fit to CG and analyze clear it. Not the CG 'farthest distance' knob."))

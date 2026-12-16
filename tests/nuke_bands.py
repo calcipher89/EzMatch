@@ -86,6 +86,16 @@ def main():
     off = series("o")
     check(all(abs(a / b - 1) < 1e-6 for y in (8, 55, 200) for a, b in zip(off[y], nob[y])),
           "bands off: the depth is the same as stabilise without bands")
+    # a second stabilise that finds no floor must clear the old edges and windows (no stale stripes in the view)
+    flat = nuke.nodes.Expression(inputs=[nuke.nodes.Constant(format="ezdm_band", channels="rgba")])
+    flat["expr0"].setValue("4.0 * (1 + 0.01*sin(frame*1.7))")
+    for c in ("channel1", "channel2", "channel3"):
+        flat[c].setValue("none")
+    node.setInput(0, flat)
+    T.run_code(node, "stabilise_button")
+    check(not node["band_on"].value() and all(node["band_e%d" % i].value() == 0 for i in range(5))
+          and all(node["band%d_hi" % k].value() == 0 for k in range(1, 5)),
+          "stabilise with no floor clears the old band edges and windows")
     node["band_on"].setValue(True)
     T.run_code(node, "reset_button")
     check(not node["band_on"].value() and not node["band1_gain"].isAnimated() and node["stab_bands"].value(),

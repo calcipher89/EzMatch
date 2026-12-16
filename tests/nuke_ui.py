@@ -30,6 +30,23 @@ def main():
         check(node.knob(k) is not None, "knob %s exists" % k)
     for t in ("refine_tab", "advanced_tab", "points_tab", "about"):
         check(node.knob(t) is not None, "tab %s exists" % t)
+    tabs, cur = {}, None
+    for kn in node.allKnobs():
+        if kn.Class() == "Tab_Knob" and kn.name() not in ("", "User"):
+            cur = kn.name()
+            tabs[cur] = []
+        elif cur is not None:
+            tabs[cur].append(kn.name())
+    check(list(tabs)[:5] == ["ezdepthmatch", "refine_tab", "advanced_tab", "points_tab", "about"], "tabs in order: %s" % list(tabs))
+    for k in TAB1:
+        check(k in tabs.get("ezdepthmatch", []), "%s is on tab 1" % k)
+    for k in ("stab_lock", "stab_cap", "band_on", "edge_on", "far", "band1_amt"):
+        check(k in tabs.get("refine_tab", []), "%s is on Refine" % k)
+    for k in ("ml_scale", "step", "keys", "output_as", "stab_on", "curve", "reset_btn"):
+        check(k in tabs.get("advanced_tab", []), "%s is on Advanced" % k)
+    for k in ("stab_lock", "edge_on", "ml_scale", "step", "band_on", "far"):
+        check(k not in tabs.get("ezdepthmatch", []), "%s is not on tab 1" % k)
+    check("points_btn" in tabs.get("points_tab", []), "fit from points is on Points")
     check(node["view"].values()[-1] == "Floor bands", "Floor bands is the last view")
     check(node["band1_amt"].value() == 1.0, "strength defaults to 1")
     check(node["readout"].value() == "Nothing done yet.", "initial readout")
