@@ -937,7 +937,7 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
             for j in range(nrow):
                 if sb["runs"][k][0] <= yfr[j] <= sb["runs"][k][1] and rd[j][1] is not None:
                     c = a[0] * rd[j][1] + a[1] + a[3] * (yfr[j] - 0.5)
-                    if c <= wins[k][1] * 1.1:
+                    if c <= 0.985 * wall:
                         lo_all = c if lo_all is None else min(lo_all, c)
                         hi_all = c if hi_all is None else max(hi_all, c)
         if lo_all is not None:
