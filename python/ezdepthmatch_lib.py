@@ -725,6 +725,10 @@ def fit_plane(pts):
     n = float(len(pts))
     if n < 12:
         return None
+    for c in (0, 1):  # the points must spread across the frame, or the slope is extrapolated
+        mu = sum(p[c] for p in pts) / n
+        if math.sqrt(sum((p[c] - mu) ** 2 for p in pts) / n) < 0.1:
+            return None
     su = sum(p[0] for p in pts)
     sw = sum(p[1] for p in pts)
     sv = sum(p[2] for p in pts)
@@ -751,7 +755,7 @@ def fit_plane(pts):
     return tuple(out)
 
 
-def lock_gains(bg, near, window, planes=None, cap=0.25):
+def lock_gains(bg, near, window, planes=None, cap=0.25, frames=None):
     """Per-frame (gain, offset, tilt_x, tilt_y), in ML units, that pin the background and steady the subject.
     bg: each frame's background level (median of the pixels at the far level); near: each frame's nearer
     level (median of the clearly nearer pixels, None when too few); planes: each frame's plane through the
@@ -761,6 +765,7 @@ def lock_gains(bg, near, window, planes=None, cap=0.25):
     jumps go. The gain may differ from the plain gain by at most 'cap' (a fraction), so the correction itself
     stays calm. With one anchor only (no near pixels, or near too close to the background) it is a plain gain."""
     n = len(bg)
+    fr = frames if frames is not None else list(range(n))
     target = median(bg)
     ratio = [(nr / b) if (nr is not None and b > 0) else None for nr, b in zip(near, bg)]
     have = [i for i, r in enumerate(ratio) if r is not None]
@@ -775,13 +780,13 @@ def lock_gains(bg, near, window, planes=None, cap=0.25):
             if window <= 0:
                 r_star = median([ratio[j] for j in have])
             else:
-                r_star = median([ratio[j] for j in have if abs(j - i) <= window])
+                r_star = median([ratio[j] for j in have if abs(fr[j] - fr[i]) <= window])
             g = (target - r_star * target) / (bg[i] - near[i])
-            g = min(g1 * (1 + cap), max(g1 * (1 - cap), g))
+            g = min(4.0, max(0.25, min(g1 * (1 + cap), max(g1 * (1 - cap), g))))
             o = target - g * bg[i]
         tx = ty = 0.0
         if planes and planes[i] is not None and planes[i][0] > 0:
-            lim = cap * target
+            lim = 0.05 * target
             tx = min(lim, max(-lim, sx * target - g * planes[i][1]))
             ty = min(lim, max(-lim, sy * target - g * planes[i][2]))
         out.append((min(4.0, max(0.25, g)), o, tx, ty))

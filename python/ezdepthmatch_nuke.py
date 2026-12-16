@@ -115,6 +115,7 @@ def _kinds(n, ml, cg, w, h):
 
 
 def _clear_keys(n):
+    n["stab_far"].setValue(0)
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
@@ -574,6 +575,8 @@ def _fit_points(n):
     _check_formats(n)
     f = int(nuke.frame())
     a, b = n["ml_gain"].getValueAt(f), n["ml_offset"].getValueAt(f)
+    tx, ty = n["ml_tilt_x"].getValueAt(f), n["ml_tilt_y"].getValueAt(f)
+    fw, fh = float(n.node("WithDepth").format().width()), float(n.node("WithDepth").format().height())
     flip, inv = n["ml_flip"].value(), n["cg_inverse"].value()
     sky = n["sky_ml"].value()
     samples, missed = [], []
@@ -593,7 +596,7 @@ def _fit_points(n):
             missed.append(str(i + 1))
             continue
         z = median([1.0 / v if inv else v for v in cgv])
-        samples.append((a * d + b, z))
+        samples.append((a * d + b + tx * (X / fw - 0.5) + ty * (Y / fh - 0.5), z))
     knots = knots_from_samples(samples)
     if len(knots) < 2:
         raise RuntimeError("Fewer than two points sit on the CG. Drag the handles onto the CG and press again.")
@@ -648,7 +651,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -766,7 +769,7 @@ def _stabilise(n):
     lock = bool(n["stab_lock"].value()) and not flip
     offs = [0.0] * len(frames)
     if lock:
-        lg = lock_gains(bgl, nearl, w, planes)
+        lg = lock_gains(bgl, nearl, w, planes, frames=frames)
         gains = [a[0] for a in lg]
         offs = [a[1] for a in lg]
 
@@ -799,11 +802,12 @@ def _stabilise(n):
         else:
             ab = dict((f, (g, 0.0)) for f, g in zip(frames, gains))
         _set_gains(n, ab, frames)
-        n["far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
+        n["far"].setValue(0)
+        n["stab_far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
         dk = n["drift_pct"]
         dk.setAnimated()
-        for f, g in zip(frames, gains):
-            dk.setValueAt(100.0 * abs(g - 1.0), f)
+        for f, g, o, b in zip(frames, gains, offs, bgl):
+            dk.setValueAt(100.0 * (abs(g * b + o - b) / b if lock else abs(g - 1.0)), f)
     finally:
         undo.end()
     rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
@@ -831,15 +835,14 @@ def _stabilise(n):
             near_row = "; the nearer level (a subject) jitters %.4f -> %.4f" % (
                 jitter([a for a, b in pairs]), jitter([b for a, b in pairs]))
         drift0 = 100 * (max(bgl) - min(bgl)) / median(bgl)
-        drift1 = 100 * (max(bg_after) - min(bg_after)) / median(bg_after)
         capmsg = ""
         if capk > 0:
             capmsg = "; far cap %.2f (%.1f%% of pixels on average are farther than it and sit at it)" % (
                 capk * median(bgl), 100 * sum(farshare) / max(len(farshare), 1))
-        rows.append(("lock", "background held at %.2f: it drifted %.1f%% over the shot, now %.1f%%; its tilt is "
-                             "held too%s%s. Turn 'lock background' off if the camera really moves in or out." % (
-                                 median(bgl), drift0, drift1, near_row, capmsg)))
-        head = "Background locked: drift %.1f%% -> %.1f%%." % (drift0, drift1)
+        rows.append(("lock", "background held at %.2f (it drifted %.1f%% over the shot) and its tilt is held "
+                             "too%s%s. Turn 'lock background' off if the camera really moves in or out." % (
+                                 median(bgl), drift0, near_row, capmsg)))
+        head = "Background locked at %.2f (it drifted %.1f%%)." % (median(bgl), drift0)
     else:
         head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
     rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "

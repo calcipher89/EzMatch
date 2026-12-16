@@ -168,8 +168,12 @@ def knob_lines():
     add('stab_lock true')
     add('addUserKnob {7 stab_cap l "far cap" t %s +STARTLINE R 0 3}'
         % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
-            "jump from frame to frame; cap them at this many times the background's depth. 0 is off."))
+            "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
     add('stab_cap 1.25')
+    add('addUserKnob {7 stab_far l "far cap value" t %s +STARTLINE R 0 100}'
+        % q("Set by stabilise (far cap times the background's depth, in the ML's units, sky included); 0 is "
+            "no cap. Fit to CG and analyze clear it. Not the CG 'far distance' knob."))
+    add('stab_far 0')
     add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
         % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
              "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
@@ -446,9 +450,9 @@ def nodes():
               "parent.sky_ml : min(A.red, parent.sky_ml))*"
               "(parent.match_hold ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
               "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset) + "
-              "parent.ml_tilt_x*(x/width - 0.5) + parent.ml_tilt_y*(y/height - 0.5)"),
+              "parent.ml_tilt_x*((x + 0.5)/width - 0.5) + parent.ml_tilt_y*((y + 0.5)/height - 0.5)"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
-          "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
+          "temp_name3 g", "temp_expr3 %s" % q("max(parent.stab_far > 0 ? min(parent.far > 0 ? min(f, parent.far) : f, parent.stab_far) : (parent.far > 0 ? min(f, parent.far) : f), 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
