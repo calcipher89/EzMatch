@@ -101,7 +101,6 @@ def main():
     node["match_hold"].setValue(False)
     T.run_code(node, "reset_button")
     check(not node["stab_on"].value(), "reset clears stabilised")
-    node["stab_lock"].setValue(True)
     check(node["stab_lock"].value() and node["ml_scale"].value() == 1 and not node["ml_gain"].isAnimated() and node["stab_window"].value() == 12,
           "reset puts ML range, gain keys and trend back")
     print("\n%s in %.0f s" % ("FAILED %d" % len(T.FAILS) if T.FAILS else "ALL PASS", time.time() - t0))
