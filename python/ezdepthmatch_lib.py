@@ -794,3 +794,64 @@ def lock_gains(bg, near, window, planes=None, cap=0.25, frames=None):
             o -= tx * planes[i][3] + ty * planes[i][4]
         out.append((min(4.0, max(0.25, g)), o, tx, ty))
     return out
+
+
+def moving_trend(levels, frames, window):
+    """The slow trend of a per-frame level: a moving median over +-window frames (0: the median of the shot)."""
+    if window <= 0:
+        m = median(levels)
+        return [m] * len(levels)
+    return [median([l for l, g in zip(levels, frames) if abs(g - f) <= window]) for f in frames]
+
+
+def suggest_bands(profile, nearshare, max_bands=4, min_frac=0.03, slope_lim=1.25, near_lim=0.35):
+    """Floor bands from the shot's depth profile, rows bottom to top (median depth per row after the lock, and
+    the share of pixels per row that are clearly nearer than the background, i.e. a subject). The floor ends
+    where the profile reaches 98.5% of the wall's level. Flat runs of the profile (relative slope under
+    slope_lim per frame height, subject rows left out, each at least min_frac of the height) become bands;
+    the edge between two bands sits at the steepest row in the gap. Returns None when there is no floor,
+    else {'edges': [e0..e4] as fractions of the height from the bottom, 'windows': [(lo, hi)], 'bands': n}
+    (unused bands have edge = the last edge and a window of 0..0)."""
+    n = len(profile)
+    if n < 20 or len(nearshare) != n:
+        return None
+    p = [median(profile[max(0, i - 2):i + 3]) for i in range(n)]
+    wall = median(p[int(0.75 * n):])
+    if wall <= 0:
+        return None
+    end = n
+    for i in range(n):
+        if p[i] >= 0.985 * wall:
+            end = i
+            break
+    if end < min_frac * n:
+        return None
+    s = [0.0] * n
+    for i in range(1, n - 1):
+        if p[i - 1] > 0 and p[i + 1] > 0:
+            s[i] = (math.log(p[i + 1]) - math.log(p[i - 1])) * n / 2.0
+    flat = [1 <= i < min(end + 1, n - 1) and abs(s[i]) <= slope_lim and nearshare[i] <= near_lim for i in range(n)]
+    runs, i = [], 0
+    while i < n:
+        if not flat[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and (flat[j + 1] or (j + 2 < n and flat[j + 2])):
+            j += 1
+        runs.append((i, j))
+        i = j + 1
+    runs = [r for r in runs if r[1] - r[0] + 1 >= min_frac * n]
+    if not runs:
+        return None
+    runs = sorted(sorted(runs, key=lambda r: r[0] - r[1])[:max_bands])
+    edges = [0.0]
+    for a, b in zip(runs, runs[1:]):
+        gap = range(a[1], b[0] + 1)
+        edges.append((max(gap, key=lambda k: abs(s[k])) + 0.5) / n)
+    edges.append(min(1.0, (runs[-1][1] + 1.0) / n))
+    wins = [(0.94 * min(p[a:b + 1]), 1.06 * max(p[a:b + 1])) for a, b in runs]
+    while len(edges) < max_bands + 1:
+        edges.append(edges[-1])
+        wins.append((0.0, 0.0))
+    return {"edges": edges, "windows": wins, "bands": len(runs)}

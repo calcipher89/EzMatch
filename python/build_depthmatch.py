@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -179,6 +179,38 @@ def knob_lines():
             "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
             "hold frame's and add its own per-frame level change)."))
     add('stab_on false')
+    add('addUserKnob {6 stab_bands l "floor bands" t %s +STARTLINE}'
+        % q("stabilise with lock background: also find bands across the frame (a floor, say) whose depth jumps on "
+            "its own, and key a level correction for each, trend frames like the rest. Only when the depth "
+            "profile shows a floor; otherwise nothing is added."))
+    add('stab_bands true')
+    add('addUserKnob {6 band_on l "bands on" t %s +STARTLINE}'
+        % q("Applies the band corrections (set by stabilise). Off: the depth is exactly what it was without bands."))
+    add('band_on false')
+    add('addUserKnob {7 band_blend l "band blend" t %s -STARTLINE R 0 0.1}'
+        % q("How soft a band's top and bottom edges are, as a fraction of the frame height."))
+    add('band_blend 0.013')
+    add('addUserKnob {7 band_soft l "gate softness" t %s -STARTLINE R 0 0.3}'
+        % q("How soft a band's depth window is (fraction of its depth): only depths inside the window follow the band, "
+            "so a subject standing on it and the wall are left alone."))
+    add('band_soft 0.04')
+    add('addUserKnob {7 band_cap l "band cap" t %s -STARTLINE R 0 0.5}'
+        % q("The largest correction stabilise lets a band make (fraction of depth)."))
+    add('band_cap 0.1')
+    for bi in range(5):
+        add('addUserKnob {7 band_e%d l "edge %d" t %s %s R 0 1}' % (
+            bi, bi, q("Band edge, as a fraction of the frame height from the bottom (set by stabilise)."),
+            "+STARTLINE" if bi == 0 else "-STARTLINE"))
+        add('band_e%d 0' % bi)
+    for bi in range(1, 5):
+        add('addUserKnob {7 band%d_lo l "band %d from" t %s +STARTLINE R 0 100}' % (
+            bi, bi, q("Band %d follows depths from here (ML units) ..." % bi)))
+        add('band%d_lo 0' % bi)
+        add('addUserKnob {7 band%d_hi l "to" t %s -STARTLINE R 0 100}' % (bi, q("... up to here.")))
+        add('band%d_hi 0' % bi)
+        add('addUserKnob {7 band%d_gain l "gain" t %s -STARTLINE R 0.8 1.2}' % (
+            bi, q("Band %d's level correction, keyed per frame by stabilise." % bi)))
+        add('band%d_gain 1' % bi)
     add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
         % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
              "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
@@ -348,12 +380,39 @@ EDGE_W = ("clamp((sp - 0.05*max(parent.edge_span, 1e-3)/parent.ml_scale)/(0.05*m
           "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
 
 
+def band_nodes():
+    """Floor bands (optional): after the remap, one soft-edged level correction per band, chained, and a switch
+    that bypasses them all (band_on off: the depth is exactly the remap's)."""
+    out = []
+    prev = "Remap"
+    for k in range(1, 5):
+        e0, e1 = "parent.band_e%d" % (k - 1), "parent.band_e%d" % k
+        w = ("max(smoothstep(%s - parent.band_blend, %s + parent.band_blend, v) - "
+             "smoothstep(%s - parent.band_blend, %s + parent.band_blend, v), 0)" % (e0, e0, e1, e1))
+        lo, hi = "parent.band%d_lo" % k, "parent.band%d_hi" % k
+        gate = ("(%s < %s ? smoothstep(%s*(1 - parent.band_soft), %s, D)*(1 - smoothstep(%s, %s*(1 + parent.band_soft), D)) : 0)"
+                % (lo, hi, lo, lo, hi, hi))
+        fix = "D*(1 + wt*gt*(parent.band%d_gain - 1))" % k
+        out.append(("BandFix%d" % k, "MergeExpression", [prev, prev],
+                    ["inputs 2",
+                     "temp_name0 D", "temp_expr0 %s" % q("max(parent.output_as ? 1/max(B.depth.Z, 1e-9) : B.depth.Z, 1e-9)"),
+                     "temp_name1 v", "temp_expr1 %s" % q("(y + 0.5)/height"),
+                     "temp_name2 wt", "temp_expr2 %s" % q(w),
+                     "temp_name3 gt", "temp_expr3 %s" % q(gate),
+                     "channel0 depth",
+                     "expr0 %s" % q("parent.output_as ? 1/max(%s, 1e-9) : %s" % (fix, fix)),
+                     "channel1 none", "channel2 none", "channel3 none"]))
+        prev = "BandFix%d" % k
+    out.append(("BandSwitch", "Switch", ["Remap", prev], ["inputs 2", "which {{parent.band_on}}"]))
+    return out
+
+
 def nodes():
     """(name, class, [input names], [knob lines]) in creation order. Two-input merges take B first."""
     ml_val = "[value parent.ml_chan]"
     cg_val = "A.[value parent.cg_chan]"
     rel = ("cz > 0 ? ((parent.output_as ? 1/max(B.depth.Z, 1e-12) : B.depth.Z) - cz)/cz : 0")
-    return [
+    out = [
         ("ml", "Input", [], ["inputs 0"]),
         ("cg", "Input", [], ["inputs 0", "number 1"]),
         ("matte", "Input", [], ["inputs 0", "number 2"]),
@@ -462,7 +521,7 @@ def nodes():
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
-        ("ErrorView", "MergeExpression", ["Remap", "cg"],
+        ("ErrorView", "MergeExpression", ["BandSwitch", "cg"],
          ["inputs 2",
           "temp_name0 c", "temp_expr0 %s" % q(cg_val),
           "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
@@ -488,7 +547,7 @@ def nodes():
           "expr1 %s" % q("0.25*B.green/(1 + B.green)"),
           "expr2 %s" % q("0.25*B.green/(1 + B.green) + clamp(w*((B.red - m*sp) - B.alpha)/(0.1*max(parent.edge_span, 1e-3)/parent.ml_scale), 0, 1)"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["Remap", "ErrorView", "EdgeMatteView", "EdgeChangeView"],
+        ("ViewOutput", "Switch", ["BandSwitch", "ErrorView", "EdgeMatteView", "EdgeChangeView"],
          ["inputs 4", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
@@ -496,6 +555,9 @@ def nodes():
         ("ProxyMatte", "Reformat", ["matte"], proxy("ml")),
         ("Output1", "Output", ["ViewOutput"], []),
     ]
+    at = [o[0] for o in out].index("Remap") + 1
+    out[at:at] = band_nodes()
+    return out
 
 
 MODULES = [
@@ -503,6 +565,7 @@ MODULES = [
     ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Inpaint|InpaintGrey|Blur|Fill)|FillSwitch|HoldFrame|Transfer|MatchSwitch"),
     ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch|MatteView|ChangeView).*"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap|EdgeSwitch"),
+    ("Floor bands (optional)", 0x4a5a4aff, r"Band.*"),
     ("Views", 0x5a4a6aff, r"ErrorView|EdgeMatteView|EdgeChangeView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
