@@ -721,7 +721,7 @@ def suggest_edge(profiles):
 
 def fit_plane(pts):
     """Least-squares plane v = a + bx*u + by*w through points (u, w, v), u and w in -0.5..0.5. Returns
-    (a, bx, by), or None when the points don't span a plane."""
+    (a, bx, by, mean u, mean w), or None when the points don't span a plane."""
     n = float(len(pts))
     if n < 12:
         return None
@@ -752,7 +752,7 @@ def fit_plane(pts):
         for k in range(3):
             mc[k][c] = r[k]
         out.append(det(mc) / d)
-    return tuple(out)
+    return (out[0], out[1], out[2], su / n, sw / n)
 
 
 def lock_gains(bg, near, window, planes=None, cap=0.25, frames=None):
@@ -789,5 +789,8 @@ def lock_gains(bg, near, window, planes=None, cap=0.25, frames=None):
             lim = 0.05 * target
             tx = min(lim, max(-lim, sx * target - g * planes[i][1]))
             ty = min(lim, max(-lim, sy * target - g * planes[i][2]))
+            # The tilt is zero at the frame centre, not at the background's centroid: take its effect there out
+            # of the offset so the background's level stays pinned.
+            o -= tx * planes[i][3] + ty * planes[i][4]
         out.append((min(4.0, max(0.25, g)), o, tx, ty))
     return out

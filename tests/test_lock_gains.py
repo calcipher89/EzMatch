@@ -46,10 +46,12 @@ check(all(o == 0.0 for g, o, tx, ty in res1) and max(g * b for (g, o, tx, ty), b
 res2 = L.lock_gains([4.0] * 5, [3.99] * 5, 2)
 check(all(o == 0.0 for g, o, tx, ty in res2), "near level too close to the background: plain gain")
 # tilt: a background whose plane wobbles is brought back to the median plane
-planes = [(4.0 * g, 0.1 * 4 * g * (1 + 0.1 * rs.gauss(0, 1)), 0.02 * 4 * g * rs.gauss(0, 0.5)) for g in gt]
+planes = [(4.0 * g, 0.1 * 4 * g * (1 + 0.1 * rs.gauss(0, 1)), 0.02 * 4 * g * rs.gauss(0, 0.5), 0.2, -0.1) for g in gt]
 rt = L.lock_gains(bg, near, 12, planes)
 bx = [a[0] * p[1] + a[2] for a, p in zip(rt, planes)]
 check(max(bx) - min(bx) < 0.35 * (max(p[1] for p in planes) - min(p[1] for p in planes)), "tilt x spread is cut (%.3f -> %.3f)" % (max(p[1] for p in planes) - min(p[1] for p in planes), max(bx) - min(bx)))
+lvl = [g * bb + o + a[2] * 0.2 + a[3] * -0.1 for (g, o), a, bb in [((r[0], r[1]), r, b) for r, b in zip(rt, bg)]]
+check(max(lvl) - min(lvl) < 1e-9, "background level at its centroid stays pinned with tilt (%.2e)" % (max(lvl) - min(lvl)))
 pl = L.fit_plane([(u / 10.0 - 0.5, w / 10.0 - 0.5, 4 + 0.3 * (u / 10.0 - 0.5) - 0.2 * (w / 10.0 - 0.5)) for u in range(11) for w in range(11)])
 check(abs(pl[0] - 4) < 1e-6 and abs(pl[1] - 0.3) < 1e-6 and abs(pl[2] + 0.2) < 1e-6, "fit_plane recovers a plane")
 print("ALL PASS" if not fails else "FAILED %d" % len(fails))
