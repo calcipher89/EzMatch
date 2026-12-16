@@ -160,6 +160,12 @@ def knob_lines():
         % q("stabilise (no CG): the ML's level is steadied to its own slow trend, a moving median over +- this many "
             "frames (so real, slow depth changes stay). 0: hold every frame to the first frame's level."))
     add('stab_window 12')
+    add('addUserKnob {6 stab_lock l "lock background" t %s +STARTLINE}'
+        % q("stabilise (no CG): hold the background (the pixels at the far level) at one depth for the whole shot, "
+            "and steady the nearer depth (a subject) to its own slow movement relative to it (trend frames; 0: "
+            "hold it flat). Use it when the background really stays at a fixed distance; if the camera pushes "
+            "in or out, turn it off so the slow change stays."))
+    add('stab_lock true')
     add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
         % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
              "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "

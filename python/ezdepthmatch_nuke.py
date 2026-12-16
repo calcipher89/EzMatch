@@ -644,7 +644,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -694,6 +694,7 @@ def _stabilise(n):
     here = int(nuke.frame())
     task = nuke.ProgressTask("EzDepthMatch: stabilise") if nuke.GUI else None
     level, top, bad, spans = [], 0.0, [], []
+    bgl, nearl = [], []  # per frame: the background's level and the nearer (subject) level
     try:
         for k, f in enumerate(frames):
             if task is not None:
@@ -714,9 +715,15 @@ def _stabilise(n):
                         vals.append(v)
             if len(vals) < 50:
                 level.append(None)  # no usable depth on this frame: filled in from its neighbours below
+                bgl.append(None)
+                nearl.append(None)
                 bad.append(f)
                 continue
-            level.append(quantile(vals, 0.1 if flip else 0.9))
+            lvl = quantile(vals, 0.1 if flip else 0.9)
+            level.append(lvl)
+            bgl.append(median([v for v in vals if abs(v - lvl) <= 0.07 * lvl]))
+            nv = [v for v in vals if v < 0.93 * lvl]
+            nearl.append(median(nv) if len(nv) >= 0.03 * len(vals) else None)
             top = max(top, quantile(vals, 0.999))
             spans.append(quantile(vals, 0.95) - quantile(vals, 0.05))
     finally:
@@ -731,6 +738,8 @@ def _stabilise(n):
         if l is None:
             j = min(good, key=lambda g: abs(g - i))
             level[i] = level[j]
+            bgl[i] = bgl[j]
+            nearl[i] = None
     # Trend: a moving median of the level, or the first frame's.
     w = max(int(n["stab_window"].value()), 0)
     trend = []
@@ -741,6 +750,12 @@ def _stabilise(n):
             near = [level[j] for j, g in enumerate(frames) if abs(g - f) <= w]
             trend.append(median(near))
     gains = [min(4.0, max(0.25, t / l)) for t, l in zip(trend, level)]
+    lock = bool(n["stab_lock"].value()) and not flip
+    offs = [0.0] * len(frames)
+    if lock:
+        lg = lock_gains(bgl, nearl, w)
+        gains = [g for g, o in lg]
+        offs = [o for g, o in lg]
 
     def jitter(v):
         steps = [math.log(v[i + 1] / v[i]) for i in range(len(v) - 1)]
@@ -766,7 +781,7 @@ def _stabilise(n):
         n["match_hold"].setValue(False)
         n["far"].setValue(0)
         n["hold_frame"].setValue(frames[0])
-        _set_gains(n, dict((f, (g, 0.0)) for f, g in zip(frames, gains)), frames)
+        _set_gains(n, dict((f, (g, max(-0.5, min(0.5, o / S)))) for f, g, o in zip(frames, gains, offs)), frames)
         dk = n["drift_pct"]
         dk.setAnimated()
         for f, g in zip(frames, gains):
@@ -787,6 +802,17 @@ def _stabilise(n):
     if bad:
         rows.append(("skipped", "no usable ML on %d frame%s (%s); their level was taken from the nearest good "
                                 "frame." % (len(bad), "" if len(bad) == 1 else "s", ", ".join(str(b) for b in bad[:6]))))
+    if lock:
+        bg_after = [g * b + o for g, o, b in zip(gains, offs, bgl)]
+        pairs = [(nr, g * nr + o) for g, o, nr in zip(gains, offs, nearl) if nr is not None]
+        near_row = ""
+        if len(pairs) > 2:
+            near_row = "; the nearer level (a subject) jitters %.4f -> %.4f" % (
+                jitter([a for a, b in pairs]), jitter([b for a, b in pairs]))
+        rows.append(("lock", "background held at %.2f: it drifted %.1f%% over the shot, now %.1f%%%s. Turn "
+                             "'lock background' off if the camera really moves in or out." % (
+                                 median(bgl), 100 * (max(bgl) - min(bgl)) / median(bgl),
+                                 100 * (max(bg_after) - min(bg_after)) / median(bg_after), near_row)))
     rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
                              "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))

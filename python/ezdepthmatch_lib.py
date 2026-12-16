@@ -717,3 +717,30 @@ def suggest_edge(profiles):
     crisp = min(8.0, max(1.0, (2 * detail + 1) / max(wp, 1.0)))
     return {"reach": reach, "detail": detail, "crisp": round(crisp, 1), "ml_width": wm, "plate_width": wp,
             "offset": off, "contrast": c, "noise": s, "edges": len(rows), "usable": len(real) >= 3 and c > 3.0 * s}
+
+
+def lock_gains(bg, near, window):
+    """Per-frame (gain, offset), in ML units, that pin the background and steady the subject.
+    bg: each frame's background level (median of the pixels at the far level); near: each frame's nearer
+    level (median of the clearly nearer pixels, None when too few). The background is held at its median over
+    the shot. The nearer level is held at its ratio to the background, smoothed over +-window frames (a moving
+    median; 0 holds one ratio for the shot), so its slow, real movement stays and the frame-to-frame jumps go.
+    With one anchor only (no near pixels, or near too close to the background) it is a plain gain."""
+    n = len(bg)
+    target = median(bg)
+    ratio = [(nr / b) if (nr is not None and b > 0) else None for nr, b in zip(near, bg)]
+    have = [i for i, r in enumerate(ratio) if r is not None]
+    out = []
+    for i in range(n):
+        g, o = target / bg[i], 0.0
+        if have and ratio[i] is not None and abs(bg[i] - near[i]) >= 0.05 * bg[i]:
+            if window <= 0:
+                r_star = median([ratio[j] for j in have])
+            else:
+                pool = [ratio[j] for j in have if abs(j - i) <= window]
+                r_star = median(pool)
+            n_star = r_star * target
+            g = (target - n_star) / (bg[i] - near[i])
+            o = target - g * bg[i]
+        out.append((min(4.0, max(0.25, g)), o))
+    return out

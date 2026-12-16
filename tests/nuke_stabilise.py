@@ -54,6 +54,7 @@ def main():
         return out
     raw = [(3 + 5 * 200 / 256.0) * (1 + 0.15 * math.sin(f * 1.7)) * (1 + 0.002 * f) for f in FRAMES]
     check(jitter(raw) > 0.05, "the test ML jitters (%.3f)" % jitter(raw))
+    node["stab_lock"].setValue(False)  # the old one-gain test: the slow trend stays
     T.run_code(node, "stabilise_button")
     check(node["ml_scale"].value() >= 1.2 * max(8.0 * 1.15 * 1.06, 1), "ML range covers the ML (%.0f)" % node["ml_scale"].value())
     check(node["ml_gain"].isAnimated(), "ml gain is keyed per frame")
@@ -73,8 +74,17 @@ def main():
     j_hold = jitter(held[200])
     print("hold to first frame: jitter %.5f; level change %.4f" % (j_hold, held[200][-1] / held[200][0]))
     check(abs(held[200][-1] / held[200][0] - 1) < 0.02, "trend 0 holds the first frame's level")
+    node["stab_lock"].setValue(True)
+    node["stab_window"].setValue(12)
+    T.run_code(node, "stabilise_button")
+    print(node["readout"].value())
+    locked = series("l")
+    jl = jitter(locked[200])
+    print("lock background: jitter %.4f; level change %.4f" % (jl, locked[200][-1] / locked[200][0]))
+    check(jl < 0.25 * jitter(raw) and abs(locked[200][-1] / locked[200][0] - 1) < 0.02, "lock background holds the far level flat")
+    check(abs(locked[50][10] / locked[50][0] - 1) < 0.1, "the nearer depth stays about where it was (%.3f)" % (locked[50][10] / locked[50][0]))
     T.run_code(node, "reset_button")
-    check(node["ml_scale"].value() == 1 and not node["ml_gain"].isAnimated() and node["stab_window"].value() == 12,
+    check(node["stab_lock"].value() and node["ml_scale"].value() == 1 and not node["ml_gain"].isAnimated() and node["stab_window"].value() == 12,
           "reset puts ML range, gain keys and trend back")
     print("\n%s in %.0f s" % ("FAILED %d" % len(T.FAILS) if T.FAILS else "ALL PASS", time.time() - t0))
     if T.FAILS:
