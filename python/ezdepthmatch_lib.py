@@ -830,7 +830,7 @@ def suggest_bands(profile, nearshare, max_bands=4, min_frac=0.03, slope_lim=1.25
     for i in range(1, n - 1):
         if p[i - 1] > 0 and p[i + 1] > 0:
             s[i] = (math.log(p[i + 1]) - math.log(p[i - 1])) * n / 2.0
-    flat = [1 <= i < min(end + 1, n - 1) and abs(s[i]) <= slope_lim and nearshare[i] <= near_lim for i in range(n)]
+    flat = [1 <= i < min(end, n - 1) and abs(s[i]) <= slope_lim and nearshare[i] <= near_lim for i in range(n)]
     runs, i = [], 0
     while i < n:
         if not flat[i]:
@@ -850,7 +850,7 @@ def suggest_bands(profile, nearshare, max_bands=4, min_frac=0.03, slope_lim=1.25
         gap = range(a[1], b[0] + 1)
         edges.append((max(gap, key=lambda k: abs(s[k])) + 0.5) / n)
     edges.append(min(1.0, (runs[-1][1] + 1.0) / n))
-    wins = [(0.94 * min(p[a:b + 1]), 1.06 * max(p[a:b + 1])) for a, b in runs]
+    wins = [(0.94 * min(p[a:b + 1]), min(1.06 * max(p[a:b + 1]), 0.97 * wall)) for a, b in runs]
     while len(edges) < max_bands + 1:
         edges.append(edges[-1])
         wins.append((0.0, 0.0))

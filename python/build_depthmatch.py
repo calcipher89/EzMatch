@@ -387,8 +387,8 @@ def band_nodes():
     prev = "Remap"
     for k in range(1, 5):
         e0, e1 = "parent.band_e%d" % (k - 1), "parent.band_e%d" % k
-        w = ("max(smoothstep(%s - parent.band_blend, %s + parent.band_blend, v) - "
-             "smoothstep(%s - parent.band_blend, %s + parent.band_blend, v), 0)" % (e0, e0, e1, e1))
+        w = ("max((%s <= 0 ? 1 : smoothstep(%s - parent.band_blend, %s + parent.band_blend, v)) - "
+             "smoothstep(%s - parent.band_blend, %s + parent.band_blend, v), 0)" % (e0, e0, e0, e1, e1))
         lo, hi = "parent.band%d_lo" % k, "parent.band%d_hi" % k
         gate = ("(%s < %s ? smoothstep(%s*(1 - parent.band_soft), %s, D)*(1 - smoothstep(%s, %s*(1 + parent.band_soft), D)) : 0)"
                 % (lo, hi, lo, lo, hi, hi))
@@ -400,7 +400,7 @@ def band_nodes():
                      "temp_name2 wt", "temp_expr2 %s" % q(w),
                      "temp_name3 gt", "temp_expr3 %s" % q(gate),
                      "channel0 depth",
-                     "expr0 %s" % q("parent.output_as ? 1/max(%s, 1e-9) : %s" % (fix, fix)),
+                     "expr0 %s" % q("wt*gt > 0 ? (parent.output_as ? 1/max(%s, 1e-9) : %s) : B.depth.Z" % (fix, fix)),
                      "channel1 none", "channel2 none", "channel3 none"]))
         prev = "BandFix%d" % k
     out.append(("BandSwitch", "Switch", ["Remap", prev], ["inputs 2", "which {{parent.band_on}}"]))

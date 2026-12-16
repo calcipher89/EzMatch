@@ -658,7 +658,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.04), ("band_cap", 0.1), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.04), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -761,7 +761,8 @@ def _stabilise(n):
             nearl.append(median(nv) if len(nv) >= 0.03 * len(vals) else None)
             if want_bands:
                 rowdata.append([(yf, median([v for u, v in vs]) if vs else None,
-                                 (sum(1 for u, v in vs if v < 0.93 * lvl) / float(len(vs))) if vs else 0.0)
+                                 (sum(1 for u, v in vs if v < 0.93 * quantile([q for r, q in vs], 0.9)) / float(len(vs)))
+                                if vs else 0.0)
                                 for yf, vs in reversed(prow)])
             top = max(top, quantile(vals, 0.999))
             spans.append(quantile(vals, 0.95) - quantile(vals, 0.05))
@@ -831,6 +832,10 @@ def _stabilise(n):
             ab = dict((f, (g, 0.0)) for f, g in zip(frames, gains))
         _set_gains(n, ab, frames)
         band_rows = []
+        if n["stab_bands"].value() and not want_bands:
+            band_rows = [("bands", "floor bands need lock background and 'far = high'; none added.")]
+        elif want_bands and len(frames) < 3:
+            band_rows = [("bands", "floor bands need at least 3 frames; none added.")]
         if want_bands and len(frames) >= 3:
             try:
                 band_rows, nbands = _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w)
@@ -918,6 +923,19 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
         return [("bands", "no floor found in the depth profile; no bands added.")], 0
     edges, wins = sb["edges"], sb["windows"]
     nb = sb["bands"]
+    # Windows from the whole shot, not its median: a floor that drifts must not slide out of its window.
+    wall = median(prof[int(0.75 * len(prof)):])
+    for k in range(nb):
+        lo_all, hi_all = None, None
+        for rd, a in zip(rowdata, lg):
+            for j in range(nrow):
+                if edges[k] <= yfr[j] <= edges[k + 1] and rd[j][1] is not None:
+                    c = a[0] * rd[j][1] + a[1] + a[3] * (yfr[j] - 0.5)
+                    if wins[k][0] <= c <= wins[k][1] * 1.1:
+                        lo_all = c if lo_all is None else min(lo_all, c)
+                        hi_all = c if hi_all is None else max(hi_all, c)
+        if lo_all is not None:
+            wins[k] = (0.97 * min(lo_all, wins[k][0] / 0.94), min(1.03 * max(hi_all, wins[k][1] / 1.06), 0.985 * wall))
     blend = float(n["band_blend"].value())
     levels = [[] for _ in range(nb)]
     good = [[] for _ in range(nb)]

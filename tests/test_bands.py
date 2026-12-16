@@ -52,5 +52,11 @@ tr = L.moving_trend(lv, fr, 0)
 check(all(abs(t - L.median(lv)) < 1e-9 for t in tr), "trend 0 is the median of the shot")
 tr2 = L.moving_trend(lv, fr, 2)
 check(len(tr2) == 10 and abs(tr2[0] - L.median(lv[:3])) < 1e-9, "trend over +-2 frames")
+# the node's own near share: relative to each row's own far level, so a floor 15% nearer than the wall is no subject
+nrow = 480
+strip = [3.0 if i / float(nrow) < 0.04 else (3.8 if i / float(nrow) < 0.14 else (3.8 + (i / float(nrow) - 0.14) * 3.3 if i / float(nrow) < 0.26 else 4.2)) for i in range(nrow)]
+r3 = L.suggest_bands(strip, [0.0] * nrow)
+check(r3 is not None and r3["bands"] >= 2 and r3["windows"][0][0] < 3.0 < r3["windows"][0][1], "the strip at 3.0 gets its own band (%s)" % (r3 and r3["windows"][0],))
+check(all(w[1] <= 0.97 * 4.2 + 1e-9 for w in r3["windows"]), "no window reaches the wall's depth")
 print("ALL PASS" if not fails else "FAILED %d" % len(fails))
 sys.exit(1 if fails else 0)
