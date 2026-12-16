@@ -719,28 +719,70 @@ def suggest_edge(profiles):
             "offset": off, "contrast": c, "noise": s, "edges": len(rows), "usable": len(real) >= 3 and c > 3.0 * s}
 
 
-def lock_gains(bg, near, window):
-    """Per-frame (gain, offset), in ML units, that pin the background and steady the subject.
+def fit_plane(pts):
+    """Least-squares plane v = a + bx*u + by*w through points (u, w, v), u and w in -0.5..0.5. Returns
+    (a, bx, by), or None when the points don't span a plane."""
+    n = float(len(pts))
+    if n < 12:
+        return None
+    su = sum(p[0] for p in pts)
+    sw = sum(p[1] for p in pts)
+    sv = sum(p[2] for p in pts)
+    suu = sum(p[0] * p[0] for p in pts)
+    sww = sum(p[1] * p[1] for p in pts)
+    suw = sum(p[0] * p[1] for p in pts)
+    suv = sum(p[0] * p[2] for p in pts)
+    swv = sum(p[1] * p[2] for p in pts)
+    m = [[n, su, sw], [su, suu, suw], [sw, suw, sww]]
+    r = [sv, suv, swv]
+
+    def det(a):
+        return (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+                a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    d = det(m)
+    if abs(d) < 1e-9:
+        return None
+    out = []
+    for c in range(3):
+        mc = [row[:] for row in m]
+        for k in range(3):
+            mc[k][c] = r[k]
+        out.append(det(mc) / d)
+    return tuple(out)
+
+
+def lock_gains(bg, near, window, planes=None, cap=0.25):
+    """Per-frame (gain, offset, tilt_x, tilt_y), in ML units, that pin the background and steady the subject.
     bg: each frame's background level (median of the pixels at the far level); near: each frame's nearer
-    level (median of the clearly nearer pixels, None when too few). The background is held at its median over
-    the shot. The nearer level is held at its ratio to the background, smoothed over +-window frames (a moving
-    median; 0 holds one ratio for the shot), so its slow, real movement stays and the frame-to-frame jumps go.
-    With one anchor only (no near pixels, or near too close to the background) it is a plain gain."""
+    level (median of the clearly nearer pixels, None when too few); planes: each frame's plane through the
+    background (a, bx, by) or None. The background is held at its median over the shot, and its tilt at the
+    median tilt. The nearer level is held at its ratio to the background, smoothed over +-window frames (a
+    moving median; 0 holds one ratio for the shot), so its slow, real movement stays and the frame-to-frame
+    jumps go. The gain may differ from the plain gain by at most 'cap' (a fraction), so the correction itself
+    stays calm. With one anchor only (no near pixels, or near too close to the background) it is a plain gain."""
     n = len(bg)
     target = median(bg)
     ratio = [(nr / b) if (nr is not None and b > 0) else None for nr, b in zip(near, bg)]
     have = [i for i, r in enumerate(ratio) if r is not None]
+    pl = [p for p in (planes or []) if p is not None and p[0] > 0]
+    sx = median([p[1] / p[0] for p in pl]) if pl else 0.0
+    sy = median([p[2] / p[0] for p in pl]) if pl else 0.0
     out = []
     for i in range(n):
-        g, o = target / bg[i], 0.0
+        g1 = target / bg[i]
+        g, o = g1, 0.0
         if have and ratio[i] is not None and abs(bg[i] - near[i]) >= 0.05 * bg[i]:
             if window <= 0:
                 r_star = median([ratio[j] for j in have])
             else:
-                pool = [ratio[j] for j in have if abs(j - i) <= window]
-                r_star = median(pool)
-            n_star = r_star * target
-            g = (target - n_star) / (bg[i] - near[i])
+                r_star = median([ratio[j] for j in have if abs(j - i) <= window])
+            g = (target - r_star * target) / (bg[i] - near[i])
+            g = min(g1 * (1 + cap), max(g1 * (1 - cap), g))
             o = target - g * bg[i]
-        out.append((min(4.0, max(0.25, g)), o))
+        tx = ty = 0.0
+        if planes and planes[i] is not None and planes[i][0] > 0:
+            lim = cap * target
+            tx = min(lim, max(-lim, sx * target - g * planes[i][1]))
+            ty = min(lim, max(-lim, sy * target - g * planes[i][2]))
+        out.append((min(4.0, max(0.25, g)), o, tx, ty))
     return out

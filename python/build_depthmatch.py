@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -166,6 +166,10 @@ def knob_lines():
             "hold it flat). Use it when the background really stays at a fixed distance; if the camera pushes "
             "in or out, turn it off so the slow change stays."))
     add('stab_lock true')
+    add('addUserKnob {7 stab_cap l "far cap" t %s +STARTLINE R 0 3}'
+        % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
+            "jump from frame to frame; cap them at this many times the background's depth. 0 is off."))
+    add('stab_cap 1.25')
     add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
         % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
              "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
@@ -286,6 +290,10 @@ def knob_lines():
             "the model's drift over the shot."))
     add('ml_gain 1')
     add('addUserKnob {7 ml_offset l "ml offset" t %s -STARTLINE R -0.2 0.2}' % q("See ml gain."))
+    add('addUserKnob {7 ml_tilt_x l "tilt x" t %s +STARTLINE R -0.2 0.2}'
+        % q("Left to right slope added to the ML (in ML range units across the frame), keyed by stabilise (lock "
+            "background) to hold the background's tilt still."))
+    add('addUserKnob {7 ml_tilt_y l "tilt y" t %s -STARTLINE R -0.2 0.2}' % q("Bottom to top slope; see tilt x."))
     vals = lib.knob_values([(0.0, 0.0), (1.0, 1.0)])
     for i, (x, z) in enumerate(vals):
         add('addUserKnob {7 ml_%d l "point %d  ML" R 0 1}' % (i + 1, i + 1))
@@ -437,7 +445,8 @@ def nodes():
               "(min(parent.ml_flip ? 1 - m : m, parent.sky_ml) >= parent.sky_ml || A.red != A.red ? "
               "parent.sky_ml : min(A.red, parent.sky_ml))*"
               "(parent.match_hold ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
-              "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset)"),
+              "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset) + "
+              "parent.ml_tilt_x*(x/width - 0.5) + parent.ml_tilt_y*(y/height - 0.5)"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),

@@ -32,18 +32,25 @@ ot = [0.08 * rs.gauss(0, 1) for i in range(N)]
 bg = [b * g + o for b, g, o in zip(bg_true, gt, ot)]
 near = [nr * g + o + 0.05 * rs.gauss(0, 1) for nr, g, o in zip(near_true, gt, ot)]
 res = L.lock_gains(bg, near, 12)
-bg2 = [g * b + o for (g, o), b in zip(res, bg)]
-near2 = [g * b + o for (g, o), b in zip(res, near)]
+bg2 = [g * b + o for (g, o, tx, ty), b in zip(res, bg)]
+near2 = [g * b + o for (g, o, tx, ty), b in zip(res, near)]
 check(max(bg2) - min(bg2) < 1e-9, "background held fixed (%.2e spread, was %.2f)" % (max(bg2) - min(bg2), max(bg) - min(bg)))
 check(jit(near2) < 0.35 * jit(near), "near level jitter %.4f -> %.4f" % (jit(near), jit(near2)))
 check(abs(near2[N // 2] / near2[0] - near_true[N // 2] / near_true[0]) < 0.05, "the near level's slow walk is kept")
 res0 = L.lock_gains(bg, near, 0)
-n0 = [g * b + o for (g, o), b in zip(res0, near)]
-check(max(n0) - min(n0) < 1e-9, "window 0 holds the near level flat")
+n0 = [g * b + o for (g, o, tx, ty), b in zip(res0, near)]
+check(jit(n0) < 0.5 * jit(near), "window 0 holds the near level nearly flat (%.4f -> %.4f; the gain may stray only 25%% from the plain gain)" % (jit(near), jit(n0)))
 res1 = L.lock_gains(bg, [None] * N, 12)
-check(all(o == 0.0 for g, o in res1) and max(g * b for (g, o), b in zip(res1, bg)) - min(g * b for (g, o), b in zip(res1, bg)) < 1e-9,
+check(all(o == 0.0 for g, o, tx, ty in res1) and max(g * b for (g, o, tx, ty), b in zip(res1, bg)) - min(g * b for (g, o, tx, ty), b in zip(res1, bg)) < 1e-9,
       "no near pixels: a plain gain pins the background")
 res2 = L.lock_gains([4.0] * 5, [3.99] * 5, 2)
-check(all(o == 0.0 for g, o in res2), "near level too close to the background: plain gain")
+check(all(o == 0.0 for g, o, tx, ty in res2), "near level too close to the background: plain gain")
+# tilt: a background whose plane wobbles is brought back to the median plane
+planes = [(4.0 * g, 0.2 * 4 * g * (1 + 0.5 * rs.gauss(0, 1)), 0.1 * 4 * g * rs.gauss(0, 0.5)) for g in gt]
+rt = L.lock_gains(bg, near, 12, planes)
+bx = [a[0] * p[1] + a[2] for a, p in zip(rt, planes)]
+check(max(bx) - min(bx) < 0.35 * (max(p[1] for p in planes) - min(p[1] for p in planes)), "tilt x spread is cut (%.3f -> %.3f)" % (max(p[1] for p in planes) - min(p[1] for p in planes), max(bx) - min(bx)))
+pl = L.fit_plane([(u / 10.0 - 0.5, w / 10.0 - 0.5, 4 + 0.3 * (u / 10.0 - 0.5) - 0.2 * (w / 10.0 - 0.5)) for u in range(11) for w in range(11)])
+check(abs(pl[0] - 4) < 1e-6 and abs(pl[1] - 0.3) < 1e-6 and abs(pl[2] + 0.2) < 1e-6, "fit_plane recovers a plane")
 print("ALL PASS" if not fails else "FAILED %d" % len(fails))
 sys.exit(1 if fails else 0)

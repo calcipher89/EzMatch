@@ -118,9 +118,9 @@ def _clear_keys(n):
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
-    for k in ("ml_gain", "ml_offset", "error_pct", "drift_pct"):
+    for k in ("ml_gain", "ml_offset", "ml_tilt_x", "ml_tilt_y", "error_pct", "drift_pct"):
         n[k].clearAnimated()
-        if k.endswith("_pct"):
+        if k.endswith("_pct") or k.startswith("ml_tilt"):
             n[k].setValue(0)
 
 
@@ -131,20 +131,24 @@ def _set_knots(n, knots):
 
 
 def _set_gains(n, ab, keys):
-    """Gain and offset: static when keys is empty (the median), else keyed linearly at keys."""
-    ka, kb = n["ml_gain"], n["ml_offset"]
-    ka.clearAnimated()
-    kb.clearAnimated()
+    """Gain and offset (and, for stabilise, the tilt): static when keys is empty (the median), else keyed
+    linearly at keys. ab: {frame: (gain, offset) or (gain, offset, tilt_x, tilt_y)}."""
+    names = ("ml_gain", "ml_offset", "ml_tilt_x", "ml_tilt_y")
+    ks = [n[k] for k in names]
+    for k in ks:
+        k.clearAnimated()
+    tilt = any(len(v) > 2 for v in ab.values())
+    use = ks if tilt else ks[:2]
     if not keys:
-        ka.setValue(median([v[0] for v in ab.values()]) if ab else 1.0)
-        kb.setValue(median([v[1] for v in ab.values()]) if ab else 0.0)
+        for i, k in enumerate(use):
+            k.setValue(median([v[i] for v in ab.values()]) if ab else (1.0 if i == 0 else 0.0))
         return
-    ka.setAnimated()
-    kb.setAnimated()
+    for k in use:
+        k.setAnimated()
     for f in keys:
-        ka.setValueAt(ab[f][0], f)
-        kb.setValueAt(ab[f][1], f)
-    for k in (ka, kb):
+        for i, k in enumerate(use):
+            k.setValueAt(ab[f][i], f)
+    for k in use:
         for a in k.animations():
             a.changeInterpolation(a.keys(), nuke.LINEAR)
 
@@ -644,7 +648,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -694,6 +698,8 @@ def _stabilise(n):
     here = int(nuke.frame())
     task = nuke.ProgressTask("EzDepthMatch: stabilise") if nuke.GUI else None
     level, top, bad, spans = [], 0.0, [], []
+    planes, farshare = [], []
+    capk = max(float(n["stab_cap"].value()), 0.0)
     bgl, nearl = [], []  # per frame: the background's level and the nearer (subject) level
     try:
         for k, f in enumerate(frames):
@@ -706,22 +712,27 @@ def _stabilise(n):
                 nuke.frame(f)
             if not getattr(nuke, "GUI", True):
                 _render_once(pm, f)
-            vals = []
+            vals, pts = [], []
             for row in range(0, H, 2):
                 y = H - row - 0.5
                 for x in range(0, W, 2):
                     v = pm.sample(ml_c, x + 0.5, y)
                     if v == v and 0 < v < 1e9:
                         vals.append(v)
+                        pts.append(((x + 0.5) / W - 0.5, y / H - 0.5, v))
             if len(vals) < 50:
                 level.append(None)  # no usable depth on this frame: filled in from its neighbours below
                 bgl.append(None)
                 nearl.append(None)
+                planes.append(None)
+                farshare.append(0.0)
                 bad.append(f)
                 continue
             lvl = quantile(vals, 0.1 if flip else 0.9)
             level.append(lvl)
             bgl.append(median([v for v in vals if abs(v - lvl) <= 0.07 * lvl]))
+            planes.append(fit_plane([p for p in pts if abs(p[2] - lvl) <= 0.07 * lvl]))
+            farshare.append(sum(1 for v in vals if v > capk * bgl[-1]) / float(len(vals)) if capk > 0 else 0.0)
             nv = [v for v in vals if v < 0.93 * lvl]
             nearl.append(median(nv) if len(nv) >= 0.03 * len(vals) else None)
             top = max(top, quantile(vals, 0.999))
@@ -740,6 +751,8 @@ def _stabilise(n):
             level[i] = level[j]
             bgl[i] = bgl[j]
             nearl[i] = None
+            planes[i] = planes[j]
+            farshare[i] = farshare[j]
     # Trend: a moving median of the level, or the first frame's.
     w = max(int(n["stab_window"].value()), 0)
     trend = []
@@ -753,9 +766,9 @@ def _stabilise(n):
     lock = bool(n["stab_lock"].value()) and not flip
     offs = [0.0] * len(frames)
     if lock:
-        lg = lock_gains(bgl, nearl, w)
-        gains = [g for g, o in lg]
-        offs = [o for g, o in lg]
+        lg = lock_gains(bgl, nearl, w, planes)
+        gains = [a[0] for a in lg]
+        offs = [a[1] for a in lg]
 
     def jitter(v):
         steps = [math.log(v[i + 1] / v[i]) for i in range(len(v) - 1)]
@@ -779,9 +792,14 @@ def _stabilise(n):
         n["edge_span"].setValue(max(0.1, min(100.0, round(span, 3))))
         n["ml_flip"].setValue(bool(flip))
         n["match_hold"].setValue(False)
-        n["far"].setValue(0)
         n["hold_frame"].setValue(frames[0])
-        _set_gains(n, dict((f, (g, max(-0.5, min(0.5, o / S)))) for f, g, o in zip(frames, gains, offs)), frames)
+        if lock:
+            ab = dict((f, (a[0], max(-0.5, min(0.5, a[1] / S)), max(-0.5, min(0.5, a[2] / S)),
+                           max(-0.5, min(0.5, a[3] / S)))) for f, a in zip(frames, lg))
+        else:
+            ab = dict((f, (g, 0.0)) for f, g in zip(frames, gains))
+        _set_gains(n, ab, frames)
+        n["far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
         dk = n["drift_pct"]
         dk.setAnimated()
         for f, g in zip(frames, gains):
@@ -791,12 +809,15 @@ def _stabilise(n):
     rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
                 frames[0], frames[-1], max(int(n["step"].value()), 1), n["ml_chan"].value(),
                 "10th" if flip else "90th", time.time() - t0)),
+            ] + ([] if lock else [
             ("level", "the ML's far level moves %.1f%% per frame on average (%.1f%% at worst) before; after: %.1f%%." % (
                 100 * _mean_abs_step(level), 100 * _max_abs_step(level),
                 100 * _mean_abs_step([l * g for l, g in zip(level, gains)]))),
             ("jitter", "frame-to-frame jitter (std of the log step) %.4f -> %.4f (%.0f%% less)." % (
                 before, after, 100 * (1 - after / before) if before > 0 else 0)),
-            ("trend", ("the slow trend over +-%d frames is kept." % w) if w else "held to the first frame's level."),
+            ]) + [
+            ("trend", (("the %s's slow movement over +-%d frames is kept." % ("subject" if lock else "level", w)) if w
+                       else ("the subject's depth is held flat." if lock else "held to the first frame's level."))),
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
                       "drift %% is the correction applied; edge depth span %g." % (S, top, n["edge_span"].value()))]
     if bad:
@@ -809,14 +830,22 @@ def _stabilise(n):
         if len(pairs) > 2:
             near_row = "; the nearer level (a subject) jitters %.4f -> %.4f" % (
                 jitter([a for a, b in pairs]), jitter([b for a, b in pairs]))
-        rows.append(("lock", "background held at %.2f: it drifted %.1f%% over the shot, now %.1f%%%s. Turn "
-                             "'lock background' off if the camera really moves in or out." % (
-                                 median(bgl), 100 * (max(bgl) - min(bgl)) / median(bgl),
-                                 100 * (max(bg_after) - min(bg_after)) / median(bg_after), near_row)))
+        drift0 = 100 * (max(bgl) - min(bgl)) / median(bgl)
+        drift1 = 100 * (max(bg_after) - min(bg_after)) / median(bg_after)
+        capmsg = ""
+        if capk > 0:
+            capmsg = "; far cap %.2f (%.1f%% of pixels on average are farther than it and sit at it)" % (
+                capk * median(bgl), 100 * sum(farshare) / max(len(farshare), 1))
+        rows.append(("lock", "background held at %.2f: it drifted %.1f%% over the shot, now %.1f%%; its tilt is "
+                             "held too%s%s. Turn 'lock background' off if the camera really moves in or out." % (
+                                 median(bgl), drift0, drift1, near_row, capmsg)))
+        head = "Background locked: drift %.1f%% -> %.1f%%." % (drift0, drift1)
+    else:
+        head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
     rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
                              "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
-    return _show(n, "Level steadied: jitter %.4f -> %.4f." % (before, after), rows)
+    return _show(n, head, rows)
 
 
 def _mean_abs_step(v):
