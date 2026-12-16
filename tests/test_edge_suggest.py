@@ -45,5 +45,20 @@ check(c["crisp"] < a["crisp"], "a soft plate edge gets lower crispness (%.1f vs 
 check(d["detail"] >= a["detail"], "a grainy plate gets at least the same detail size (%d vs %d)" % (d["detail"], a["detail"]))
 check(a["usable"] and not e["usable"], "a flat plate is flagged unusable")
 check(L.suggest_edge([prof(9, 1.5, 0, 0.02, 1)]) is None, "too few edges: no suggestion")
+def dim(scale, contrast, seed):
+    rs = random.Random(seed)
+    ml, lu = [], []
+    for x in range(-18, 19):
+        ml.append(ramp(x, 12.0, 2))
+        lu.append((0.1 + contrast * ramp(x, 2.5, 0)) * scale * (1 + rs.gauss(0, 0.02)))
+    return ml, lu
+
+
+for sc in (0.004, 50.0):
+    r = L.suggest_edge([dim(sc, 0.9, k) for k in range(12)])
+    check(r["usable"] and r["contrast"] > 2.5, "a real edge is found at plate level %g (%.2f stops)" % (sc, r["contrast"]))
+r = L.suggest_edge([dim(1.0, 0.0, k) for k in range(12)])
+check(not r["usable"] and r["contrast"] < 0.1, "ML edges with no plate edge read near 0 stops, unusable (%.3f)" % r["contrast"])
+
 print("ALL PASS" if not fails else "FAILED %d" % len(fails))
 sys.exit(1 if fails else 0)

@@ -685,21 +685,24 @@ def suggest_edge(profiles):
     for ml, luma in profiles:
         if len(ml) < 9 or len(luma) != len(ml):
             continue
-        lg = [math.log(max(x, 0.0) + 0.05, 2) for x in luma]
+        # The log floor follows the plate's own level, so a dim plate keeps its contrast.
+        floor = max(1e-4, 0.02 * median(luma))
+        lg = [math.log(max(x, 0.0) + floor, 2) for x in luma]
         wm, mid = _crossings(ml)
         wp, _ = _crossings(lg)
         if wm is None or wp is None:
             continue
         grad = [abs(lg[i + 1] - lg[i]) for i in range(len(lg) - 1)]
         steep = grad.index(max(grad)) + 0.5
-        n3 = len(lg) // 3
-        outer = lg[:n3] + lg[-n3:]
-        d2 = [abs(outer[i + 1] - 2 * outer[i] + outer[i - 1]) for i in range(1, len(outer) - 1)
-              if not (i == n3 - 1 or i == n3)]
-        if not d2:
+        # Levels and grain are read in windows centred on the plate's own steepest step, clear of the edge.
+        clear = max(wp, wm) / 2.0 + 1.0
+        lo = [lg[i] for i in range(len(lg)) if i < steep - clear]
+        hi = [lg[i] for i in range(len(lg)) if i > steep + clear]
+        if len(lo) < 3 or len(hi) < 3:
             continue
+        d2 = [abs(w[i + 1] - 2 * w[i] + w[i - 1]) for w in (lo, hi) for i in range(1, len(w) - 1)]
         noise = 1.4826 * median(d2) / math.sqrt(6.0)
-        rows.append((wm, wp, abs(mid - steep), abs(sum(lg[-n3:]) - sum(lg[:n3])) / n3, noise))
+        rows.append((wm, wp, abs(mid - steep), abs(sum(hi) / len(hi) - sum(lo) / len(lo)), noise))
     if len(rows) < 3:
         return None
     wm, wp, off, c, s = [median([r[i] for r in rows]) for i in range(5)]

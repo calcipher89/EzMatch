@@ -472,7 +472,9 @@ def _edge_profiles(n, count=16, half=None):
     for r in range(2, H - 2):
         for x in range(2, W - 2):
             c = v[r][x]
-            if c != c or c >= sky or v[r][x + 1] >= sky or v[r + 1][x] >= sky or v[r][x - 1] >= sky or v[r - 1][x] >= sky:
+            nb = (c, v[r][x + 1], v[r + 1][x], v[r][x - 1], v[r - 1][x])
+            # Skip sky, and holes where the model gave no depth (0, NaN or huge): those are not plate edges.
+            if any(a != a or a <= 0 or a >= sky or a > 1e6 for a in nb):
                 continue
             gx, gy = (v[r][x + 1] - v[r][x - 1]) / 2.0, (v[r - 1][x] - v[r + 1][x]) / 2.0
             g = math.hypot(gx, gy)
@@ -507,6 +509,11 @@ def _suggest_edge(n):
     s = suggest_edge(_edge_profiles(n))
     if s is None:
         return [("edge detail", "no clear ML edges found to measure; settings left as they are.")]
+    if not s["usable"]:
+        return [("edge detail", "settings left as they are: at %d ML edges the plate's edge contrast (%.3f stops) "
+                                "is not clearly above its grain (%.3f stops), or the ML's edges are not on plate "
+                                "edges. Set reach and detail by eye with the edge views." % (
+                                    s["edges"], s["contrast"], s["noise"]))]
     undo = nuke.Undo()
     undo.begin("EzDepthMatch edge settings")
     try:
@@ -516,11 +523,9 @@ def _suggest_edge(n):
     finally:
         undo.end()
     why = ("reach %d px: the ML's edges are %.0f px wide and sit %.1f px off the plate's; detail size %d px: the "
-           "plate's grain is %.2f stops against %.1f stops of edge contrast; crispness %.1f: the plate's edges are "
+           "plate's grain is %.3f stops against %.3f stops of edge contrast (%.0fx); crispness %.1f: the plate's edges are "
            "%.1f px wide." % (s["reach"], s["ml_width"], s["offset"], s["detail"], s["noise"], s["contrast"],
-                              s["crisp"], s["plate_width"]))
-    if not s["usable"]:
-        why += " The plate has little more contrast at its edges than its own grain, so edge detail may add little."
+                              s["contrast"] / max(s["noise"], 1e-6), s["crisp"], s["plate_width"]))
     return [("edge detail", "set from %d edges. %s Turn edge detail on and check the edge views; fine-tune from "
                             "there." % (s["edges"], why))]
 
@@ -673,7 +678,7 @@ def _stabilise(n):
     t0 = time.time()
     here = int(nuke.frame())
     task = nuke.ProgressTask("EzDepthMatch: stabilise") if nuke.GUI else None
-    level, top = [], 0.0
+    level, top, bad = [], 0.0, []
     try:
         for k, f in enumerate(frames):
             if task is not None:
@@ -693,7 +698,9 @@ def _stabilise(n):
                     if v == v and 0 < v < 1e9:
                         vals.append(v)
             if len(vals) < 50:
-                raise RuntimeError("frame %d: the ML has too few valid pixels." % f)
+                level.append(None)  # no usable depth on this frame: filled in from its neighbours below
+                bad.append(f)
+                continue
             level.append(quantile(vals, 0.1 if flip else 0.9))
             top = max(top, quantile(vals, 0.999))
     finally:
@@ -701,6 +708,13 @@ def _stabilise(n):
             del task
         if int(nuke.frame()) != here:
             nuke.frame(here)
+    good = [i for i, l in enumerate(level) if l is not None]
+    if not good:
+        raise RuntimeError("the ML has too few valid pixels on every frame.")
+    for i, l in enumerate(level):
+        if l is None:
+            j = min(good, key=lambda g: abs(g - i))
+            level[i] = level[j]
     # Trend: a moving median of the level, or the first frame's.
     w = max(int(n["stab_window"].value()), 0)
     trend = []
@@ -730,6 +744,7 @@ def _stabilise(n):
         for i in range(MAX_KNOTS):
             show_handle(n, i + 1, False)
         n["ml_scale"].setValue(S)
+        n["ml_flip"].setValue(bool(flip))
         n["match_hold"].setValue(False)
         n["far"].setValue(0)
         n["hold_frame"].setValue(frames[0])
@@ -751,6 +766,12 @@ def _stabilise(n):
             ("trend", ("the slow trend over +-%d frames is kept." % w) if w else "held to the first frame's level."),
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
                       "drift %% is the correction applied." % (S, top))]
+    if bad:
+        rows.append(("skipped", "no usable ML on %d frame%s (%s); their level was taken from the nearest good "
+                                "frame." % (len(bad), "" if len(bad) == 1 else "s", ", ".join(str(b) for b in bad[:6]))))
+    rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
+                         "gains and uses the ML range as its axis." % (
+                             "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
     return _show(n, "Level steadied: jitter %.4f -> %.4f." % (before, after), rows)
 
 
