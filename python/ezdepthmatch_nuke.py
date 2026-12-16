@@ -608,6 +608,7 @@ def _fit_points(n):
             n["z_%d" % (i + 1)].clearAnimated()
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
+        n["stab_far"].setValue(0)  # a CG curve replaces stabilise's far cap
         n["hold_frame"].setValue(f)
     finally:
         undo.end()
@@ -636,6 +637,7 @@ def apply_curve():
             n["z_%d" % (i + 1)].clearAnimated()
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
+        n["stab_far"].setValue(0)
         for i in range(MAX_KNOTS):
             show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
@@ -702,7 +704,8 @@ def _stabilise(n):
     task = nuke.ProgressTask("EzDepthMatch: stabilise") if nuke.GUI else None
     level, top, bad, spans = [], 0.0, [], []
     planes, farshare = [], []
-    capk = max(float(n["stab_cap"].value()), 0.0)
+    capk = float(n["stab_cap"].value())
+    capk = 0.0 if capk <= 0 else max(capk, 1.0)  # below 1 would flatten the background itself
     bgl, nearl = [], []  # per frame: the background's level and the nearer (subject) level
     try:
         for k, f in enumerate(frames):

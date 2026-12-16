@@ -450,7 +450,7 @@ def nodes():
               "parent.sky_ml : min(A.red, parent.sky_ml))*"
               "(parent.match_hold ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
               "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset) + "
-              "parent.ml_tilt_x*((x + 0.5)/width - 0.5) + parent.ml_tilt_y*((y + 0.5)/height - 0.5)"),
+              "(parent.match_hold ? parent.ml_tilt_x(parent.hold_frame) : parent.ml_tilt_x)*((x + 0.5)/width - 0.5) + (parent.match_hold ? parent.ml_tilt_y(parent.hold_frame) : parent.ml_tilt_y)*((y + 0.5)/height - 0.5)"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
           "temp_name3 g", "temp_expr3 %s" % q("max(parent.stab_far > 0 ? min(parent.far > 0 ? min(f, parent.far) : f, parent.stab_far) : (parent.far > 0 ? min(f, parent.far) : f), 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),

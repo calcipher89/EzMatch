@@ -1,7 +1,7 @@
-"""Jeff's MoGe test shot (C:/VFX/shot/sh0350, studio-sensitive: prints text and numbers only, no images):
+"""A real MoGe test shot (studio-sensitive: prints text and numbers only, no images). Set EZDM_MOGE_SRC to the script (it needs a node named Crop1 for the plate and Read2 for the MoGe depth) and, to save a copy, EZDM_MOGE_OUT (never an existing file):
 plate Crop1 + MoGe depth Read2 -> EzDepthMatch (no CG): stabilise, suggest edge settings, measure the depth's
-frame-to-frame jitter raw / stabilised / stabilised + edge detail, save moge_test_v002.nk.
-Run: Nuke15.1.exe --nukex -i -t tests/nuke_moge_sh0350.py groups/EzDepthMatch_group.nk"""
+frame-to-frame jitter raw / stabilised / stabilised + edge detail, save a copy when EZDM_MOGE_OUT is set.
+Run: Nuke15.1.exe --nukex -i -t tests/nuke_moge_real_shot.py groups/EzDepthMatch_group.nk"""
 import math
 import os
 import sys
@@ -9,8 +9,8 @@ import time
 import nuke
 
 GROUP = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "groups/EzDepthMatch_group.nk")
-SRC = "C:/VFX/shot/sh0350/nuke/moge_test_v001.nk"
-OUT = "C:/VFX/shot/sh0350/nuke/moge_test_v002.nk"
+SRC = os.environ["EZDM_MOGE_SRC"]
+OUT = os.environ.get("EZDM_MOGE_OUT", "")
 TMP = os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_moge").replace("\\", "/")
 os.makedirs(TMP, exist_ok=True)
 
@@ -108,8 +108,13 @@ def main():
     far2, low2, step2 = series(node, frames, "stabedge", W, H)
     print("STAB+EDGE  far-level jitter %.4f, lower-third median jitter %.4f, lower-third mean |step| %.4f" % (
         jitter(far2), jitter(low2), sum(step2) / len(step2)))
-    nuke.scriptSaveAs(OUT, overwrite=1)
-    print("saved %s; total %.0f s" % (OUT, time.time() - t0))
+    if not OUT:
+        print("NOT saved (set EZDM_MOGE_OUT to save a copy); total %.0f s" % (time.time() - t0))
+    else:
+        if os.path.exists(OUT):
+            raise RuntimeError("%s already exists; not overwriting" % OUT)
+        nuke.scriptSaveAs(OUT)
+        print("saved %s; total %.0f s" % (OUT, time.time() - t0))
 
 
 main()
