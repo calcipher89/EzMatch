@@ -45,7 +45,7 @@ def build():
             k[P + "detail"].setExpression("parent.edge_detail")
             k[P + "crisp"].setExpression("parent.edge_crisp")
             k[P + "strength"].setExpression("parent.edge_strength")
-            k[P + "span"].setExpression("parent.edge_span/parent.ml_scale")
+            k[P + "span"].setExpression("max(parent.edge_span, 1e-3)/parent.ml_scale")
             k[P + "ramp"].setExpression("parent.edge_ramp")
             k[P + "pixel_aspect"].setExpression("format.pixel_aspect")
             k["xpos"].setValue(edge_in["xpos"].value() + 360)

@@ -305,7 +305,7 @@ def _fit(n):
     return _show(n, "Fitted at frame %d: %s." % (f, _err(rows)), rows)
 
 
-def _range(n):
+def _range(n, limit=True):
     a, b = int(n["first_frame"].value()), int(n["last_frame"].value())
     if a == 0 and b == 0:
         a, b = int(nuke.root()["first_frame"].value()), int(nuke.root()["last_frame"].value())
@@ -315,7 +315,7 @@ def _range(n):
     frames = list(range(a, b + 1, step))
     if frames[-1] != b:
         frames.append(b)
-    if len(frames) > MAX_FRAMES:
+    if limit and len(frames) > MAX_FRAMES:
         raise RuntimeError("%d frames to read; raise 'step' to keep it under %d." % (len(frames), MAX_FRAMES))
     return frames
 
@@ -466,6 +466,7 @@ def _edge_profiles(n, count=16, half=None):
     half = half or int(max(15, 3 * scale))  # a wide ML edge on a big plate needs a wider profile
     S = n["ml_scale"].value() or 1.0
     v = [[pm.sample(ml_c, x + 0.5, H - r - 0.5) / S for x in range(W)] for r in range(H)]
+    hole = [[a != a or a <= 0 or a > 1e6 for a in row] for row in v]  # raw: no depth from the model
     if flip:
         v = [[1 - a for a in row] for row in v]
     cand = []
@@ -474,7 +475,7 @@ def _edge_profiles(n, count=16, half=None):
             c = v[r][x]
             nb = (c, v[r][x + 1], v[r + 1][x], v[r][x - 1], v[r - 1][x])
             # Skip sky, and holes where the model gave no depth (0, NaN or huge): those are not plate edges.
-            if any(a != a or a <= 0 or a >= sky or a > 1e6 for a in nb):
+            if hole[r][x] or hole[r][x + 1] or hole[r + 1][x] or hole[r][x - 1] or hole[r - 1][x] or any(a >= sky for a in nb):
                 continue
             gx, gy = (v[r][x + 1] - v[r][x - 1]) / 2.0, (v[r - 1][x] - v[r + 1][x]) / 2.0
             g = math.hypot(gx, gy)
@@ -506,7 +507,7 @@ def _edge_profiles(n, count=16, half=None):
 def _suggest_edge(n):
     """Edge reach, detail size and crispness from the plate and the ML at the shot's own edges. Returns the
     readout rows (or an empty list when too few edges were found)."""
-    frames = _range(n)
+    frames = _range(n, limit=False)
     if len(frames) > 5:  # pool a few frames across the shot, so one odd frame doesn't decide
         frames = [frames[int(round(i * (len(frames) - 1) / 4.0))] for i in range(5)]
     here = int(nuke.frame())
@@ -748,8 +749,8 @@ def _stabilise(n):
         m = sum(steps) / len(steps)
         return math.sqrt(sum((a - m) ** 2 for a in steps) / len(steps))
     before, after = jitter(level), jitter([l * g for l, g in zip(level, gains)])
-    S = 1.0 if top <= 0.9 else float(math.ceil(1.25 * top))
-    span = median(spans) if spans and top > 0.9 else 1.0  # the shot's typical depth spread, for edge detail
+    S = 1.0 if top <= 1.001 else float(math.ceil(1.25 * top))
+    span = median(spans) if spans and top > 1.001 else 1.0  # the shot's typical depth spread, for edge detail
     knots = [(0.0, 0.0), (1.0, S)]
     undo = nuke.Undo()
     undo.begin("EzDepthMatch stabilise")
@@ -782,7 +783,7 @@ def _stabilise(n):
                 before, after, 100 * (1 - after / before) if before > 0 else 0)),
             ("trend", ("the slow trend over +-%d frames is kept." % w) if w else "held to the first frame's level."),
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
-                      "drift %% is the correction applied; edge depth span %g." % (S, top, span))]
+                      "drift %% is the correction applied; edge depth span %g." % (S, top, n["edge_span"].value()))]
     if bad:
         rows.append(("skipped", "no usable ML on %d frame%s (%s); their level was taken from the nearest good "
                                 "frame." % (len(bad), "" if len(bad) == 1 else "s", ", ".join(str(b) for b in bad[:6]))))
