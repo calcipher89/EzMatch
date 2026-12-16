@@ -192,7 +192,7 @@ def knob_lines():
     add('band_blend 0.013')
     add('addUserKnob {7 band_soft l "gate softness" t %s -STARTLINE R 0 0.3}'
         % q("How soft a band's depth window is (fraction of its depth): only depths inside the window follow the band, "
-            "so a subject standing on it and the wall are left alone."))
+            "so a subject standing on it and the wall are left alone. Keep it under 3%: the window stops at 97% of the wall's depth."))
     add('band_soft 0.02')
     add('addUserKnob {7 band_cap l "band cap" t %s -STARTLINE R 0 0.5}'
         % q("The largest correction stabilise lets a band make (fraction of depth)."))

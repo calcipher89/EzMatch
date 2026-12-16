@@ -47,7 +47,7 @@ Group {
  band_on false
  addUserKnob {7 band_blend l "band blend" t "How soft a band's top and bottom edges are, as a fraction of the frame height." -STARTLINE R 0 0.1}
  band_blend 0.013
- addUserKnob {7 band_soft l "gate softness" t "How soft a band's depth window is (fraction of its depth): only depths inside the window follow the band, so a subject standing on it and the wall are left alone." -STARTLINE R 0 0.3}
+ addUserKnob {7 band_soft l "gate softness" t "How soft a band's depth window is (fraction of its depth): only depths inside the window follow the band, so a subject standing on it and the wall are left alone. Keep it under 3%: the window stops at 97% of the wall's depth." -STARTLINE R 0 0.3}
  band_soft 0.02
  addUserKnob {7 band_cap l "band cap" t "The largest correction stabilise lets a band make (fraction of depth)." -STARTLINE R 0 0.5}
  band_cap 0.1
