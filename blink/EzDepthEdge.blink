@@ -22,6 +22,7 @@ param:
   int detail;
   float crisp;
   float strength;
+  float span;
   int ramp;
   float pixelAspect;
 
@@ -40,6 +41,7 @@ local:
     defineParam(detail, "detail", 6);
     defineParam(crisp, "crisp", 2.0f);
     defineParam(strength, "strength", 1.0f);
+    defineParam(span, "span", 1.0f);
     defineParam(ramp, "ramp", 1);
     defineParam(pixelAspect, "pixel_aspect", 1.0f);
   }
@@ -102,7 +104,7 @@ local:
       float sp = fr - nr;
       float q = s.x * here.y + s.y;
       float m = clamp((q - 0.5f) * crisp + 0.5f, 0.0f, 1.0f);
-      float w = clamp((sp - 0.05f) / 0.05f, 0.0f, 1.0f) * strength;
+      float w = clamp((sp - 0.05f * span) / (0.05f * span), 0.0f, 1.0f) * strength;
       if (ramp != 0) {
         float n2 = d;
         float f2 = d;

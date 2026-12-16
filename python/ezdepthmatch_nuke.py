@@ -478,7 +478,7 @@ def _edge_profiles(n, count=16, half=None):
                 continue
             gx, gy = (v[r][x + 1] - v[r][x - 1]) / 2.0, (v[r - 1][x] - v[r + 1][x]) / 2.0
             g = math.hypot(gx, gy)
-            if g > 0.01:
+            if g > 0.01 * n["edge_span"].value() / S:
                 cand.append((g, x, r, gx / g, gy / g))
     best = {}
     for g, x, r, dx, dy in cand:
@@ -506,14 +506,28 @@ def _edge_profiles(n, count=16, half=None):
 def _suggest_edge(n):
     """Edge reach, detail size and crispness from the plate and the ML at the shot's own edges. Returns the
     readout rows (or an empty list when too few edges were found)."""
-    s = suggest_edge(_edge_profiles(n))
+    frames = _range(n)
+    if len(frames) > 5:  # pool a few frames across the shot, so one odd frame doesn't decide
+        frames = [frames[int(round(i * (len(frames) - 1) / 4.0))] for i in range(5)]
+    here = int(nuke.frame())
+    profiles = []
+    try:
+        for f in frames:
+            if f != int(nuke.frame()):
+                nuke.frame(f)
+            profiles += _edge_profiles(n)
+    finally:
+        if int(nuke.frame()) != here:
+            nuke.frame(here)
+    s = suggest_edge(profiles)
     if s is None:
         return [("edge detail", "no clear ML edges found to measure; settings left as they are.")]
     if not s["usable"]:
-        return [("edge detail", "settings left as they are: at %d ML edges the plate's edge contrast (%.3f stops) "
-                                "is not clearly above its grain (%.3f stops), or the ML's edges are not on plate "
-                                "edges. Set reach and detail by eye with the edge views." % (
-                                    s["edges"], s["contrast"], s["noise"]))]
+        return [("edge detail", "settings left as they are: of %d ML edges over %d frame%s, too few have a "
+                                "real plate edge (0.1 stop or more) clearly above the grain (%.3f stops; median "
+                                "edge contrast %.3f stops). Set reach and detail by eye with the edge views." % (
+                                    s["edges"], len(frames), "" if len(frames) == 1 else "s",
+                                    s["noise"], s["contrast"]))]
     undo = nuke.Undo()
     undo.begin("EzDepthMatch edge settings")
     try:
@@ -526,8 +540,8 @@ def _suggest_edge(n):
            "plate's grain is %.3f stops against %.3f stops of edge contrast (%.0fx); crispness %.1f: the plate's edges are "
            "%.1f px wide." % (s["reach"], s["ml_width"], s["offset"], s["detail"], s["noise"], s["contrast"],
                               s["contrast"] / max(s["noise"], 1e-6), s["crisp"], s["plate_width"]))
-    return [("edge detail", "set from %d edges. %s Turn edge detail on and check the edge views; fine-tune from "
-                            "there." % (s["edges"], why))]
+    return [("edge detail", "set from %d edges over %d frame%s. %s Turn edge detail on and check the edge views; fine-tune from "
+                            "there." % (s["edges"], len(frames), "" if len(frames) == 1 else "s", why))]
 
 
 def suggest_edge_button():
@@ -629,7 +643,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("stab_window", 12), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -678,7 +692,7 @@ def _stabilise(n):
     t0 = time.time()
     here = int(nuke.frame())
     task = nuke.ProgressTask("EzDepthMatch: stabilise") if nuke.GUI else None
-    level, top, bad = [], 0.0, []
+    level, top, bad, spans = [], 0.0, [], []
     try:
         for k, f in enumerate(frames):
             if task is not None:
@@ -703,6 +717,7 @@ def _stabilise(n):
                 continue
             level.append(quantile(vals, 0.1 if flip else 0.9))
             top = max(top, quantile(vals, 0.999))
+            spans.append(quantile(vals, 0.95) - quantile(vals, 0.05))
     finally:
         if task is not None:
             del task
@@ -734,6 +749,7 @@ def _stabilise(n):
         return math.sqrt(sum((a - m) ** 2 for a in steps) / len(steps))
     before, after = jitter(level), jitter([l * g for l, g in zip(level, gains)])
     S = 1.0 if top <= 0.9 else float(math.ceil(1.25 * top))
+    span = median(spans) if spans and top > 0.9 else 1.0  # the shot's typical depth spread, for edge detail
     knots = [(0.0, 0.0), (1.0, S)]
     undo = nuke.Undo()
     undo.begin("EzDepthMatch stabilise")
@@ -744,6 +760,7 @@ def _stabilise(n):
         for i in range(MAX_KNOTS):
             show_handle(n, i + 1, False)
         n["ml_scale"].setValue(S)
+        n["edge_span"].setValue(max(0.1, min(100.0, round(span, 3))))
         n["ml_flip"].setValue(bool(flip))
         n["match_hold"].setValue(False)
         n["far"].setValue(0)
@@ -765,7 +782,7 @@ def _stabilise(n):
                 before, after, 100 * (1 - after / before) if before > 0 else 0)),
             ("trend", ("the slow trend over +-%d frames is kept." % w) if w else "held to the first frame's level."),
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
-                      "drift %% is the correction applied." % (S, top))]
+                      "drift %% is the correction applied; edge depth span %g." % (S, top, span))]
     if bad:
         rows.append(("skipped", "no usable ML on %d frame%s (%s); their level was taken from the nearest good "
                                 "frame." % (len(bad), "" if len(bad) == 1 else "s", ", ".join(str(b) for b in bad[:6]))))

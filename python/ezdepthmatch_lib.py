@@ -705,10 +705,15 @@ def suggest_edge(profiles):
         rows.append((wm, wp, abs(mid - steep), abs(sum(hi) / len(hi) - sum(lo) / len(lo)), noise))
     if len(rows) < 3:
         return None
+    # Only depth edges where the plate has a real edge too (0.1 stop or more) tell how to cut it; the rest
+    # (ML edges on a flat wall, say) would only measure grain.
+    real = [r for r in rows if r[3] >= 0.1]
+    if len(real) >= 3:
+        rows = real
     wm, wp, off, c, s = [median([r[i] for r in rows]) for i in range(5)]
     reach = int(min(32, max(4, math.ceil(0.75 * wm + off + 2))))
     need = (8.0 * s / max(c, 1e-6) - 1.0) / 2.0
     detail = int(min(max(2, reach // 2), max(2, math.ceil(need), round(0.6 * wm))))
     crisp = min(8.0, max(1.0, (2 * detail + 1) / max(wp, 1.0)))
     return {"reach": reach, "detail": detail, "crisp": round(crisp, 1), "ml_width": wm, "plate_width": wp,
-            "offset": off, "contrast": c, "noise": s, "edges": len(rows), "usable": c > 3.0 * s}
+            "offset": off, "contrast": c, "noise": s, "edges": len(rows), "usable": len(real) >= 3 and c > 3.0 * s}

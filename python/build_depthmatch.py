@@ -119,6 +119,11 @@ def knob_lines():
             "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise (no CG) sets it. "
             "The depth comes out in the ML's units when the curve is straight."))
     add('ml_scale 1')
+    add('addUserKnob {7 edge_span l "edge depth span" t %s R 0.1 100}'
+        % q("How much depth change counts as a real depth edge for edge detail, as the typical depth spread of the "
+            "shot in the ML's own units (1 for a 0 to 1 ML). Edge detail starts at 5% of it and is full at 10%. "
+            "Stabilise (no CG) sets it from the shot, so the large ML range doesn't hide the edges."))
+    add('edge_span 1')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
     add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
@@ -313,9 +318,9 @@ def proxy(src):
 EDGE_TEMPS = ["temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
               "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
               "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue")]
-EDGE_W_VIEW = ("clamp((sp - 0.05)/0.05, 0, 1)*"
+EDGE_W_VIEW = ("clamp((sp - 0.05*parent.edge_span/parent.ml_scale)/(0.05*parent.edge_span/parent.ml_scale), 0, 1)*"
                "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
-EDGE_W = ("clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength*"
+EDGE_W = ("clamp((sp - 0.05*parent.edge_span/parent.ml_scale)/(0.05*parent.edge_span/parent.ml_scale), 0, 1)*parent.edge_strength*"
           "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
 
 

@@ -60,5 +60,8 @@ for sc in (0.004, 50.0):
 r = L.suggest_edge([dim(1.0, 0.0, k) for k in range(12)])
 check(not r["usable"] and r["contrast"] < 0.1, "ML edges with no plate edge read near 0 stops, unusable (%.3f)" % r["contrast"])
 
+mix = [dim(1.0, 0.9, k) for k in range(5)] + [dim(1.0, 0.0, 50 + k) for k in range(12)]
+r = L.suggest_edge(mix)
+check(r["usable"] and r["contrast"] > 2.5 and r["edges"] == 5, "ML edges with no plate edge are left out of the median (%d used, %.2f stops)" % (r["edges"], r["contrast"]))
 print("ALL PASS" if not fails else "FAILED %d" % len(fails))
 sys.exit(1 if fails else 0)
