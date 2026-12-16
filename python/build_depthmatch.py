@@ -97,7 +97,7 @@ REFRESH = ("try:\n"
            "    _g['refresh_panel']()\n"
            "except Exception as _e:\n"
            "    nuke.tprint('EzDepthMatch panel: %s' % _e)\n")
-KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'stab_lock', 'stab_on', 'readout_saved', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
+KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'stab_lock', 'stab_on', 'readout_saved', 'pt_shown', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
 
 
 def knob_lines():

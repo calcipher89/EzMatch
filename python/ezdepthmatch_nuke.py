@@ -48,7 +48,7 @@ def _render_once(node, frame):
     Write doesn't become an undo step of its own (one undo would remove the whole node). A failed render raises."""
     import os
     import tempfile
-    path = os.path.join(tempfile.gettempdir(), "ezdepthmatch_refresh.exr").replace("\\", "/")
+    path = os.path.join(tempfile.gettempdir(), "ezdepthmatch_refresh_%d.exr" % os.getpid()).replace("\\", "/")
     w = None
     was_off = nuke.Undo.disabled()
     if not was_off:
@@ -64,6 +64,10 @@ def _render_once(node, frame):
             nuke.delete(w)
         if not was_off:
             nuke.Undo.enable()
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def _check_formats(n):
@@ -152,6 +156,14 @@ def _set_knots(n, knots):
         n["z_%d" % (i + 1)].setValue(z)
 
 
+def _key_linear(knob, pairs):
+    """Keys written in one go, linear: setValueAt then changeInterpolation loses the interpolation on redo (the gain
+    between keys moved by up to 1.5%). pairs: [(frame, value)]."""
+    knob.clearAnimated()
+    if pairs:
+        knob.fromScript("{curve L %s}" % " ".join("x%d %.17g" % (f, v) for f, v in pairs))
+
+
 def _set_gains(n, ab, keys):
     """Gain and offset (and, for stabilise, the tilt): static when keys is empty (the median), else keyed
     linearly at keys. ab: {frame: (gain, offset) or (gain, offset, tilt_x, tilt_y)}."""
@@ -165,14 +177,8 @@ def _set_gains(n, ab, keys):
         for i, k in enumerate(use):
             k.setValue(median([v[i] for v in ab.values()]) if ab else (1.0 if i == 0 else 0.0))
         return
-    for k in use:
-        k.setAnimated()
-    for f in keys:
-        for i, k in enumerate(use):
-            k.setValueAt(ab[f][i], f)
-    for k in use:
-        for a in k.animations():
-            a.changeInterpolation(a.keys(), nuke.LINEAR)
+    for i, k in enumerate(use):
+        _key_linear(k, [(f, ab[f][i]) for f in keys])
 
 
 def knots_now(n, frame=None):
@@ -271,10 +277,10 @@ def _err(rows):
     return ("typical error " + t.split(", 9 in 10")[0][len("typical "):]) if t.startswith("typical") else t
 
 
-def _wrap(text, width=90):
+def _wrap(text, width=72):
     """A long message broken with <br> so the panel doesn't cut it off."""
     out, line = [], ""
-    for w in text.split():
+    for w in [word[i:i + width] for word in text.split() for i in range(0, len(word), width)]:
         if line and len(line) + 1 + len(w) > width:
             out.append(line)
             line = w
@@ -470,13 +476,7 @@ def _analyze(n):
     undo.begin("EzDepthMatch error curves")
     try:
         for name, i in (("error_pct", 1), ("drift_pct", 2)):
-            k = n[name]
-            k.clearAnimated()
-            k.setAnimated()
-            for c in curves:
-                k.setValueAt(round(100.0 * c[i], 3), c[0])
-            for an in k.animations():
-                an.changeInterpolation(an.keys(), nuke.LINEAR)
+            _key_linear(n[name], [(c[0], round(100.0 * c[i], 3)) for c in curves])
     finally:
         undo.end()
     rows = report(knots, fixed, keep, w, h, regions(cg, w, h, inv), _units(n))
@@ -630,6 +630,8 @@ def _fit_points(n):
     fw, fh = float(n.node("WithDepth").format().width()), float(n.node("WithDepth").format().height())
     flip, inv = n["ml_flip"].value(), n["cg_inverse"].value()
     sky = n["sky_ml"].value()
+    for p in (n.input(0), n.input(1)):
+        _render_once(p, f)  # last thing before sample(), so it reads this frame: asking for a format() resets it
     samples, missed = [], []
     for i in range(MAX_KNOTS):
         k = n["pt_%d" % (i + 1)]
@@ -943,6 +945,20 @@ def _stabilise(n):
     S = 1.0 if top <= 1.001 else float(math.ceil(1.25 * top))
     span = median(spans) if spans and top > 1.001 else 1.0  # the shot's typical depth spread, for edge detail
     knots = [(0.0, 0.0), (1.0, S)]
+    # The bands are measured before anything is changed: a failed read must not leave the node half done.
+    nbands, write_bands = 0, None
+    band_rows = []
+    if n["stab_bands"].value() and not want_bands:
+        band_rows = [("bands", "floor bands need 'lock background' (Refine tab) and 'ML near is' not set to '1 (near is bright)' (Advanced tab); none added.")]
+    elif want_bands and len(frames) < 3:
+        band_rows = [("bands", "floor bands need at least 3 frames; none added.")]
+    if want_bands and lock and len(frames) >= 3:
+        try:
+            band_rows, nbands, write_bands = _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w)
+        except RuntimeError:
+            raise
+        except Exception as e:
+            band_rows = [("bands", "not added: %s" % e)]
     undo = nuke.Undo()
     undo.begin("EzDepthMatch stabilise")
     try:
@@ -964,24 +980,12 @@ def _stabilise(n):
             ab = dict((f, (g, 0.0)) for f, g in zip(frames, gains))
         _set_gains(n, ab, frames)
         _clear_bands(n)
-        nbands = 0
-        band_rows = []
-        if n["stab_bands"].value() and not want_bands:
-            band_rows = [("bands", "floor bands need 'lock background' (Refine tab) and 'ML near is' not set to '1 (near is bright)' (Advanced tab); none added.")]
-        elif want_bands and len(frames) < 3:
-            band_rows = [("bands", "floor bands need at least 3 frames; none added.")]
-        if want_bands and len(frames) >= 3:
-            try:
-                band_rows, nbands = _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w)
-            except Exception as e:
-                band_rows = [("bands", "not added: %s" % e)]
-                _clear_bands(n)
+        if write_bands is not None:
+            write_bands()
         n["far"].setValue(0)
         n["stab_far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
-        dk = n["drift_pct"]
-        dk.setAnimated()
-        for f, g, o, b in zip(frames, gains, offs, bgl):
-            dk.setValueAt(100.0 * (abs(g * b + o - b) / b if lock else abs(g - 1.0)), f)
+        _key_linear(n["drift_pct"], [(f, 100.0 * (abs(g * b + o - b) / b if lock else abs(g - 1.0)))
+                                     for f, g, o, b in zip(frames, gains, offs, bgl)])
     finally:
         undo.end()
     rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
@@ -1062,7 +1066,7 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
         near.append(median([rd[j][2] for rd in rowdata]))
     sb = suggest_bands(prof, near)
     if sb is None:
-        return [("bands", "no floor found in the depth profile; no bands added.")], 0
+        return [("bands", "no floor found in the depth profile; no bands added.")], 0, None
     edges, wins = sb["edges"], sb["windows"]
     nb = sb["bands"]
     # Windows from the whole shot, not its median: a floor that drifts must not slide out of its window.
@@ -1130,30 +1134,27 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
                                                          "" if sum(1 for x in g if abs(abs(x - 1) - cap) < 1e-9) == 1 else "s"))
                          if any(abs(abs(x - 1) - cap) < 1e-9 for x in g) else "")))
     if not keep:
-        return rows, 0
+        return rows, 0, None
     # Unused bands collapse to the last used edge.
     ne = [edges[0]]
     for k in range(nb):
         ne.append(edges[k + 1])
     while len(ne) < 5:
         ne.append(ne[-1])
-    for i in range(5):
-        n["band_e%d" % i].setValue(round(ne[i], 5))
-    for k in range(4):
-        if k < nb and k in keep:
-            n["band%d_lo" % (k + 1)].setValue(round(wins[k][0], 4))
-            n["band%d_hi" % (k + 1)].setValue(round(wins[k][1], 4))
-            kg = n["band%d_gain" % (k + 1)]
-            kg.setAnimated()
-            for f, x in zip(frames, gains_all[keep.index(k)]):
-                kg.setValueAt(x, f)
-            for an in kg.animations():
-                an.changeInterpolation(an.keys(), nuke.LINEAR)
-        else:
-            n["band%d_lo" % (k + 1)].setValue(0)
-            n["band%d_hi" % (k + 1)].setValue(0)
-    n["band_on"].setValue(True)
-    return rows, len(keep)
+
+    def write():
+        for i in range(5):
+            n["band_e%d" % i].setValue(round(ne[i], 5))
+        for k in range(4):
+            if k < nb and k in keep:
+                n["band%d_lo" % (k + 1)].setValue(round(wins[k][0], 4))
+                n["band%d_hi" % (k + 1)].setValue(round(wins[k][1], 4))
+                _key_linear(n["band%d_gain" % (k + 1)], list(zip(frames, gains_all[keep.index(k)])))
+            else:
+                n["band%d_lo" % (k + 1)].setValue(0)
+                n["band%d_hi" % (k + 1)].setValue(0)
+        n["band_on"].setValue(True)
+    return rows, len(keep), write
 
 
 def _mean_abs_step(v):
