@@ -660,7 +660,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.04), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.02), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 def reset_button():
@@ -931,7 +931,7 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
     nb = sb["bands"]
     # Windows from the whole shot, not its median: a floor that drifts must not slide out of its window.
     wall = median(prof[int(0.75 * len(prof)):])
-    top = 0.985 * wall / (1.0 + float(n["band_soft"].value()))  # the gate fades out above its window: stay off the wall
+    top = 0.97 * wall  # with the default gate softness (2%) the fade ends at 98.9% of the wall
     for k in range(nb):
         lo_all, hi_all = None, None
         for rd, a in zip(rowdata, lg):
