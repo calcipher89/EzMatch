@@ -614,6 +614,7 @@ def _fit_points(n):
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         n["stab_far"].setValue(0)  # a CG curve replaces stabilise's far cap
+        n["band_on"].setValue(False)  # the bands' depth windows are in the ML's units
         n["hold_frame"].setValue(f)
     finally:
         undo.end()
@@ -643,6 +644,7 @@ def apply_curve():
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         n["stab_far"].setValue(0)
+        n["band_on"].setValue(False)
         for i in range(MAX_KNOTS):
             show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
@@ -760,10 +762,14 @@ def _stabilise(n):
             nv = [v for v in vals if v < 0.93 * lvl]
             nearl.append(median(nv) if len(nv) >= 0.03 * len(vals) else None)
             if want_bands:
-                rowdata.append([(yf, median([v for u, v in vs]) if vs else None,
-                                 (sum(1 for u, v in vs if v < 0.93 * quantile([q for r, q in vs], 0.9)) / float(len(vs)))
-                                if vs else 0.0)
-                                for yf, vs in reversed(prow)])
+                rd = []
+                for yf, vs in reversed(prow):
+                    if vs:
+                        far_row = 0.93 * quantile([q for r, q in vs], 0.9)  # once per row
+                        rd.append((yf, median([v for u, v in vs]), sum(1 for u, v in vs if v < far_row) / float(len(vs))))
+                    else:
+                        rd.append((yf, None, 0.0))
+                rowdata.append(rd)
             top = max(top, quantile(vals, 0.999))
             spans.append(quantile(vals, 0.95) - quantile(vals, 0.05))
     finally:
@@ -935,7 +941,7 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
                         lo_all = c if lo_all is None else min(lo_all, c)
                         hi_all = c if hi_all is None else max(hi_all, c)
         if lo_all is not None:
-            wins[k] = (0.97 * min(lo_all, wins[k][0] / 0.94), min(1.03 * max(hi_all, wins[k][1] / 1.06), 0.985 * wall))
+            wins[k] = (min(wins[k][0], 0.985 * lo_all), min(1.03 * max(hi_all, wins[k][1] / 1.06), 0.985 * wall))
     blend = float(n["band_blend"].value())
     levels = [[] for _ in range(nb)]
     good = [[] for _ in range(nb)]
