@@ -30,6 +30,15 @@ def main():
     for c in ("channel1", "channel2", "channel3"):
         ml[c].setValue("none")
     T.GROUP = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "groups/EzDepthMatch_group.nk")
+    # The ML comes from rendered footage, as on a shot (match to hold frame does nothing to an Expression).
+    tmp = os.environ.get("TEMP", "/tmp").replace("\\", "/")
+    mlpath = tmp + "/ezdm_stab_ml.####.exr"
+    wml = nuke.nodes.Write(inputs=[ml], file=mlpath, file_type="exr", channels="rgba")
+    wml["datatype"].setValue("32 bit float")
+    nuke.execute(wml, FRAMES[0], FRAMES[-1])
+    nuke.delete(wml)
+    ml = nuke.nodes.Read(file=mlpath, first=FRAMES[0], last=FRAMES[-1])
+    ml["reload"].execute()
     node = T.load()
     node.setInput(0, ml)
     node.setInput(1, nuke.nodes.Constant(format="ezdm_stab", channels="rgba"))

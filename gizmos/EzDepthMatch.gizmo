@@ -446,7 +446,7 @@ push $N1a700014
 push $N1a700013
  Switch {
   inputs 2
-  which {{parent.match_hold && !parent.stab_on}}
+  which {{"parent.match_hold && !parent.stab_on"}}
   name MatchSwitch
   xpos 180
   ypos 588

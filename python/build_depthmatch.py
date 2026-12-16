@@ -391,7 +391,7 @@ def nodes():
          ["inputs 2", "ROI {%s}" % " ".join(
              '{"parent.match_over == 0 && parent.match_box.r > parent.match_box.x ? parent.match_box.%s : '
              'parent.match_over == 2 ? bbox.%s : format.%s"}' % (c, c, c) for c in "xyrt")]),
-        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold && !parent.stab_on}}"]),
+        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", 'which {{"parent.match_hold && !parent.stab_on"}}']),
         # Edge detail (optional): the ML's depth edges, re-cut along the plate's. Grey ML (sky = sky) with the
         # plate's luma in green; the near / far depth round each pixel (Dilate); a matte from where the ML
         # sits between them, sharpened by a guided filter on the luma; depth blended between near and far.
