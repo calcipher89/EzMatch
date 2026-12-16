@@ -244,10 +244,17 @@ def _html(rows):
     return "".join(out)
 
 
+def _set_readout(n, line, details):
+    """The result line and its details, also in hidden string knobs (a gizmo doesn't save a text knob's value)."""
+    n["readout"].setValue(line)
+    n["readout_details"].setValue(details)
+    n["readout_txt"].setValue(line)
+    n["details_txt"].setValue(details)
+
+
 def _show(n, summary, rows):
     """One short line always in view; the rest under 'readout details'."""
-    n["readout"].setValue("<b>%s</b>" % summary)
-    n["readout_details"].setValue(_html(rows))
+    _set_readout(n, "<b>%s</b>" % summary, _html(rows))
     return summary
 
 
@@ -681,15 +688,15 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
 
 INITIAL_READOUT = "Nothing done yet."
 
-LEGEND_BACK = " Set back to Result before rendering."
+LEGEND_BACK = "<br>Set back to Result before rendering."
 VIEW_KEYS = {
     "Result": "The finished depth, in depth.Z.",
-    "Error vs CG": "Green agrees, red is farther than the CG, blue is nearer." + LEGEND_BACK,
-    "Edge matte": "Orange is pulled to the near side, blue to the far side." + LEGEND_BACK,
+    "Error vs CG": "Green agrees, red is farther than the CG,<br>blue is nearer." + LEGEND_BACK,
+    "Edge matte": "Orange is pulled to the near side,<br>blue to the far side." + LEGEND_BACK,
     "Edge change": "Red moved nearer, blue moved farther." + LEGEND_BACK,
-    "Floor bands": ("Stripes are the floor bands: 1 orange, 2 blue, 3 yellow, 4 purple, from the bottom up.<br>"
-                    "Solid colour is being steadied. Diagonal lines are left alone, such as a person or the wall.<br>"
-                    "White bar: the push on this frame. Right is farther, left is nearer, one tick is 1%. "
+    "Floor bands": ("Stripes are the floor bands, from the bottom up:<br>1 orange, 2 blue, 3 yellow, 4 purple.<br>"
+                    "Solid colour: being steadied. Diagonal lines:<br>left alone (a person, the wall).<br>"
+                    "White bar: the push on this frame. Right is<br>farther, left is nearer, one tick is 1%.<br>"
                     "Play the shot to see it move." + LEGEND_BACK),
 }
 BAND_COLOURS = ("orange", "blue", "yellow", "purple")
@@ -708,6 +715,9 @@ def refresh_panel(n=None):
     """The panel's own text and rows: the legend of the chosen view, the floor bands' status, and a row for each band
     in use. Only sets what changed. Not called while an edge is dragged."""
     n = n or _node()
+    if n["readout_txt"].value() and n["readout"].value() != n["readout_txt"].value():
+        n["readout"].setValue(n["readout_txt"].value())
+        n["readout_details"].setValue(n["details_txt"].value())
     view = n["view"].value()
     key = VIEW_KEYS.get(view, "")
     if n["view_key"].value() != key:
@@ -717,15 +727,15 @@ def refresh_panel(n=None):
         n["band_key"].setValue(bk)
     used = bands_used(n)
     if used:
-        note = "%d floor band%s found (from the bottom: %s). %s" % (
+        note = "%d floor band%s found (from the bottom: %s).<br>%s" % (
             len(used), "" if len(used) == 1 else "s", ", ".join(BAND_COLOURS[k - 1] for k in used),
             "Press show / hide bands to see them." if n["band_on"].value() else
             "They are switched off: tick use floor bands.")
     elif not n["stab_bands"].value():
-        note = "No floor bands: look for floor bands is off. Tick it and press stabilise again."
+        note = "No floor bands: look for floor bands is off.<br>Tick it and press stabilise again."
     else:
-        note = ("No floor bands yet. Press stabilise (no CG) with look for floor bands ticked; none are added when "
-                "the shot shows no floor.")
+        note = ("No floor bands yet. Press stabilise (no CG)<br>with look for floor bands ticked; none are<br>"
+                "added when the shot shows no floor.")
     if n["band_note"].value() != note:
         n["band_note"].setValue(note)
     for k in range(1, 5):
@@ -765,8 +775,9 @@ def reset_button():
             if "depth.Z" not in m.values():
                 m.setValues(list(m.values()) + ["depth.Z"])
             m.setValue("depth.Z")
-        n["readout"].setValue(INITIAL_READOUT)
-        n["readout_details"].setValue("")
+        _set_readout(n, INITIAL_READOUT, "")
+        n["readout_txt"].setValue("")
+        n["details_txt"].setValue("")
         refresh_panel(n)
     finally:
         undo.end()
@@ -982,10 +993,12 @@ def _stabilise(n):
                          "gains and uses the ML range as its axis." % (
                              "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
     msg = _show(n, head, rows)
-    n["readout"].setValue(n["readout"].value() + "<br>" + (
-        ("%d floor band%s found: see Refine. " % (nbands, "" if nbands == 1 else "s")) if nbands else
-        ("No floor bands found. " if want_bands else "Floor bands not looked for (they need lock background, look for floor bands, and 'ML near' not set to '1 (near is bright)'). "))
-        + ("If the camera moves in or out, turn off lock background there and press again." if lock else ""))
+    _set_readout(n, n["readout"].value() + "<br>" + (
+        ("%d floor band%s found: see Refine." % (nbands, "" if nbands == 1 else "s")) if nbands else
+        ("No floor bands found." if want_bands else
+         "Floor bands not looked for: they need lock background, look for<br>floor bands, and ML near not set to '1 (near is bright)'."))
+        + ("<br>If the camera moves in or out, turn off lock background<br>on the Refine tab and press again." if lock else ""),
+                 n["readout_details"].value())
     refresh_panel(n)
     return msg
 

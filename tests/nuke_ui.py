@@ -108,6 +108,15 @@ def main():
     check(node["view"].value() == "Edge matte", "show edge matte")
     node["view"].setValue("Result")
 
+    # folds start closed (Nuke writes n 2 for a closed group), and the result line survives a save as a gizmo does
+    # (a text knob's value isn't saved, the hidden string is)
+    src = open(T.GROUP).read()
+    check(" n 1}" not in src and src.count(" n 2}") == 4, "the four folds are written closed (n 2)")
+    node["readout_txt"].setValue("<b>kept</b>")
+    node["readout"].setValue("Nothing done yet.")
+    T.run_code(node, "refresh_panel")
+    check(node["readout"].value() == "<b>kept</b>", "refresh_panel puts the stored result line back")
+
     # reset clears the bands too
     T.run_code(node, "reset_button")
     check(node["band_e1"].value() == 0 and node["band1_hi"].value() == 0 and not node["band_on"].value(),

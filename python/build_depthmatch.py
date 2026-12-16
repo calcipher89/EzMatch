@@ -147,9 +147,13 @@ def knob_lines():
            q(button("stabilise_button"))))
     add('addUserKnob {26 readout_div l Result}')
     add('addUserKnob {26 readout l "" +STARTLINE T "Nothing done yet."}')
-    add('addUserKnob {20 details l "readout details" n 1}')
+    add('addUserKnob {20 details l "readout details" n 2}')
     add('addUserKnob {26 readout_details l "" +STARTLINE T ""}')
     add('addUserKnob {20 endGroup_details l endGroup n -1}')
+    # A gizmo does not save a text knob's value, so the result line and its details are kept here too and put
+    # back by refresh_panel when the panel opens.
+    add('addUserKnob {1 readout_txt +INVISIBLE}')
+    add('addUserKnob {1 details_txt +INVISIBLE}')
     add('addUserKnob {7 match_fill +INVISIBLE}')
     add('match_fill 0.5')
     add('addUserKnob {15 match_box l "CG area" +INVISIBLE}')
@@ -193,7 +197,7 @@ def knob_lines():
             bi, q("Where this band ends, as a height in the picture (0 bottom, 1 top). Press show / hide bands and "
                   "drag this to watch the line move.")))
         add('band_e%d 0' % bi)
-    add('addUserKnob {20 band_nums l "band numbers (written by stabilise)" n 1}')
+    add('addUserKnob {20 band_nums l "band numbers (written by stabilise)" n 2}')
     add('addUserKnob {7 band_e0 l "bottom of band 1" t %s R 0 1}'
         % q("Band edge, as a fraction of the frame height from the bottom (set by stabilise)."))
     add('band_e0 0')
@@ -212,12 +216,12 @@ def knob_lines():
     add('addUserKnob {7 band_blend l "edge softness" t %s +STARTLINE R 0 0.1}'
         % q("How soft a band's top and bottom edges are, as a fraction of the frame height."))
     add('band_blend 0.013')
-    add('addUserKnob {7 band_soft l "depth softness" t %s -STARTLINE R 0 0.3}'
+    add('addUserKnob {7 band_soft l "depth softness" t %s +STARTLINE R 0 0.3}'
         % q("How soft a band's depth window is (fraction of its depth): only depths inside the window follow the "
             "band, so a subject standing on it and the wall are left alone. Keep it under 3%: the window stops at "
             "97% of the wall's depth."))
     add('band_soft 0.02')
-    add('addUserKnob {7 band_cap l "largest push" t %s -STARTLINE R 0 0.5}'
+    add('addUserKnob {7 band_cap l "largest push" t %s +STARTLINE R 0 0.5}'
         % q("The largest correction stabilise lets a band make (fraction of depth)."))
     add('band_cap 0.1')
     add('addUserKnob {20 endGroup_bandnums l endGroup n -1}')
@@ -240,16 +244,16 @@ def knob_lines():
     add('addUserKnob {7 edge_strength l strength t %s +STARTLINE R 0 1}'
         % q("0: the ML as it is. 1: the full edge detail."))
     add('edge_strength 1')
-    add('addUserKnob {20 edge_nums l "edge settings" n 1}')
+    add('addUserKnob {20 edge_nums l "edge settings" n 2}')
     add('addUserKnob {3 edge_radius l "reach (pixels)" t %s}'
         % q("How far from a depth edge (pixels) the stage looks for the near and far depth. At least as "
             "wide as the ML's blur at the edge; wider catches more strands but pulls in other objects."))
     add('edge_radius 12')
-    add('addUserKnob {3 edge_detail l "detail size (pixels)" t %s -STARTLINE}'
+    add('addUserKnob {3 edge_detail l "detail size (pixels)" t %s +STARTLINE}'
         % q("Size (pixels) of the plate patch the matte is fitted over. Smaller follows finer strands but "
             "picks up more plate noise."))
     add('edge_detail 6')
-    add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
+    add('addUserKnob {7 edge_crisp l crispness t %s +STARTLINE R 1 8}'
         % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
     add('edge_crisp 2')
     add('addUserKnob {6 edge_ramp l "ignore smooth slopes" t %s +STARTLINE}'
@@ -262,7 +266,7 @@ def knob_lines():
         % q("Caps the plate's brightness (scene-linear luma) in the guide, so specular highlights and bright "
             "sky on an edge can't pull the matte. 0: off. Try 1-4 if the edge views show blotches at highlights."))
     add('edge_hl 0')
-    add('addUserKnob {7 edge_span l "smallest depth step" t %s -STARTLINE R 0.1 100}'
+    add('addUserKnob {7 edge_span l "smallest depth step" t %s +STARTLINE R 0.1 100}'
         % q("How much depth change counts as a real depth edge for edge detail, as the typical depth spread of the "
             "shot in the ML's own units (1 for a 0 to 1 ML). Edge detail starts at 5% of it and is full at 10%. "
             "Stabilise (no CG) sets it from the shot, so the large ML range doesn't hide the edges."))
@@ -353,7 +357,7 @@ def knob_lines():
     add('addUserKnob {7 drift_pct l "drift %%" t %s -STARTLINE R 0 20}'
         % q("Set by analyze range: how much the ML gain/offset keys move the depth on each frame read, i.e. the "
             "model's level drift (0 on a steady shot). error % is what is left after it."))
-    add('addUserKnob {20 advanced l "curve as text" n 1}')
+    add('addUserKnob {20 advanced l "curve as text" n 2}')
     add('addUserKnob {43 curve t %s +STARTLINE}'
         % q("The fitted points, one 'ML depth' pair per line. Edit and press apply curve to set them by hand "
             "(like a multi-sample remap)."))
