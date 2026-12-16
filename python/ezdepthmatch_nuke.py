@@ -750,7 +750,7 @@ def _stabilise(n):
                 before, after, 100 * (1 - after / before) if before > 0 else 0)),
             ("trend", ("the slow trend over +-%d frames is kept." % w) if w else "held to the first frame's level."),
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
-                      "drift % is the correction applied." % (S, top))]
+                      "drift %% is the correction applied." % (S, top))]
     return _show(n, "Level steadied: jitter %.4f -> %.4f." % (before, after), rows)
 
 
