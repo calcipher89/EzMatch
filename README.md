@@ -35,6 +35,22 @@ camera or the handles.
 
 ## Status
 
+EzDepthMatch 0.7.0: **lock background** for stabilise (no CG), on by default. It holds the background (the pixels at the far level) at one depth for the whole shot and holds its tilt still (new keyed *tilt x* / *tilt y*), steadies the nearer depth (a subject) to its own slow movement relative to the background (*trend frames*; 0 holds it flat; the gain may stray at most 25% from the plain gain so the correction stays calm), and caps the few far pixels that jump from frame to frame (*far cap*, 1.25 times the background; 0 is off; the sky is capped too, and stabilise sets the CG *far distance* back to 0). On a MoGe 3 sequence of a walking figure (camera moving sideways), measured from the rendered depth: background drift 14% -> 0.4%, background flicker per pixel per frame 0.49% -> 0.13%, the figure's jitter per frame 1.6% -> 0.3%. The floor at the bottom of the frame still jumps about 1% per frame. Turn it off when the camera really moves in or out, so the slow change stays. *Match to hold frame* is ignored after a stabilise (the *stabilised* box shows it): it would swap the per-frame keys for the hold frame's and add its own per-frame level change.
+
+EzDepthMatch 0.6.0: **stabilise (no CG)**, an **ML range** knob and an **edge depth span** knob (what depth change counts as an edge for edge detail, in the ML's units; stabilise sets it from the shot, so a large ML range doesn't switch edge detail off). Without CG, *stabilise* reads each frame's far level of the ML (90th percentile, or 10th when *ML near/far* says far is low), builds the shot's slow trend (a moving median over *trend frames*, default 12; 0 holds the first frame's level), and keys *ML gain* so every frame sits on the trend. It sets ML range to cover the ML's values, a straight curve, and the depth comes out in the ML's own units; frames with no usable depth take the nearest good frame's level. On a MoGe 3 depth sequence of a walking figure the far level's frame-to-frame jitter fell 81% (0.0328 to 0.0062) with the slow trend kept. *Fit to CG* afterwards replaces these gains. The edge suggestion now skips holes in the ML (0, NaN, huge), measures the plate's levels and grain in windows centred on its own edge, scales its log floor to the plate's level (so dim plates keep their contrast), pools five frames across the shot, uses only depth edges where the plate has a real edge too (0.1 stop or more), and leaves the edge settings alone, saying so, when the plate shows no more contrast at the ML's edges than its grain.
+
+EzDepthMatch 0.5.0: edge detail grows three things.
+- **Edge views** in the view menu: *Edge matte* (orange where the stage pulls the depth to the near side, blue to the far side, over the dimmed plate) and *Edge change* (red where the depth moves nearer, blue where farther). They show what the stage does even with it off, so you can tune reach, detail, crispness and strength by eye, and leaks show as blotches away from edges.
+- **highlight limit** caps the plate's brightness in the guide (0 is off), for specular highlights or bright sky on an edge.
+- **suggest edge settings** (and **analyze range**, which does it at the end) measures the ML's edges against the plate's on this frame (profiles at full resolution across the strongest ML edges) and sets edge reach, detail size and crispness as a starting point; the readout says why. If the plate has no more contrast at its edges than its grain, it says edge detail may add little.
+- **Blink version**: `groups/EzDepthMatch_blink_group.nk` / `gizmos/EzDepthMatch_blink.gizmo` run the edge stage as one kernel (`blink/EzDepthEdge.blink`, three passes) instead of the stock-node chain: same maths, pixel aspect aware, no bounding-box growth. In NukeX on the synthetic scene: band error 2.13 vs 2.16, hair match 0.944 vs 0.943, depth within 0.03 of the stock chain. Built by `python/build_blink_variant.py` in NukeX only (the kernel hash is made by Nuke; never edit it by hand). The first render compiles the kernel (about 8 s on the PC's GPU; longer on CPU-only farm nodes, cached after), and the edge views still show the stock chain's matte. Its kernel reads the whole reach window per pixel (no separable passes yet), so a large reach (suggestions stop at 32) is slow on CPU-only machines; a sampling note: an inverted ML needs a fit or analyze first so the stage knows which end is near.
+
+EzDepthMatch 0.4.1: edge detail gets **ignore ramps** (on by default). A smooth slope in the ML (a floor or wall
+receding) has no edge to re-cut, but the stage saw a near and far across it and copied the plate's texture into
+it. Now it acts only where the depth changes in a step (the spread over half the reach has to be most of the
+spread over the full reach). Synthetic textured floor ramp in NukeX: depth change 1.05 -> 0.07 (of a 50 range);
+hair test still passes (band error 4.02 -> 2.16, hair match 0.885 -> 0.943).
+
 EzDepthMatch 0.4.0: optional **edge detail** (off by default; off is the same image as 0.3.2). The ML blurs
 depth edges, so hair and fine detail are lost. Round every depth edge the stage takes the near and far depth
 within **edge reach** pixels, finds where the ML sits between them, sharpens that matte with a guided filter on
@@ -302,7 +318,7 @@ through exactly. The **Glow only** view shows just what it adds.
 
 ### EzDepthMatch
 
-`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.4.0): remaps a plate's
+`groups/EzDepthMatch_group.nk` / `gizmos/EzDepthMatch.gizmo` (0.5.0): remaps a plate's
 machine-learning depth (relative, 0 to 1) into the matchmove's CG depth, so depth tools get real
 distances everywhere in the frame. It does automatically what a hand-made "multi sample"
 remap does: instead of sampling three areas, it reads every pixel where the CG and the ML can

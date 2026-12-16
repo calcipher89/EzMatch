@@ -22,13 +22,13 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.4.0"
+VERSION = "0.7.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
 
 PROXY_W = 320
-VIEWS = ["Result", "Error vs CG"]
+VIEWS = ["Result", "Error vs CG", "Edge matte", "Edge change"]
 
 
 def code():
@@ -114,6 +114,16 @@ def knob_lines():
     add('ml_chan depth.Z')
     add('addUserKnob {1 cg_chan +INVISIBLE}')
     add('cg_chan depth.Z')
+    add('addUserKnob {7 ml_scale l "ML range" t %s R 1 100}'
+        % q("The ML value that counts as 1.0. The tool works on an ML between 0 and 1 (0.99 and up is sky); a metric "
+            "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise (no CG) sets it. "
+            "The depth comes out in the ML's units when the curve is straight."))
+    add('ml_scale 1')
+    add('addUserKnob {7 edge_span l "edge depth span" t %s R 0.1 100}'
+        % q("How much depth change counts as a real depth edge for edge detail, as the typical depth spread of the "
+            "shot in the ML's own units (1 for a 0 to 1 ML). Edge detail starts at 5% of it and is full at 10%. "
+            "Stabilise (no CG) sets it from the shot, so the large ML range doesn't hide the edges."))
+    add('edge_span 1')
     add('addUserKnob {4 ml_near l "ML near is" t %s M {Auto "0 (near is dark)" "1 (near is bright)"}}'
         % q("Which end of the ML is near. Auto reads it from the numbers when you fit."))
     add('addUserKnob {4 cg_kind l "CG depth is" t %s -STARTLINE M {Auto "1/Z" "Z (distance)"}}'
@@ -146,6 +156,34 @@ def knob_lines():
         % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
              "frame, and keys the drift (see keys). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
+    add('addUserKnob {3 stab_window l "trend frames" t %s +STARTLINE}'
+        % q("stabilise (no CG): the ML's level is steadied to its own slow trend, a moving median over +- this many "
+            "frames (so real, slow depth changes stay). 0: hold every frame to the first frame's level."))
+    add('stab_window 12')
+    add('addUserKnob {6 stab_lock l "lock background" t %s +STARTLINE}'
+        % q("stabilise (no CG): hold the background (the pixels at the far level) at one depth for the whole shot, "
+            "and steady the nearer depth (a subject) to its own slow movement relative to it (trend frames; 0: "
+            "hold it flat). Use it when the background really stays at a fixed distance; if the camera pushes "
+            "in or out, turn it off so the slow change stays."))
+    add('stab_lock true')
+    add('addUserKnob {7 stab_cap l "far cap" t %s +STARTLINE R 0 3}'
+        % q("stabilise with lock background: the ML's farthest pixels (a few percent, far behind the background) "
+            "jump from frame to frame; cap them at this many times the background's depth (the sky too). 0 is off."))
+    add('stab_cap 1.25')
+    add('addUserKnob {7 stab_far l "far cap value" t %s +STARTLINE R 0 100}'
+        % q("Set by stabilise (far cap times the background's depth, in the ML's units, sky included); 0 is "
+            "no cap. Fit to CG and analyze clear it. Not the CG 'far distance' knob."))
+    add('stab_far 0')
+    add('addUserKnob {6 stab_on l "stabilised" t %s +STARTLINE +DISABLED}'
+        % q("Set by stabilise (no CG), cleared by fit, analyze and reset. While it is on, the per-frame gain, offset "
+            "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
+            "hold frame's and add its own per-frame level change)."))
+    add('stab_on false')
+    add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s -STARTLINE}'
+        % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
+             "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
+             "straight curve, so the depth comes out in the ML's own units. Undoable."),
+           q(button("stabilise_button"))))
     add('addUserKnob {7 error_pct l "error %%" t %s +STARTLINE R 0 20}'
         % q("Set by analyze range, keyed on every frame it read: the typical depth error vs the CG with the "
             "keys as rendered (match to hold frame off). Open it in the Curve Editor to see the error over the "
@@ -156,7 +194,8 @@ def knob_lines():
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
         % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
             "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
-            "the frame they read). Best on shots whose depth range stays about the same."))
+            "the frame they read). Best on shots whose depth range stays about the same. Ignored after stabilise "
+            "(no CG), which steadies with its own keys."))
     add('match_hold true')
     add('addUserKnob {3 hold_frame l "hold frame" t %s -STARTLINE}'
         % q("The frame the match holds to. Set by fit to CG, fit from points and analyze range; type to "
@@ -212,6 +251,20 @@ def knob_lines():
     add('addUserKnob {7 edge_crisp l crispness t %s -STARTLINE R 1 8}'
         % q("How hard the matte is pushed toward near or far (1: soft, as the guide gives it)."))
     add('edge_crisp 2')
+    add('addUserKnob {6 edge_ramp l "ignore ramps" t %s +STARTLINE}'
+        % q("A smooth slope in the ML (a floor or wall receding) has no edge to re-cut, but the stage sees a near "
+            "and far across it and would copy the plate's texture into it. With this on, the stage only acts "
+            "where the ML changes in a step: the depth spread over half the reach has to be most of the "
+            "spread over the full reach."))
+    add('edge_ramp true')
+    add('addUserKnob {7 edge_hl l "highlight limit" t %s R 0 20}'
+        % q("Caps the plate's brightness (scene-linear luma) in the guide, so specular highlights and bright "
+            "sky on an edge can't pull the matte. 0: off. Try 1-4 if the edge views show blotches at highlights."))
+    add('edge_hl 0')
+    add('addUserKnob {22 edge_suggest_btn l "suggest edge settings" t %s T %s +STARTLINE}'
+        % (q("Measures the ML's edges against the plate's on this frame and sets edge reach, detail size and "
+             "crispness as a starting point (analyze range does this too). Undoable."),
+           q(button("suggest_edge_button"))))
 
     add('addUserKnob {20 advanced l Advanced n 1}')
     add('addUserKnob {3 points t %s}' % q("Points on the curve (2 to %d). More follows a bendier ML; "
@@ -247,6 +300,10 @@ def knob_lines():
             "the model's drift over the shot."))
     add('ml_gain 1')
     add('addUserKnob {7 ml_offset l "ml offset" t %s -STARTLINE R -0.2 0.2}' % q("See ml gain."))
+    add('addUserKnob {7 ml_tilt_x l "tilt x" t %s +STARTLINE R -0.2 0.2}'
+        % q("Left to right slope added to the ML (in ML range units across the frame), keyed by stabilise (lock "
+            "background) to hold the background's tilt still."))
+    add('addUserKnob {7 ml_tilt_y l "tilt y" t %s -STARTLINE R -0.2 0.2}' % q("Bottom to top slope; see tilt x."))
     vals = lib.knob_values([(0.0, 0.0), (1.0, 1.0)])
     for i, (x, z) in enumerate(vals):
         add('addUserKnob {7 ml_%d l "point %d  ML" R 0 1}' % (i + 1, i + 1))
@@ -280,6 +337,17 @@ def proxy(src):
 
 
 
+# The edge matte, shared by the stage and its views: B = near/far/luma/depth stream, A = the guided filter's
+# a and b (means) with the half-reach spread in alpha.
+EDGE_TEMPS = ["temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
+              "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
+              "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue")]
+EDGE_W_VIEW = ("clamp((sp - 0.05*max(parent.edge_span, 1e-3)/parent.ml_scale)/(0.05*max(parent.edge_span, 1e-3)/parent.ml_scale), 0, 1)*"
+               "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
+EDGE_W = ("clamp((sp - 0.05*max(parent.edge_span, 1e-3)/parent.ml_scale)/(0.05*max(parent.edge_span, 1e-3)/parent.ml_scale), 0, 1)*parent.edge_strength*"
+          "(parent.edge_ramp ? clamp((A.alpha/max(sp, 1e-6) - 0.6)/0.2, 0, 1) : 1)")
+
+
 def nodes():
     """(name, class, [input names], [knob lines]) in creation order. Two-input merges take B first."""
     ml_val = "[value parent.ml_chan]"
@@ -295,7 +363,7 @@ def nodes():
         # gives only red valid on grey), matched to its levels on the hold frame over the CG's
         # area (no sky in the stats).
         ("MLPrep", "Expression", ["WithDepth"],
-         ["temp_name0 m", "temp_expr0 %s" % q(ml_val),
+         ["temp_name0 m", "temp_expr0 %s" % q(ml_val + "/parent.ml_scale"),
           "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
           "temp_name2 k", "temp_expr2 %s" % q("d < parent.sky_ml && d == d"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("k ? d : 0"),
@@ -323,18 +391,20 @@ def nodes():
          ["inputs 2", "ROI {%s}" % " ".join(
              '{"parent.match_over == 0 && parent.match_box.r > parent.match_box.x ? parent.match_box.%s : '
              'parent.match_over == 2 ? bbox.%s : format.%s"}' % (c, c, c) for c in "xyrt")]),
-        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", "which {{parent.match_hold}}"]),
+        ("MatchSwitch", "Switch", ["MLPrep", "Transfer"], ["inputs 2", 'which {{"parent.match_hold && !parent.stab_on"}}']),
         # Edge detail (optional): the ML's depth edges, re-cut along the plate's. Grey ML (sky = sky) with the
         # plate's luma in green; the near / far depth round each pixel (Dilate); a matte from where the ML
         # sits between them, sharpened by a guided filter on the luma; depth blended between near and far.
         ("EdgeIn", "MergeExpression", ["WithDepth", "MatchSwitch"],
          ["inputs 2",
-          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
+          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val + "/parent.ml_scale"),
           "temp_name1 d", "temp_expr1 %s" % q("parent.ml_flip ? 1 - m : m"),
           "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q(
               "(min(d, parent.sky_ml) >= parent.sky_ml || A.red != A.red) ? parent.sky_ml : min(A.red, parent.sky_ml)"),
           "channel1 {-rgba.red rgba.green -rgba.blue none}",
-          "expr1 %s" % q("0.2126*B.red + 0.7152*B.green + 0.0722*B.blue"),
+          "expr1 %s" % q(
+              "parent.edge_hl > 0 ? min(0.2126*B.red + 0.7152*B.green + 0.0722*B.blue, parent.edge_hl) : "
+              "0.2126*B.red + 0.7152*B.green + 0.0722*B.blue"),
           "channel2 none", "channel3 none"]),
         ("EdgeFar", "Dilate", ["EdgeIn"],
          ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius}}"]),
@@ -360,12 +430,18 @@ def nodes():
           "channel2 none", "channel3 none"]),
         ("EdgeBlur2", "Blur", ["EdgeAB"],
          ["channels rgba", "filter box", "size {{parent.edge_detail*2}}", "crop false"]),
-        ("EdgeOut", "MergeExpression", ["EdgeNF2", "EdgeBlur2"],
-         ["inputs 2",
-          "temp_name0 q", "temp_expr0 %s" % q("A.red*B.green + A.green"),
-          "temp_name1 m", "temp_expr1 %s" % q("clamp((q - 0.5)*parent.edge_crisp + 0.5, 0, 1)"),
-          "temp_name2 sp", "temp_expr2 %s" % q("B.red - B.blue"),
-          "temp_name3 w", "temp_expr3 %s" % q("clamp((sp - 0.05)/0.05, 0, 1)*parent.edge_strength"),
+        # Step or ramp: the depth spread at half the reach (alpha), to tell an edge from a slope.
+        ("EdgeFar2", "Dilate", ["EdgeIn"],
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{parent.edge_radius/2}}"]),
+        ("EdgeNear2", "Dilate", ["EdgeIn"],
+         ["channels {rgba.red -rgba.green -rgba.blue -rgba.alpha}", "size {{-parent.edge_radius/2}}"]),
+        ("EdgeHalf", "MergeExpression", ["EdgeFar2", "EdgeNear2"],
+         ["inputs 2", "channel0 {rgba.red -rgba.green -rgba.blue none}", "expr0 %s" % q("B.red - A.red"),
+          "channel1 none", "channel2 none", "channel3 none"]),
+        ("EdgeRamp", "Copy", ["EdgeBlur2", "EdgeHalf"], ["inputs 2", "from0 rgba.red", "to0 rgba.alpha"]),
+        ("EdgeOut", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
+         ["inputs 2"] + EDGE_TEMPS + [
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W),
           "channel0 {rgba.red -rgba.green -rgba.blue none}",
           "expr0 %s" % q("B.alpha + w*((B.red - m*sp) - B.alpha)"),
           "channel1 none", "channel2 none", "channel3 none"]),
@@ -374,14 +450,15 @@ def nodes():
         # channels pass through), A the (matched) ML in red; the sky stays sky.
         ("Remap", "MergeExpression", ["WithDepth", "EdgeSwitch"],
          ["inputs 2",
-          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val),
+          "temp_name0 m", "temp_expr0 %s" % q("B." + ml_val + "/parent.ml_scale"),
           "temp_name1 d", "temp_expr1 %s" % q(
               "(min(parent.ml_flip ? 1 - m : m, parent.sky_ml) >= parent.sky_ml || A.red != A.red ? "
               "parent.sky_ml : min(A.red, parent.sky_ml))*"
-              "(parent.match_hold ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
-              "(parent.match_hold ? parent.ml_offset(parent.hold_frame) : parent.ml_offset)"),
+              "((parent.match_hold && !parent.stab_on) ? parent.ml_gain(parent.hold_frame) : parent.ml_gain) + "
+              "((parent.match_hold && !parent.stab_on) ? parent.ml_offset(parent.hold_frame) : parent.ml_offset) + "
+              "((parent.match_hold && !parent.stab_on) ? parent.ml_tilt_x(parent.hold_frame) : parent.ml_tilt_x)*((x + 0.5)/width - 0.5) + ((parent.match_hold && !parent.stab_on) ? parent.ml_tilt_y(parent.hold_frame) : parent.ml_tilt_y)*((y + 0.5)/height - 0.5)"),
           "temp_name2 f", "temp_expr2 %s" % q(curve_expression()),
-          "temp_name3 g", "temp_expr3 %s" % q("max(parent.far > 0 ? min(f, parent.far) : f, 1e-6)"),
+          "temp_name3 g", "temp_expr3 %s" % q("max(parent.stab_far > 0 ? min(parent.far > 0 ? min(f, parent.far) : f, parent.stab_far) : (parent.far > 0 ? min(f, parent.far) : f), 1e-6)"),
           "channel0 depth", "expr0 %s" % q("parent.output_as ? 1/g : g"),
           "channel1 none", "channel2 none", "channel3 none"]),
         # Error vs CG: green where they agree, red farther, blue nearer (full at 10 %).
@@ -390,12 +467,29 @@ def nodes():
           "temp_name0 c", "temp_expr0 %s" % q(cg_val),
           "temp_name1 cz", "temp_expr1 %s" % q("c > 0 ? (parent.cg_inverse ? 1/c : c) : 0"),
           "temp_name2 e", "temp_expr2 %s" % q(rel),
-          "temp_name3 m", "temp_expr3 %s" % q("B.%s" % ml_val),
+          "temp_name3 m", "temp_expr3 %s" % q("B.%s/parent.ml_scale" % ml_val),
           "expr0 %s" % q("cz > 0 ? clamp(e/0.1, 0, 1) : 0.35*m"),
           "expr1 %s" % q("cz > 0 ? clamp(0.5 - 5*abs(e), 0, 0.5) : 0.35*m"),
           "expr2 %s" % q("cz > 0 ? clamp(-e/0.1, 0, 1) : 0.35*m"),
           "channel3 none"]),
-        ("ViewOutput", "Switch", ["Remap", "ErrorView"], ["inputs 2", "which {{parent.view}}"]),
+        # Edge views (what the stage does, whether it is on or not): the near / far split inside the edge band,
+        # and how far it moves the depth (red nearer, blue farther), over the dimmed plate.
+        ("EdgeMatteView", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
+         ["inputs 2"] + EDGE_TEMPS + [
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W_VIEW),
+          "expr0 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*1.0 + (1 - m)*0.1)"),
+          "expr1 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*0.55 + (1 - m)*0.4)"),
+          "expr2 %s" % q("0.25*B.green/(1 + B.green)*(1 - w) + w*(m*0.1 + (1 - m)*1.0)"),
+          "channel3 none"]),
+        ("EdgeChangeView", "MergeExpression", ["EdgeNF2", "EdgeRamp"],
+         ["inputs 2"] + EDGE_TEMPS + [
+          "temp_name3 w", "temp_expr3 %s" % q(EDGE_W),
+          "expr0 %s" % q("0.25*B.green/(1 + B.green) + clamp(-w*((B.red - m*sp) - B.alpha)/(0.1*max(parent.edge_span, 1e-3)/parent.ml_scale), 0, 1)"),
+          "expr1 %s" % q("0.25*B.green/(1 + B.green)"),
+          "expr2 %s" % q("0.25*B.green/(1 + B.green) + clamp(w*((B.red - m*sp) - B.alpha)/(0.1*max(parent.edge_span, 1e-3)/parent.ml_scale), 0, 1)"),
+          "channel3 none"]),
+        ("ViewOutput", "Switch", ["Remap", "ErrorView", "EdgeMatteView", "EdgeChangeView"],
+         ["inputs 4", "which {{parent.view}}"]),
         # What 'fit to CG' reads: impulse-filtered, so no proxy pixel mixes two depths.
         ("ProxyML", "Reformat", ["ml"], proxy("ml")),
         ("ProxyCG", "Reformat", ["cg"], proxy("ml")),
@@ -407,13 +501,13 @@ def nodes():
 MODULES = [
     ("Inputs", 0x4a5a6aff, r"ml|cg|matte"),
     ("Match to hold frame", 0x4a4a6aff, r"WithDepth|ML(Prep|Inpaint|InpaintGrey|Blur|Fill)|FillSwitch|HoldFrame|Transfer|MatchSwitch"),
-    ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch).*"),
+    ("Edge detail (optional)", 0x5a4a4aff, r"Edge(?!Switch|MatteView|ChangeView).*"),
     ("Remap (the curve, from the point knobs)", 0x3a5a4aff, r"Remap|EdgeSwitch"),
-    ("Views", 0x5a4a6aff, r"ErrorView|ViewOutput"),
+    ("Views", 0x5a4a6aff, r"ErrorView|EdgeMatteView|EdgeChangeView|ViewOutput"),
     ("Read by 'fit to CG'", 0x5a5a3aff, r"Proxy.*"),
     ("Output", 0x6a4a4aff, r"Output\d*"),
 ]
-HINTS = {"modules": MODULES, "left": [r"MLBlur"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
+HINTS = {"modules": MODULES, "left": [r"MLBlur", r"EdgeFar2", r"EdgeNear2"], "labels": {"ViewOutput": "view", "MatchSwitch": "match to hold frame"},
          "direct": []}
 
 

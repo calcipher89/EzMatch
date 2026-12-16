@@ -652,3 +652,145 @@ def knots_from_samples(samples):
     depth and made to rise. Pairs whose ML doesn't rise with depth are pooled."""
     ks = [[d, z, 1] for d, z in sorted(samples, key=lambda s: s[1])]
     return [(a, b) for a, b, _ in _monotone(ks)] if len(ks) >= 2 else []
+
+
+def _crossings(v, lo_frac=0.1, hi_frac=0.9):
+    """Width (samples) between the lo_frac and hi_frac levels of a profile, and the position of its mid level."""
+    lo, hi = min(v), max(v)
+    if hi - lo < 1e-9:
+        return None, None
+    if v[0] > v[-1]:
+        v = [-x for x in v]
+        lo, hi = -hi, -lo
+    t = lambda f: lo + f * (hi - lo)
+
+    def at(level):
+        for i in range(len(v) - 1):
+            if v[i] <= level <= v[i + 1] and v[i + 1] > v[i]:
+                return i + (level - v[i]) / (v[i + 1] - v[i])
+        return None
+    a, b, m = at(t(lo_frac)), at(t(hi_frac)), at(t(0.5))
+    if a is None or b is None or m is None:
+        return None, None
+    return abs(b - a), m
+
+
+def suggest_edge(profiles):
+    """Edge detail settings from profiles across ML edges. profiles: list of (ml, luma), each a list of
+    samples one pixel apart through the edge (centre in the middle). Returns a dict or None:
+    reach (px), detail (px), crisp, plus the medians used (ml_width, plate_width, offset, contrast in
+    stops, noise in stops) and 'usable' (False when the plate has no more contrast at the edges than
+    its own noise)."""
+    rows = []
+    for ml, luma in profiles:
+        if len(ml) < 9 or len(luma) != len(ml):
+            continue
+        # The log floor follows the plate's own level, so a dim plate keeps its contrast.
+        floor = max(1e-4, 0.02 * median(luma))
+        lg = [math.log(max(x, 0.0) + floor, 2) for x in luma]
+        wm, mid = _crossings(ml)
+        wp, _ = _crossings(lg)
+        if wm is None or wp is None:
+            continue
+        grad = [abs(lg[i + 1] - lg[i]) for i in range(len(lg) - 1)]
+        steep = grad.index(max(grad)) + 0.5
+        # Levels and grain are read in windows centred on the plate's own steepest step, clear of the edge.
+        clear = max(wp, wm) / 2.0 + 1.0
+        lo = [lg[i] for i in range(len(lg)) if i < steep - clear]
+        hi = [lg[i] for i in range(len(lg)) if i > steep + clear]
+        if len(lo) < 3 or len(hi) < 3:
+            continue
+        d2 = [abs(w[i + 1] - 2 * w[i] + w[i - 1]) for w in (lo, hi) for i in range(1, len(w) - 1)]
+        noise = 1.4826 * median(d2) / math.sqrt(6.0)
+        rows.append((wm, wp, abs(mid - steep), abs(sum(hi) / len(hi) - sum(lo) / len(lo)), noise))
+    if len(rows) < 3:
+        return None
+    # Only depth edges where the plate has a real edge too (0.1 stop or more) tell how to cut it; the rest
+    # (ML edges on a flat wall, say) would only measure grain.
+    real = [r for r in rows if r[3] >= 0.1]
+    if len(real) >= 3:
+        rows = real
+    wm, wp, off, c, s = [median([r[i] for r in rows]) for i in range(5)]
+    reach = int(min(32, max(4, math.ceil(0.75 * wm + off + 2))))
+    need = (8.0 * s / max(c, 1e-6) - 1.0) / 2.0
+    detail = int(min(max(2, reach // 2), max(2, math.ceil(need), round(0.6 * wm))))
+    crisp = min(8.0, max(1.0, (2 * detail + 1) / max(wp, 1.0)))
+    return {"reach": reach, "detail": detail, "crisp": round(crisp, 1), "ml_width": wm, "plate_width": wp,
+            "offset": off, "contrast": c, "noise": s, "edges": len(rows), "usable": len(real) >= 3 and c > 3.0 * s}
+
+
+def fit_plane(pts):
+    """Least-squares plane v = a + bx*u + by*w through points (u, w, v), u and w in -0.5..0.5. Returns
+    (a, bx, by, mean u, mean w), or None when the points don't span a plane."""
+    n = float(len(pts))
+    if n < 12:
+        return None
+    for c in (0, 1):  # the points must spread across the frame, or the slope is extrapolated
+        mu = sum(p[c] for p in pts) / n
+        if math.sqrt(sum((p[c] - mu) ** 2 for p in pts) / n) < 0.1:
+            return None
+    su = sum(p[0] for p in pts)
+    sw = sum(p[1] for p in pts)
+    sv = sum(p[2] for p in pts)
+    suu = sum(p[0] * p[0] for p in pts)
+    sww = sum(p[1] * p[1] for p in pts)
+    suw = sum(p[0] * p[1] for p in pts)
+    suv = sum(p[0] * p[2] for p in pts)
+    swv = sum(p[1] * p[2] for p in pts)
+    m = [[n, su, sw], [su, suu, suw], [sw, suw, sww]]
+    r = [sv, suv, swv]
+
+    def det(a):
+        return (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+                a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    d = det(m)
+    if abs(d) < 1e-9:
+        return None
+    out = []
+    for c in range(3):
+        mc = [row[:] for row in m]
+        for k in range(3):
+            mc[k][c] = r[k]
+        out.append(det(mc) / d)
+    return (out[0], out[1], out[2], su / n, sw / n)
+
+
+def lock_gains(bg, near, window, planes=None, cap=0.25, frames=None):
+    """Per-frame (gain, offset, tilt_x, tilt_y), in ML units, that pin the background and steady the subject.
+    bg: each frame's background level (median of the pixels at the far level); near: each frame's nearer
+    level (median of the clearly nearer pixels, None when too few); planes: each frame's plane through the
+    background (a, bx, by) or None. The background is held at its median over the shot, and its tilt at the
+    median tilt. The nearer level is held at its ratio to the background, smoothed over +-window frames (a
+    moving median; 0 holds one ratio for the shot), so its slow, real movement stays and the frame-to-frame
+    jumps go. The gain may differ from the plain gain by at most 'cap' (a fraction), so the correction itself
+    stays calm. With one anchor only (no near pixels, or near too close to the background) it is a plain gain."""
+    n = len(bg)
+    fr = frames if frames is not None else list(range(n))
+    target = median(bg)
+    ratio = [(nr / b) if (nr is not None and b > 0) else None for nr, b in zip(near, bg)]
+    have = [i for i, r in enumerate(ratio) if r is not None]
+    pl = [p for p in (planes or []) if p is not None and p[0] > 0]
+    sx = median([p[1] / p[0] for p in pl]) if pl else 0.0
+    sy = median([p[2] / p[0] for p in pl]) if pl else 0.0
+    out = []
+    for i in range(n):
+        g1 = target / bg[i]
+        g, o = g1, 0.0
+        if have and ratio[i] is not None and abs(bg[i] - near[i]) >= 0.05 * bg[i]:
+            if window <= 0:
+                r_star = median([ratio[j] for j in have])
+            else:
+                r_star = median([ratio[j] for j in have if abs(fr[j] - fr[i]) <= window])
+            g = (target - r_star * target) / (bg[i] - near[i])
+            g = min(4.0, max(0.25, min(g1 * (1 + cap), max(g1 * (1 - cap), g))))
+            o = target - g * bg[i]
+        tx = ty = 0.0
+        if planes and planes[i] is not None and planes[i][0] > 0:
+            lim = 0.05 * target
+            tx = min(lim, max(-lim, sx * target - g * planes[i][1]))
+            ty = min(lim, max(-lim, sy * target - g * planes[i][2]))
+            # The tilt is zero at the frame centre, not at the background's centroid: take its effect there out
+            # of the offset so the background's level stays pinned.
+            o -= tx * planes[i][3] + ty * planes[i][4]
+        out.append((min(4.0, max(0.25, g)), o, tx, ty))
+    return out
