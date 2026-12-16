@@ -36,7 +36,7 @@ def main():
 
     base = nuke.nodes.Constant(format="ezdm_ui", channels="rgba")
     ml = nuke.nodes.Expression(inputs=[base])
-    ml["expr0"].setValue("3 + y/64.0")
+    ml["expr0"].setValue("0.3 + y/640.0")
     for c in ("channel1", "channel2", "channel3"):
         ml[c].setValue("none")
     node.setInput(0, ml)
@@ -56,7 +56,7 @@ def main():
 
     # a band by hand: rows 0 to 0.3, a window round its depth
     for k, v in (("band_e0", 0.0), ("band_e1", 0.3), ("band_e2", 0.3), ("band_e3", 0.3), ("band_e4", 0.3),
-                 ("band1_lo", 2.9), ("band1_hi", 4.2)):
+                 ("band1_lo", 0.29), ("band1_hi", 0.42)):
         node[k].setValue(v)
     T.run_code(node, "refresh_panel")
     check("1 floor band found" in node["band_note"].value() and "orange" in node["band_note"].value(), "note: one band")

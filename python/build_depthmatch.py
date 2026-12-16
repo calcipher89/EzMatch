@@ -97,7 +97,7 @@ REFRESH = ("try:\n"
            "    _g['refresh_panel']()\n"
            "except Exception as _e:\n"
            "    nuke.tprint('EzDepthMatch panel: %s' % _e)\n")
-KNOB_CHANGED += ("if _k in ('showPanel', 'view'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
+KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
 
 
 def knob_lines():
@@ -163,7 +163,7 @@ def knob_lines():
         % q("Keeps the background at one fixed depth. Turn off if the camera really moves in or out, then press "
             "stabilise again."))
     add('stab_lock true')
-    add('addUserKnob {3 stab_window l "smooth over ± frames" t %s}'
+    add('addUserKnob {3 stab_window l "smooth over +/- frames" t %s}'
         % q("Removes jumps but keeps slow, real movement. Higher is steadier. 0 holds the depth flat."))
     add('stab_window 12')
     add('addUserKnob {6 stab_bands l "look for floor bands" t %s +STARTLINE}'
@@ -487,7 +487,7 @@ def band_view_nodes():
         knobs = ["inputs 2",
                  "temp_name0 D", "temp_expr0 %s" % q("A.depth.Z == A.depth.Z ? max(parent.output_as ? 1/max(A.depth.Z, 1e-9) : A.depth.Z, 1e-9) : 1e-9"),
                  "temp_name1 v", "temp_expr1 %s" % q("(y + 0.5)/height"),
-                 "temp_name2 wt", "temp_expr2 %s" % q("parent.band_e%d > parent.band_e%d ? (%s) : 0" % (k, k - 1, w)),
+                 "temp_name2 wt", "temp_expr2 %s" % q("parent.band_e%d > parent.band_e%d && parent.band%d_lo < parent.band%d_hi ? (%s) : 0" % (k, k - 1, k, k, w)),
                  "temp_name3 gt", "temp_expr3 %s" % q(gate)]
         for ci, ch in enumerate(("red", "green", "blue")):
             knobs.append("expr%d %s" % (ci, q("B.%s + %s*(%g - B.%s)" % (ch, mix, BAND_RGB[k - 1][ci], ch))))

@@ -665,6 +665,7 @@ def apply_curve():
     finally:
         undo.end()
     _show(n, "%d points set by hand." % len(knots), [("curve", "%d points set by hand." % len(knots))])
+    refresh_panel(n)
 
 
 # Build defaults of the value knobs (the enumerations are set by their item name).
@@ -698,7 +699,7 @@ def bands_used(n):
     """The bands (1 to 4) with rows or a depth window set."""
     used = []
     for k in range(1, 5):
-        if n["band%d_hi" % k].value() > n["band%d_lo" % k].value() or n["band_e%d" % k].value() > n["band_e%d" % (k - 1)].value():
+        if n["band%d_hi" % k].value() > n["band%d_lo" % k].value() and n["band_e%d" % k].value() > n["band_e%d" % (k - 1)].value():
             used.append(k)
     return used
 
@@ -982,8 +983,9 @@ def _stabilise(n):
                              "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
     msg = _show(n, head, rows)
     n["readout"].setValue(n["readout"].value() + "<br>" + (
-        ("%d floor band%s found: see Refine. " % (nbands, "" if nbands == 1 else "s")) if nbands else "No floor bands found. ")
-        + "If the camera moves in or out, turn off lock background there and press again.")
+        ("%d floor band%s found: see Refine. " % (nbands, "" if nbands == 1 else "s")) if nbands else
+        ("No floor bands found. " if want_bands else "Floor bands not looked for (they need lock background and look for floor bands). "))
+        + ("If the camera moves in or out, turn off lock background there and press again." if lock else ""))
     refresh_panel(n)
     return msg
 
