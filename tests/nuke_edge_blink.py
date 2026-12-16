@@ -77,6 +77,18 @@ def main():
     T.check(bb <= 0.8 * bo and cb > co, "Blink edge detail cuts the band error and improves the hair match")
     T.check(abs(bb - bs) <= 0.15 * bs and abs(cb - cs) <= 0.02, "Blink metrics within 15%% / 0.02 of the stock chain (%.3f vs %.3f)" % (bb, bs))
     T.check(mean_diff < 0.3, "Blink and stock depth agree (mean difference %.4f)" % mean_diff)
+    # CPU renders of a range with edge detail on crashed Nuke when the kernels were vectorised: they must not be,
+    # and a range must render several times in a row (a crash ends this test, so reaching the end is the check).
+    for i in range(3):
+        T.check(blink.node("EdgeBlink%d" % i)["vectorize"].value() == 0, "EdgeBlink%d is not vectorised" % i)
+    blink["edge_on"].setValue(True)
+    nuke.root()["last_frame"].setValue(12)
+    for rep in range(3):
+        w = nuke.nodes.Write(inputs=[blink], file=os.path.join(os.environ.get("TEMP", "/tmp"), "ezdm_blink_range.####.exr").replace("\\", "/"),
+                             file_type="exr", channels="depth")
+        nuke.execute(w, 1, 12)
+        nuke.delete(w)
+        T.check(True, "range render %d of 3 (12 frames, edge detail on) finished" % (rep + 1))
     print("\n%s" % ("FAILED %d" % len(T.FAILS) if T.FAILS else "ALL PASS"))
     if T.FAILS:
         sys.exit(1)

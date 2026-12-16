@@ -504,12 +504,13 @@ def band_view_nodes():
     push = ("100*(v < {e1} ? ({g1} - 1)*{a1} : v < {e2} ? ({g2} - 1)*{a2} : v < {e3} ? ({g3} - 1)*{a3} : ({g4} - 1)*{a4})"
             ).format(**dict([("e%d" % i, e[i]) for i in range(5)] + [("g%d" % i, g[i]) for i in range(1, 5)]
                             + [("a%d" % i, a[i]) for i in range(1, 5)]))
-    P = "(25*((x + 0.5)/width - 0.22))"
+    # One tick (1% push) is 6% of the frame width, centred at 30% across, so a 0.7% push is a 17 px bar on a 410 px stripe.
+    P = "(((x + 0.5)/width - 0.3)/0.06)"
     mark = ("lo < 0 ? {c} : (abs(v - lo)*height < 1.5 || abs(v - hi)*height < 1.5) ? 1 : "
             "(abs(v - (lo + hi)/2) < max(0.12*(hi - lo), 2/height) && abs({P}) <= 5.05) ? "
-            "(abs({P}) < 50/width ? 1 : ({P}*push > 0 && abs({P}) < abs(push)) ? "
-            "(abs({P} - rint({P})) < 25/width ? 0.02 : (parent.band_on ? 1 : 0.3)) : "
-            "abs({P} - rint({P})) < 25/width ? 0.4 : 0.02) : {c}")
+            "(abs({P}) < 33/width ? 1 : ({P}*push > 0 && abs({P}) < abs(push)) ? "
+            "(abs({P} - rint({P})) < 17/width ? 0.02 : (parent.band_on ? 1 : 0.3)) : "
+            "abs({P} - rint({P})) < 17/width ? 0.4 : 0.02) : {c}")
     knobs = ["temp_name0 v", "temp_expr0 %s" % q("(y + 0.5)/height"),
              "temp_name1 lo", "temp_expr1 %s" % q(lo),
              "temp_name2 hi", "temp_expr2 %s" % q(hi),
