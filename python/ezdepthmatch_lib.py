@@ -854,4 +854,5 @@ def suggest_bands(profile, nearshare, max_bands=4, min_frac=0.03, slope_lim=1.25
     while len(edges) < max_bands + 1:
         edges.append(edges[-1])
         wins.append((0.0, 0.0))
-    return {"edges": edges, "windows": wins, "bands": len(runs)}
+    return {"edges": edges, "windows": wins, "bands": len(runs),
+            "runs": [((a + 0.5) / n, (b + 0.5) / n) for a, b in runs]}

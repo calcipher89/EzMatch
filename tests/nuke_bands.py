@@ -31,7 +31,7 @@ def main():
     ml = nuke.nodes.Expression(inputs=[base])
     # rows from the bottom: strip (y < 24) 3.0, a rise to the shelf (y 24-40) 3.8, shelf to y 70, ramp to the wall at y 110
     shape = "(y < 24 ? 3.0 : (y < 40 ? 3.0 + (y - 24)*0.05 : (y < 70 ? 3.8 : (y < 110 ? 3.8 + (y - 70)*0.01 : 4.2))))"
-    floor = "(y < 70 ? 1 + 0.04*sin(frame*2.9 + 1.0) + 0.03*cos(frame*5.3) : 1)"
+    floor = "(y < 70 ? (1 - 0.1*(frame - 1)/39.0) * (1 + 0.04*sin(frame*2.9 + 1.0) + 0.03*cos(frame*5.3)) : 1)"
     ml["expr0"].setValue("%s * %s * (1 + 0.15*sin(frame*1.7)) * (1 + 0.001*frame)" % (shape, floor))
     for c in ("channel1", "channel2", "channel3"):
         ml[c].setValue("none")
@@ -79,7 +79,7 @@ def main():
     yes = series("y")
     print("strip y=8: %.4f -> %.4f; shelf y=55: %.4f -> %.4f; wall y=200: %.4f -> %.4f" % (
         jitter(nob[8]), jitter(yes[8]), jitter(nob[55]), jitter(yes[55]), jitter(nob[200]), jitter(yes[200])))
-    check(jitter(yes[8]) < 0.6 * jitter(nob[8]), "the strip steadies (%.4f -> %.4f)" % (jitter(nob[8]), jitter(yes[8])))
+    check(jitter(yes[8]) < 0.4 * jitter(nob[8]), "the strip steadies (%.4f -> %.4f)" % (jitter(nob[8]), jitter(yes[8])))
     check(jitter(yes[55]) < 0.6 * jitter(nob[55]), "the shelf steadies (%.4f -> %.4f)" % (jitter(nob[55]), jitter(yes[55])))
     check(max(abs(a / b - 1) for a, b in zip(yes[200], nob[200])) < 1e-4, "the wall is untouched")
     node["band_on"].setValue(False)
