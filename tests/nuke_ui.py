@@ -32,7 +32,7 @@ def main():
         check(node.knob(t) is not None, "tab %s exists" % t)
     tabs, cur = {}, None
     for kn in node.allKnobs():
-        if kn.Class() == "Tab_Knob" and kn.name() not in ("", "User"):
+        if kn.Class() == "Tab_Knob" and kn.name() in ("ezdepthmatch", "refine_tab", "advanced_tab", "points_tab", "about"):
             cur = kn.name()
             tabs[cur] = []
         elif cur is not None:
