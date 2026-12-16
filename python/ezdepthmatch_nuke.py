@@ -931,17 +931,18 @@ def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
     nb = sb["bands"]
     # Windows from the whole shot, not its median: a floor that drifts must not slide out of its window.
     wall = median(prof[int(0.75 * len(prof)):])
+    top = 0.985 * wall / (1.0 + float(n["band_soft"].value()))  # the gate fades out above its window: stay off the wall
     for k in range(nb):
         lo_all, hi_all = None, None
         for rd, a in zip(rowdata, lg):
             for j in range(nrow):
-                if sb["runs"][k][0] <= yfr[j] <= sb["runs"][k][1] and rd[j][1] is not None:
+                if sb["runs"][k][0] <= yfr[j] <= sb["runs"][k][1] and rd[j][1] is not None and rd[j][2] <= 0.35:
                     c = a[0] * rd[j][1] + a[1] + a[3] * (yfr[j] - 0.5)
-                    if c <= 0.985 * wall:
+                    if c <= top:
                         lo_all = c if lo_all is None else min(lo_all, c)
                         hi_all = c if hi_all is None else max(hi_all, c)
         if lo_all is not None:
-            wins[k] = (min(wins[k][0], 0.985 * lo_all), min(1.03 * max(hi_all, wins[k][1] / 1.06), 0.985 * wall))
+            wins[k] = (min(wins[k][0], 0.985 * lo_all), min(1.03 * max(hi_all, wins[k][1] / 1.06), top))
     blend = float(n["band_blend"].value())
     levels = [[] for _ in range(nb)]
     good = [[] for _ in range(nb)]
