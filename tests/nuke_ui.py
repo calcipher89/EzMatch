@@ -142,12 +142,15 @@ def main():
     # looking for bands switched on afterwards: the note says to press stabilise (not that stabilise found none)
     node["band1_hi"].setValue(0.0)
     node["band1_lo"].setValue(0.0)
+    was_stab = node["stab_on"].value()
+    node["stab_on"].setValue(True)  # stabilised, but the bands were not looked for
     node["stab_bands"].setValue(False)
     T.run_code(node, "refresh_panel")
     check("look for floor bands is off" in node["band_note"].value(), "note: look for floor bands is off")
     node["stab_bands"].setValue(True)
     T.run_code(node, "refresh_panel")
     check("Press stabilise" in node["band_note"].value(), "note: ticked again, press stabilise")
+    node["stab_on"].setValue(was_stab)
     node["band1_hi"].setValue(keep[0])
     node["band1_lo"].setValue(keep[1])
 

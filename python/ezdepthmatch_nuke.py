@@ -293,6 +293,10 @@ def _wrap(text, width=72):
 def _run(title, func):
     n = _node()
     try:
+        # Not switched off for the artist: changing it during a button press makes one undo remove the whole node.
+        if nuke.root()["proxy"].value():
+            raise RuntimeError("Nuke's proxy mode is on, and this has to read the full-size image. Turn proxy mode off "
+                               "(the proxy button above the Viewer), then press again.")
         msg = func(n)
     except Exception as e:
         _show(n, "not done: " + _wrap(str(e)), [])
