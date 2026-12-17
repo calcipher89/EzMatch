@@ -1,7 +1,8 @@
 """EzDepthMatch's buttons, pressed with real mouse clicks in a NukeX window, against the same buttons in terminal Nuke.
 Terminal tests can't see this: in a window, sample() right after nuke.frame() may still read the old frame, so a button
 that walks the range can read one frame over and over. Checks stabilise (also with read every N frames), analyze range, fit to CG
-and fit from points (same keys and points as in terminal), one undo and redo, and the error when the ml input is missing or can't be rendered.
+and fit from points (same keys and points as in terminal), one undo and redo, and the error when the ml input is missing, can't be rendered,
+or Nuke's proxy mode is on.
 
 Run it with plain Python, not inside Nuke. It opens a NukeX window for about a minute and closes it:
 
@@ -85,12 +86,16 @@ def make(name):
 
 def state(n):
     """What a button wrote: keys, points, bands, switches. The details text has the run's time in it, so only its size."""
+    import nuke
     keyed = ["ml_gain", "ml_offset", "ml_tilt_x", "ml_tilt_y", "error_pct", "drift_pct"] + ["band%d_gain" % k for k in range(1, 5)]
-    plain = ["ml_scale", "stab_on", "stab_far", "band_on", "edge_span", "match_hold", "hold_frame", "curve"] + ["band_e%d" % k for k in range(5)]
+    plain = ["ml_scale", "stab_on", "stab_far", "band_on", "edge_span", "match_hold", "hold_frame", "curve", "edge_radius", "edge_detail",
+             "edge_crisp"] + ["band_e%d" % k for k in range(5)]
     plain += ["band%d_%s" % (k, s) for k in range(1, 5) for s in ("lo", "hi")]
     points = [k for k in sorted(n.knobs()) if k[:3] in ("ml_", "z_1", "z_2", "z_3", "z_4", "z_5", "z_6", "z_7", "z_8") and k[-1].isdigit()]
     out = {k: [round(n[k].valueAt(f), 9) for f in SAMPLES] for k in keyed + points}
     out.update({k: n[k].value() for k in plain})
+    out["handles"] = [i for i in range(1, 13) if not n["pt_%d" % i].getFlag(nuke.INVISIBLE)]
+    out["pt_shown"] = n["pt_shown"].value()
     out["readout"] = n["readout"].value()
     out["has_details"] = len(n["details_saved"].value()) > 100
     return out
@@ -98,7 +103,7 @@ def state(n):
 
 def hook(n, src, case):
     """Inputs, channels and settings for a case."""
-    cg = case in ("analyze", "fit", "points")
+    cg = case in ("analyze", "fit", "points", "fit_stab")
     ml = {"fail_empty": None, "fail_render": "missing"}.get(case, "unit" if cg else "metric")
     n.setInput(0, src[ml] if ml else None)
     n.setInput(1, src["cg" if cg else "none"])
@@ -119,7 +124,8 @@ def press(n, button):
 
 
 CASES = (("stab", "stabilise_button", STAB), ("analyze", "analyze_button", ANALYZE), ("fit", "fit_button", FIT),
-         ("stab4", "stabilise_button", STAB), ("points", "points_button", POINTS))
+         ("stab4", "stabilise_button", STAB), ("fit_stab", "stabilise_button", STAB),
+         ("points", "points_button", POINTS))
 FRAME = {"fit": 10, "points": 27}  # the rest start at 1; points is pressed after a fit at 10
 
 
@@ -129,7 +135,7 @@ def in_terminal():
     for case, knob, _ in CASES:
         n = make("T_" + case)
         hook(n, src, case)
-        if case == "points":
+        if case in ("points", "fit_stab"):
             nuke.frame(10)
             press(n, "fit_button")
         nuke.frame(FRAME.get(case, 1))
@@ -178,7 +184,7 @@ def in_window():
         view = nuke.createNode("Viewer", inpanel=False)
         view.setInput(0, src["metric"])
         yield 2000
-        for case, _, text in CASES + (("fail_empty", "", STAB), ("fail_render", "", STAB)):
+        for case, _, text in CASES + (("fail_empty", "", STAB), ("fail_render", "", STAB), ("fail_proxy", "", STAB)):
             name = "W_" + case
             n = make(name)
             hook(n, src, case)
@@ -193,7 +199,17 @@ def in_window():
                     yield 500
                     if len(boxes) > seen:
                         break
+            if case == "fit_stab":  # a fit first, outside undo: its handles go away with stabilise and must come back
+                nuke.frame(10)
+                yield 800
+                nuke.Undo.disable()
+                try:
+                    press(n, "fit_button")
+                finally:
+                    nuke.Undo.enable()
             nuke.frame(FRAME.get(case, 1))
+            if case == "fail_proxy":
+                nuke.root()["proxy"].setValue(True)
             yield 800
             if case != "points":  # already open
                 panel(n)
@@ -224,11 +240,13 @@ def in_window():
             yield 800
             n = nuke.toNode(name)
             res[case + "_redo"] = differs(n, after)
+        res["proxy_left_on"] = nuke.root()["proxy"].value()
+        nuke.root()["proxy"].setValue(False)
         shots = os.environ.get("EZDM_GUI_SHOTS")
         if shots:
             def grab(nm):
                 tabs().grab().save(os.path.join(shots, nm + ".png"))
-            for name in ("W_stab", "W_analyze", "W_fail_render"):
+            for name in ("W_stab", "W_analyze", "W_fail_render", "W_fail_proxy"):
                 panel(nuke.toNode(name))
                 yield 1500
                 tabs().window().resize(640, 1000)
@@ -329,13 +347,15 @@ def main():
     check(max(moving) / min(moving) > 1.1, "the made-up shot really drifts (gain %.3f to %.3f)" % (min(moving), max(moving)))
     drift = want["analyze"]["ml_gain"]
     check(max(drift) / min(drift) > 1.05, "analyze range keys the drift (gain %.3f to %.3f)" % (min(drift), max(drift)))
-    for case in ("fail_empty", "fail_render"):
+    check("proxy mode" in " ".join(got.get("boxes", {}).get("fail_proxy", [])) and got.get("proxy_left_on") is True,
+          "proxy mode on: the message says to turn it off, and it is left on")
+    for case in ("fail_empty", "fail_render", "fail_proxy"):
         r = got.get(case, {})
         said = " | ".join(got.get("boxes", {}).get(case, []))
         changed = got.get(case + "_same", "not run")
         check("not done" in r.get("readout", "") and bool(said), "%s: says so (%s)" % (case, said[:200]))
         check(changed == "", "  and changes nothing%s" % (changed and ": " + changed[:400]))
-    for case in [c[0] for c in CASES] + ["fail_empty", "fail_render"]:
+    for case in [c[0] for c in CASES] + ["fail_empty", "fail_render", "fail_proxy"]:
         check(got.get(case + "_frame") == FRAME.get(case, 1) and got.get(case + "_stray") == 0 and got.get(case + "_undo_on"),
               "%s: same frame after, no stray nodes, undo still on" % case)
     print("ALL PASS" if not fails else "FAILED %d" % len(fails))
