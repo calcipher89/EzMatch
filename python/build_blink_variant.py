@@ -40,6 +40,8 @@ def build():
         for i, name in enumerate(("EdgeBlink0", "EdgeBlink1", "EdgeBlink2")):
             k = compiled(name, KERNEL)
             print("%s knobs: %s" % (name, ", ".join(sorted(x for x in k.knobs() if x.startswith(P)))))
+            # CPU renders of this kernel crashed Nuke when vectorised (most 40-frame renders); scalar is exact and stable
+            k["vectorize"].setValue(False)
             k[P + "stage"].setValue(i)
             k[P + "reach"].setExpression("parent.edge_radius")
             k[P + "detail"].setExpression("parent.edge_detail")

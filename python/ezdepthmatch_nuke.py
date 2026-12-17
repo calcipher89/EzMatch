@@ -43,20 +43,31 @@ def _check_channel(n, idx, knob, what):
 
 
 def _render_once(node, frame):
-    """Terminal Nuke only: refresh a proxy before sample() (see EzMatch's read_proxy)."""
+    """Render a proxy once at frame so sample() reads that frame (see EzMatch's read_proxy). sample() right after
+    nuke.frame(f) returns the old frame in the NukeX window as well as in a terminal. Undo is paused so the temporary
+    Write doesn't become an undo step of its own (one undo would remove the whole node). A failed render raises."""
     import os
     import tempfile
-    path = os.path.join(tempfile.gettempdir(), "ezdepthmatch_refresh.exr").replace("\\", "/")
+    path = os.path.join(tempfile.gettempdir(), "ezdepthmatch_refresh_%d.exr" % os.getpid()).replace("\\", "/")
     w = None
+    was_off = nuke.Undo.disabled()
+    if not was_off:
+        nuke.Undo.disable()
     try:
         w = nuke.nodes.Write(file=path, file_type="exr", channels="all")
         w.setInput(0, node)
         nuke.execute(w, frame, frame)
-    except Exception:
-        pass
+    except Exception as e:
+        raise RuntimeError("Could not read frame %d of the proxy (%s)." % (frame, e))
     finally:
         if w is not None:
             nuke.delete(w)
+        if not was_off:
+            nuke.Undo.enable()
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def _check_formats(n):
@@ -78,10 +89,9 @@ def read_grids(n, frame, stride=1):
     pt = n.node("ProxyMatte") if has_matte else None
     fmt = pm.format()
     W, H = fmt.width(), fmt.height()
-    if not getattr(nuke, "GUI", True):
-        for p in (pm, pc, pt):
-            if p is not None:
-                _render_once(p, frame)
+    for p in (pm, pc, pt):
+        if p is not None:
+            _render_once(p, frame)
     ml, cg, hold = [], [], []
     S = n["ml_scale"].value() or 1.0
     sm, sc = pm.sample, pc.sample
@@ -114,9 +124,23 @@ def _kinds(n, ml, cg, w, h):
     return flip, inv
 
 
+def _clear_bands(n):
+    """Bands off, edges and windows zeroed (so the band view never draws stale stripes), gains unkeyed, strengths 1."""
+    n["band_on"].setValue(False)
+    for i in range(5):
+        n["band_e%d" % i].setValue(0.0)
+    for bi in range(1, 5):
+        n["band%d_gain" % bi].clearAnimated()
+        n["band%d_gain" % bi].setValue(1.0)
+        n["band%d_lo" % bi].setValue(0.0)
+        n["band%d_hi" % bi].setValue(0.0)
+        n["band%d_amt" % bi].setValue(1.0)
+
+
 def _clear_keys(n):
     n["stab_far"].setValue(0)
     n["stab_on"].setValue(False)
+    _clear_bands(n)
     for i in range(MAX_KNOTS):
         n["ml_%d" % (i + 1)].clearAnimated()
         n["z_%d" % (i + 1)].clearAnimated()
@@ -132,6 +156,14 @@ def _set_knots(n, knots):
         n["z_%d" % (i + 1)].setValue(z)
 
 
+def _key_linear(knob, pairs):
+    """Keys written in one go, linear: setValueAt then changeInterpolation loses the interpolation on redo (the gain
+    between keys moved by up to 1.5%). pairs: [(frame, value)]."""
+    knob.clearAnimated()
+    if pairs:
+        knob.fromScript("{curve L %s}" % " ".join("x%d %.17g" % (f, v) for f, v in pairs))
+
+
 def _set_gains(n, ab, keys):
     """Gain and offset (and, for stabilise, the tilt): static when keys is empty (the median), else keyed
     linearly at keys. ab: {frame: (gain, offset) or (gain, offset, tilt_x, tilt_y)}."""
@@ -145,14 +177,8 @@ def _set_gains(n, ab, keys):
         for i, k in enumerate(use):
             k.setValue(median([v[i] for v in ab.values()]) if ab else (1.0 if i == 0 else 0.0))
         return
-    for k in use:
-        k.setAnimated()
-    for f in keys:
-        for i, k in enumerate(use):
-            k.setValueAt(ab[f][i], f)
-    for k in use:
-        for a in k.animations():
-            a.changeInterpolation(a.keys(), nuke.LINEAR)
+    for i, k in enumerate(use):
+        _key_linear(k, [(f, ab[f][i]) for f in keys])
 
 
 def knots_now(n, frame=None):
@@ -223,17 +249,25 @@ def _set_fill(n, ml, flip):
 
 def _html(rows):
     """Detail rows as a narrow two-column table, so long lines wrap inside the panel."""
-    out = ["<table width=460 cellspacing=2>"]
+    out = ["<table width=400 cellspacing=2>"]
     for label, text in rows:
-        out.append("<tr><td valign=top width=60><b>%s</b></td><td>%s</td></tr>" % (label, text))
+        out.append("<tr><td valign=top width=60><b>%s</b></td><td>%s</td></tr>" % (label, _wrap(text, 58)))
     out.append("</table>")
     return "".join(out)
 
 
+def _set_readout(n, line, details):
+    """The result line and its details, also in hidden string knobs (a gizmo doesn't save a text knob's value)."""
+    n["readout"].setValue(line)
+    n["readout_details"].setValue(details)
+    # details first: setting readout_saved refreshes the panel from both
+    n["details_saved"].setValue(details)
+    n["readout_saved"].setValue(line)
+
+
 def _show(n, summary, rows):
     """One short line always in view; the rest under 'readout details'."""
-    n["readout"].setValue("<b>%s</b>" % summary)
-    n["readout_details"].setValue(_html(rows))
+    _set_readout(n, "<b>%s</b>" % summary, _html(rows))
     return summary
 
 
@@ -243,17 +277,42 @@ def _err(rows):
     return ("typical error " + t.split(", 9 in 10")[0][len("typical "):]) if t.startswith("typical") else t
 
 
+def _wrap(text, width=72):
+    """A long message broken with <br> so the panel doesn't cut it off."""
+    out, line = [], ""
+    for w in [word[i:i + width] for word in text.split() for i in range(0, len(word), width)]:
+        if line and len(line) + 1 + len(w) > width:
+            out.append(line)
+            line = w
+        else:
+            line = (line + " " + w) if line else w
+    out.append(line)
+    return "<br>".join(out)
+
+
 def _run(title, func):
     n = _node()
     try:
+        # Not switched off for the artist: changing it during a button press makes one undo remove the whole node.
+        if nuke.root()["proxy"].value():
+            raise RuntimeError("Nuke's proxy mode is on, and this has to read the full-size image. Turn proxy mode off "
+                               "(the proxy button above the Viewer), then press again.")
         msg = func(n)
     except Exception as e:
-        _show(n, "not done: " + str(e), [])
+        _show(n, "not done: " + _wrap(str(e)), [])
+        try:
+            refresh_panel(n)
+        except Exception:
+            pass
         if nuke.GUI:
             nuke.message(title + "\n\n" + str(e))
         else:
             raise
         return
+    try:
+        refresh_panel(n)
+    except Exception:
+        pass
     if nuke.GUI and msg:
         nuke.message(title + "\n\n" + msg)
 
@@ -285,7 +344,8 @@ def _fit(n):
     pairs = make_pairs(ml, cg, w, h, flip, inv, n["sky_ml"].value(), int(n["edge_margin"].value()))
     if len(pairs) < 100:
         raise RuntimeError("Only %d pixels have both a CG depth and a usable ML value. Check the channels, "
-                           "that the CG covers part of the frame, and 'CG depth is'." % len(pairs))
+                           "that the CG covers part of the frame, and 'CG depth is'. If your ML goes above 1, set ML range "
+                           "on the Advanced tab." % len(pairs))
     knots, kept = fit(pairs, int(n["points"].value()))
     if len(knots) < 2:
         raise RuntimeError("The CG covers too little of the frame to fit a curve.")
@@ -322,7 +382,7 @@ def _range(n, limit=True):
     if frames[-1] != b:
         frames.append(b)
     if limit and len(frames) > MAX_FRAMES:
-        raise RuntimeError("%d frames to read; raise 'step' to keep it under %d." % (len(frames), MAX_FRAMES))
+        raise RuntimeError("%d frames to read; raise 'read every N frames' (Advanced tab) to keep it under %d." % (len(frames), MAX_FRAMES))
     return frames
 
 
@@ -420,13 +480,7 @@ def _analyze(n):
     undo.begin("EzDepthMatch error curves")
     try:
         for name, i in (("error_pct", 1), ("drift_pct", 2)):
-            k = n[name]
-            k.clearAnimated()
-            k.setAnimated()
-            for c in curves:
-                k.setValueAt(round(100.0 * c[i], 3), c[0])
-            for an in k.animations():
-                an.changeInterpolation(an.keys(), nuke.LINEAR)
+            _key_linear(n[name], [(c[0], round(100.0 * c[i], 3)) for c in curves])
     finally:
         undo.end()
     rows = report(knots, fixed, keep, w, h, regions(cg, w, h, inv), _units(n))
@@ -462,10 +516,10 @@ def _edge_profiles(n, count=16, half=None):
     from the ml input. Edges are found on the proxy (not sky, steepest per block)."""
     ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
     pm = n.node("ProxyML")
-    _render_once(pm, int(nuke.frame())) if not getattr(nuke, "GUI", True) else None
     fmt = pm.format()
     W, H = fmt.width(), fmt.height()
     full = n.node("WithDepth").format()
+    _render_once(pm, int(nuke.frame()))  # after the format() calls: asking for a format resets what sample() reads
     scale = float(full.width()) / W
     sky = n["sky_ml"].value()
     flip = n["ml_flip"].value()
@@ -557,7 +611,8 @@ def suggest_edge_button():
 
 def _suggest_edge_msg(n):
     rows = _suggest_edge(n)
-    return _show(n, "Edge detail settings suggested.", rows)
+    done = bool(rows) and rows[0][1].startswith("set from")
+    return _show(n, "Edge detail settings suggested." if done else "Edge detail settings not changed: see the details.", rows)
 
 
 def _sample_box(src, chan, X, Y, r=2):
@@ -580,6 +635,8 @@ def _fit_points(n):
     fw, fh = float(n.node("WithDepth").format().width()), float(n.node("WithDepth").format().height())
     flip, inv = n["ml_flip"].value(), n["cg_inverse"].value()
     sky = n["sky_ml"].value()
+    for p in (n.input(0), n.input(1)):
+        _render_once(p, f)  # last thing before sample(), so it reads this frame: asking for a format() resets it
     samples, missed = [], []
     for i in range(MAX_KNOTS):
         k = n["pt_%d" % (i + 1)]
@@ -610,6 +667,7 @@ def _fit_points(n):
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         n["stab_far"].setValue(0)  # a CG curve replaces stabilise's far cap
+        _clear_bands(n)  # the bands' depth windows are in the ML's units
         n["hold_frame"].setValue(f)
     finally:
         undo.end()
@@ -639,11 +697,13 @@ def apply_curve():
         _set_knots(n, knots)
         n["curve"].setValue(curve_text(knots))
         n["stab_far"].setValue(0)
+        _clear_bands(n)
         for i in range(MAX_KNOTS):
             show_handle(n, i + 1, False)  # typed points were not read anywhere
     finally:
         undo.end()
     _show(n, "%d points set by hand." % len(knots), [("curve", "%d points set by hand." % len(knots))])
+    refresh_panel(n)
 
 
 # Build defaults of the value knobs (the enumerations are set by their item name).
@@ -654,7 +714,89 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.02), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("band1_amt", 1.0), ("band2_amt", 1.0), ("band3_amt", 1.0), ("band4_amt", 1.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+
+
+INITIAL_READOUT = "Nothing done yet."
+
+LEGEND_BACK = "<br>Set back to Result before rendering."
+VIEW_KEYS = {
+    "Result": "The finished depth, in depth.Z.",
+    "Error vs CG": "Green agrees, red is farther than the CG,<br>blue is nearer." + LEGEND_BACK,
+    "Edge matte": "Orange is pulled to the near side,<br>blue to the far side." + LEGEND_BACK,
+    "Edge change": "Red moved nearer, blue moved farther." + LEGEND_BACK,
+    "Floor bands": ("Stripes are the floor bands, from the bottom up:<br>1 orange, 2 blue, 3 yellow, 4 purple.<br>"
+                    "Solid colour: being steadied. Diagonal lines:<br>left alone (a person, the wall).<br>"
+                    "White bar: the push on this frame. Right is farther,<br>left is nearer, one tick is 1%.<br>"
+                    "Play the shot to see it move." + LEGEND_BACK),
+}
+BAND_COLOURS = ("orange", "blue", "yellow", "purple")
+
+
+def bands_used(n):
+    """The bands (1 to 4) with rows or a depth window set."""
+    used = []
+    for k in range(1, 5):
+        if n["band%d_hi" % k].value() > n["band%d_lo" % k].value():
+            used.append(k)
+    return used
+
+
+def refresh_panel(n=None):
+    """The panel's own text and rows: the legend of the chosen view, the floor bands' status, and a row for each band
+    in use. Only sets what changed. Not called while an edge is dragged."""
+    n = n or _node()
+    line, det = n["readout_saved"].value(), n["details_saved"].value()
+    if not line:  # nothing stored: a new node, a reset, or an older script
+        if n["stab_on"].value():
+            line = "<b>Stabilised.</b><br>Press stabilise again to see the details."
+        elif n["pt_shown"].value().strip():
+            line = "<b>Fitted to CG.</b><br>Fit again to see the details."
+        else:
+            line = INITIAL_READOUT
+    if n["readout"].value() != line:
+        n["readout"].setValue(line)
+    if n["readout_details"].value() != det:
+        n["readout_details"].setValue(det)
+    view = n["view"].value()
+    key = VIEW_KEYS.get(view, "")
+    if n["view_key"].value() != key:
+        n["view_key"].setValue(key)
+    n["band_key"].setVisible(False)  # the legend is part of the band note below, where the Refine tab can show it
+    used = bands_used(n)
+    if used:
+        note = "%d floor band%s found (from the bottom: %s).<br>%s" % (
+            len(used), "" if len(used) == 1 else "s", ", ".join(BAND_COLOURS[k - 1] for k in used),
+            ("" if view == "Floor bands" else "Press show / hide bands to see them.") if n["band_on"].value() else
+            "They are switched off: tick use floor bands.")
+    elif not n["stab_bands"].value():
+        note = "No floor bands: look for floor bands is off.<br>Tick it and press stabilise again."
+    elif not n["stab_lock"].value():
+        note = "No floor bands: they need lock background.<br>Tick it and press stabilise again."
+    elif int(n["ml_near"].getValue()) == 2:
+        note = "No floor bands: they don't work with ML near is<br>set to '1 (near is bright)' (Advanced tab)."
+    elif n["stab_on"].value() and "No floor bands found." in line:  # only when the last stabilise really looked
+        note = "No floor bands in use. Stabilise found none<br>it could steady in this shot."
+    else:
+        note = "No floor bands yet. Press stabilise (no CG)<br>on the first tab to look for them."
+    if view == "Floor bands":
+        note += "<br>" + VIEW_KEYS["Floor bands"]
+    if n["band_note"].value() != note:
+        n["band_note"].setValue(note)
+    for k in range(1, 5):
+        on = k in used
+        for name in ("band%d_amt" % k, "band_e%d" % k):
+            n[name].setVisible(on)  # not read back: visible() ignores the INVISIBLE flag
+
+
+def band_show_button():
+    n = _node()
+    n["view"].setValue("Result" if n["view"].value() == "Floor bands" else "Floor bands")
+
+
+def edge_show_button():
+    n = _node()
+    n["view"].setValue("Result" if n["view"].value() == "Edge matte" else "Edge matte")
 
 
 def reset_button():
@@ -678,14 +820,29 @@ def reset_button():
             if "depth.Z" not in m.values():
                 m.setValues(list(m.values()) + ["depth.Z"])
             m.setValue("depth.Z")
-        n["readout"].setValue("press fit to CG")
-        n["readout_details"].setValue("")
+        _set_readout(n, "", "")
+        refresh_panel(n)
     finally:
         undo.end()
 
 
 def stabilise_button():
     _run("EzDepthMatch: stabilise (no CG)", _stabilise)
+
+
+def _proxy_rows(pm, ml_c, W, H):
+    """The ML proxy sampled at every second pixel: [(y as a fraction of the height from the bottom,
+    [(x as a fraction of the width, ML value)])] for each sampled row, top row first; holes left out."""
+    rows = []
+    for row in range(0, H, 2):
+        y = H - row - 0.5
+        vs = []
+        for x in range(0, W, 2):
+            v = pm.sample(ml_c, x + 0.5, y)
+            if v == v and 0 < v < 1e9:
+                vs.append(((x + 0.5) / W, v))
+        rows.append((y / H, vs))
+    return rows
 
 
 def _stabilise(n):
@@ -708,6 +865,8 @@ def _stabilise(n):
     capk = float(n["stab_cap"].value())
     capk = 0.0 if capk <= 0 else max(capk, 1.0)  # below 1 would flatten the background itself
     bgl, nearl = [], []  # per frame: the background's level and the nearer (subject) level
+    want_bands = bool(n["stab_lock"].value()) and bool(n["stab_bands"].value()) and int(n["ml_near"].getValue()) != 2
+    rowdata = []  # per frame, rows bottom first: (height fraction, median ML, share of clearly nearer pixels)
     try:
         for k, f in enumerate(frames):
             if task is not None:
@@ -717,22 +876,17 @@ def _stabilise(n):
                 task.setProgress(int(100 * k / len(frames)))
             if f != int(nuke.frame()):
                 nuke.frame(f)
-            if not getattr(nuke, "GUI", True):
-                _render_once(pm, f)
-            vals, pts = [], []
-            for row in range(0, H, 2):
-                y = H - row - 0.5
-                for x in range(0, W, 2):
-                    v = pm.sample(ml_c, x + 0.5, y)
-                    if v == v and 0 < v < 1e9:
-                        vals.append(v)
-                        pts.append(((x + 0.5) / W - 0.5, y / H - 0.5, v))
+            _render_once(pm, f)
+            prow = _proxy_rows(pm, ml_c, W, H)
+            vals = [v for yf, vs in prow for u, v in vs]
+            pts = [(u - 0.5, yf - 0.5, v) for yf, vs in prow for u, v in vs]
             if len(vals) < 50:
                 level.append(None)  # no usable depth on this frame: filled in from its neighbours below
                 bgl.append(None)
                 nearl.append(None)
                 planes.append(None)
                 farshare.append(0.0)
+                rowdata.append(None)
                 bad.append(f)
                 continue
             lvl = quantile(vals, 0.1 if flip else 0.9)
@@ -742,6 +896,15 @@ def _stabilise(n):
             farshare.append(sum(1 for v in vals if v > capk * bgl[-1]) / float(len(vals)) if capk > 0 else 0.0)
             nv = [v for v in vals if v < 0.93 * lvl]
             nearl.append(median(nv) if len(nv) >= 0.03 * len(vals) else None)
+            if want_bands:
+                rd = []
+                for yf, vs in reversed(prow):
+                    if vs:
+                        far_row = 0.93 * quantile([q for r, q in vs], 0.9)  # once per row
+                        rd.append((yf, median([v for u, v in vs]), sum(1 for u, v in vs if v < far_row) / float(len(vs))))
+                    else:
+                        rd.append((yf, None, 0.0))
+                rowdata.append(rd)
             top = max(top, quantile(vals, 0.999))
             spans.append(quantile(vals, 0.95) - quantile(vals, 0.05))
     finally:
@@ -760,6 +923,8 @@ def _stabilise(n):
             nearl[i] = None
             planes[i] = planes[j]
             farshare[i] = farshare[j]
+            if want_bands:
+                rowdata[i] = rowdata[j]
     # Trend: a moving median of the level, or the first frame's.
     w = max(int(n["stab_window"].value()), 0)
     trend = []
@@ -787,6 +952,20 @@ def _stabilise(n):
     S = 1.0 if top <= 1.001 else float(math.ceil(1.25 * top))
     span = median(spans) if spans and top > 1.001 else 1.0  # the shot's typical depth spread, for edge detail
     knots = [(0.0, 0.0), (1.0, S)]
+    # The bands are measured before anything is changed: a failed read must not leave the node half done.
+    nbands, write_bands = 0, None
+    band_rows = []
+    if n["stab_bands"].value() and not want_bands:
+        band_rows = [("bands", "floor bands need 'lock background' (Refine tab) and 'ML near is' not set to '1 (near is bright)' (Advanced tab); none added.")]
+    elif want_bands and len(frames) < 3:
+        band_rows = [("bands", "floor bands need at least 3 frames; none added.")]
+    if want_bands and lock and len(frames) >= 3:
+        try:
+            band_rows, nbands, write_bands = _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w)
+        except RuntimeError:
+            raise
+        except Exception as e:
+            band_rows = [("bands", "not added: %s" % e)]
     undo = nuke.Undo()
     undo.begin("EzDepthMatch stabilise")
     try:
@@ -807,12 +986,13 @@ def _stabilise(n):
         else:
             ab = dict((f, (g, 0.0)) for f, g in zip(frames, gains))
         _set_gains(n, ab, frames)
+        _clear_bands(n)
+        if write_bands is not None:
+            write_bands()
         n["far"].setValue(0)
         n["stab_far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
-        dk = n["drift_pct"]
-        dk.setAnimated()
-        for f, g, o, b in zip(frames, gains, offs, bgl):
-            dk.setValueAt(100.0 * (abs(g * b + o - b) / b if lock else abs(g - 1.0)), f)
+        _key_linear(n["drift_pct"], [(f, 100.0 * (abs(g * b + o - b) / b if lock else abs(g - 1.0)))
+                                     for f, g, o, b in zip(frames, gains, offs, bgl)])
     finally:
         undo.end()
     rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
@@ -829,6 +1009,7 @@ def _stabilise(n):
                        else ("the subject's depth is held flat." if lock else "held to the first frame's level."))),
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
                       "drift %% is the correction applied; edge depth span %g." % (S, top, n["edge_span"].value()))]
+    rows += band_rows
     if bad:
         rows.append(("skipped", "no usable ML on %d frame%s (%s); their level was taken from the nearest good "
                                 "frame." % (len(bad), "" if len(bad) == 1 else "s", ", ".join(str(b) for b in bad[:6]))))
@@ -852,10 +1033,136 @@ def _stabilise(n):
         head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
     rows.append(("match", "match to hold frame is ignored while this stabilise is in place: it would swap the "
                           "per-frame keys for the hold frame's and add its own level change each frame."))
-    rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
+    rows.append(("note", "'ML near is' is set to %s, so the ML's %s end (the far one) is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
-                             "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
-    return _show(n, head, rows)
+                             "'1 (near is bright)'" if flip else "Auto or '0 (near is dark)'", "low" if flip else "high")))
+    msg = _show(n, head, rows)
+    _set_readout(n, n["readout"].value() + "<br>" + (
+        ("%d floor band%s found: see Refine." % (nbands, "" if nbands == 1 else "s")) if nbands else
+        "No floor bands: they need at least 3 frames." if want_bands and len(frames) < 3 else
+        ("No floor bands found." if want_bands else
+         "Floor bands not looked for: they need lock background,<br>look for floor bands, and ML near not set to<br>'1 (near is bright)'."))
+        + ("<br>If the camera moves in or out, turn off lock background<br>on the Refine tab and press again." if lock else ""),
+                 n["readout_details"].value())
+    refresh_panel(n)
+    return msg
+
+
+def _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w):
+    """Floor bands for stabilise (lock background): find bands from the shot's depth profile, then each band's
+    level on every frame (the median of the corrected depth where the band's rows and depth window meet), and
+    key a gain per band that puts it on its own slow trend. Returns (rows for the readout, bands used)."""
+    here = int(nuke.frame())
+    try:
+        return _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w)
+    finally:
+        if int(nuke.frame()) != here:
+            nuke.frame(here)
+
+
+def _band_stage_run(n, pm, ml_c, W, H, frames, rowdata, lg, w):
+    nrow = len(rowdata[0])
+    yfr = [r[0] for r in rowdata[0]]
+    prof, near = [], []
+    for j in range(nrow):
+        cor = []
+        for rd, a in zip(rowdata, lg):
+            m = rd[j][1]
+            if m is not None:
+                cor.append(a[0] * m + a[1] + a[3] * (yfr[j] - 0.5))
+        prof.append(median(cor) if cor else 0.0)
+        near.append(median([rd[j][2] for rd in rowdata]))
+    sb = suggest_bands(prof, near)
+    if sb is None:
+        return [("bands", "no floor found in the depth profile; no bands added.")], 0, None
+    edges, wins = sb["edges"], sb["windows"]
+    nb = sb["bands"]
+    # Windows from the whole shot, not its median: a floor that drifts must not slide out of its window.
+    wall = median(prof[int(0.75 * len(prof)):])
+    top = 0.97 * wall  # with the default gate softness (2%) the fade ends at 98.9% of the wall
+    for k in range(nb):
+        lo_all, hi_all = None, None
+        for rd, a in zip(rowdata, lg):
+            for j in range(nrow):
+                if sb["runs"][k][0] <= yfr[j] <= sb["runs"][k][1] and rd[j][1] is not None and rd[j][2] <= 0.35:
+                    c = a[0] * rd[j][1] + a[1] + a[3] * (yfr[j] - 0.5)
+                    if c <= top:
+                        lo_all = c if lo_all is None else min(lo_all, c)
+                        hi_all = c if hi_all is None else max(hi_all, c)
+        if lo_all is not None:
+            wins[k] = (min(wins[k][0], 0.985 * lo_all), min(1.03 * max(hi_all, wins[k][1] / 1.06), top))
+    blend = float(n["band_blend"].value())
+    levels = [[] for _ in range(nb)]
+    good = [[] for _ in range(nb)]
+    for f, a in zip(frames, lg):
+        if int(nuke.frame()) != f:
+            nuke.frame(f)
+        _render_once(pm, f)
+        prow = _proxy_rows(pm, ml_c, W, H)
+        for k in range(nb):
+            vs = []
+            for yf, row in prow:
+                if not (edges[k] + 0.5 * blend <= yf <= edges[k + 1] - 0.5 * blend):
+                    continue
+                for u, v in row:
+                    c = a[0] * v + a[1] + a[2] * (u - 0.5) + a[3] * (yf - 0.5)
+                    if wins[k][0] <= c <= wins[k][1]:
+                        vs.append(c)
+            levels[k].append(median(vs) if len(vs) >= 30 else None)
+    cap = float(n["band_cap"].value())
+    keep, rows = [], []
+    gains_all = []
+    for k in range(nb):
+        lv = levels[k]
+        ok = [i for i, v in enumerate(lv) if v is not None]
+        if len(ok) < max(3, len(frames) // 2):
+            rows.append(("band %d" % (k + 1), "too few pixels in its depth window; left out."))
+            continue
+        for i, v in enumerate(lv):
+            if v is None:
+                lv[i] = lv[min(ok, key=lambda g: abs(g - i))]
+        tr = moving_trend(lv, frames, w)
+        g = [min(1.0 + cap, max(1.0 - cap, t / v)) for t, v in zip(tr, lv)]
+        keep.append(k)
+        gains_all.append(g)
+        steps0 = [math.log(lv[i + 1] / lv[i]) for i in range(len(lv) - 1)]
+        lv2 = [v * x for v, x in zip(lv, g)]
+        steps1 = [math.log(lv2[i + 1] / lv2[i]) for i in range(len(lv2) - 1)]
+
+        def sd(st):
+            if not st:
+                return 0.0
+            m = sum(st) / len(st)
+            return math.sqrt(sum((q - m) ** 2 for q in st) / len(st))
+        rows.append(("band %d" % (k + 1), "rows %.0f-%.0f%% up from the bottom, depth %.2f-%.2f: level jitter %.2f%% -> "
+                     "%.2f%%; typical correction %.1f%%, largest %.1f%%%s." % (
+                         100 * edges[k], 100 * edges[k + 1], wins[k][0], wins[k][1], 100 * sd(steps0), 100 * sd(steps1),
+                         100 * median([abs(x - 1) for x in g]), 100 * max(abs(x - 1) for x in g),
+                         (", %d frame%s at the cap" % (sum(1 for x in g if abs(abs(x - 1) - cap) < 1e-9),
+                                                         "" if sum(1 for x in g if abs(abs(x - 1) - cap) < 1e-9) == 1 else "s"))
+                         if any(abs(abs(x - 1) - cap) < 1e-9 for x in g) else "")))
+    if not keep:
+        return rows, 0, None
+    # Unused bands collapse to the last used edge.
+    ne = [edges[0]]
+    for k in range(nb):
+        ne.append(edges[k + 1])
+    while len(ne) < 5:
+        ne.append(ne[-1])
+
+    def write():
+        for i in range(5):
+            n["band_e%d" % i].setValue(round(ne[i], 5))
+        for k in range(4):
+            if k < nb and k in keep:
+                n["band%d_lo" % (k + 1)].setValue(round(wins[k][0], 4))
+                n["band%d_hi" % (k + 1)].setValue(round(wins[k][1], 4))
+                _key_linear(n["band%d_gain" % (k + 1)], list(zip(frames, gains_all[keep.index(k)])))
+            else:
+                n["band%d_lo" % (k + 1)].setValue(0)
+                n["band%d_hi" % (k + 1)].setValue(0)
+        n["band_on"].setValue(True)
+    return rows, len(keep), write
 
 
 def _mean_abs_step(v):

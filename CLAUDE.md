@@ -30,6 +30,8 @@ workflow (siblings: EzAtmosScatter, EzDepthHaze, EzCloudGen, EzCloudShafts). See
     python3 tests/test_depthmatch.py                  # EzDepthMatch fit on synthetic depth + expression == library
     python3 tests/test_depthmatch_range.py            # EzDepthMatch frame ranges: auto keys, points, temporal filter
     Nuke15.1.exe --nukex -i -t tests/nuke_depthmatch.py [group or gizmo]   # EzDepthMatch end to end in NukeX
+    Nuke15.1.exe --nukex -i -t tests/nuke_ui.py [group or gizmo]           # EzDepthMatch panel + Floor bands view
+    NUKE_EXE=... python3 tests/nuke_gui_click.py [group or gizmo]          # EzDepthMatch buttons: real clicks in a NukeX window == terminal
 
 No CI. Test in NukeX 15.1 by importing the built group.
 
