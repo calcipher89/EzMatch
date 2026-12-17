@@ -54,15 +54,18 @@ def button(func):
 
 # Point handles in use are listed in the hidden 'pt_shown' knob (a value, so a gizmo instance saves
 # it; knob flags are only saved by a Group). This puts the knobs' INVISIBLE flags back from it, on
-# create (also on script load) and when the panel opens.
+# create (also on script load), when the panel opens and when the list changes (undo brings the list
+# back, not the flags).
 SHOW_HANDLES = ("_n = nuke.thisNode()\n"
                 "_s = _n['pt_shown'].value().split()\n"
                 "for _i in range(1, %d):\n"
                 "    _h = _n['pt_' + str(_i)]\n"
                 "    if str(_i) in _s:\n"
                 "        _h.clearFlag(nuke.INVISIBLE)\n"
+                "        _h.setVisible(True)\n"
                 "    else:\n"
-                "        _h.setFlag(nuke.INVISIBLE)\n" % (lib.MAX_KNOTS + 1))
+                "        _h.setFlag(nuke.INVISIBLE)\n"
+                "        _h.setVisible(False)\n" % (lib.MAX_KNOTS + 1))
 
 # Show only the points in use (unused ones sit past ML 2). The channel menus list their own input's
 # channels (filled when the panel opens or an input changes); a pick goes into the hidden ml_chan /
@@ -87,7 +90,7 @@ KNOB_CHANGED = ("_k = nuke.thisKnob().name()\n"
                 "    elif _k == _c + 'channel' and _m.value():\n"
                 "        _h.setValue(_m.value())\n"
                 % (lib.MAX_KNOTS + 1)) + \
-    "if nuke.thisKnob().name() == 'showPanel':\n" + "".join("    " + l + "\n" for l in SHOW_HANDLES.splitlines())
+    "if nuke.thisKnob().name() in ('showPanel', 'pt_shown'):\n" + "".join("    " + l + "\n" for l in SHOW_HANDLES.splitlines())
 
 # The panel's own text and rows (the view's legend, the floor bands' note and a row per band in use): from the stored
 # code, when the panel opens, when the view changes and when the node is created.
