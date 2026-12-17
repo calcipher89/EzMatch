@@ -512,10 +512,10 @@ def _edge_profiles(n, count=16, half=None):
     from the ml input. Edges are found on the proxy (not sky, steepest per block)."""
     ml_c = _check_channel(n, 0, "ml_channel", "ML depth")
     pm = n.node("ProxyML")
-    _render_once(pm, int(nuke.frame()))
     fmt = pm.format()
     W, H = fmt.width(), fmt.height()
     full = n.node("WithDepth").format()
+    _render_once(pm, int(nuke.frame()))  # after the format() calls: asking for a format resets what sample() reads
     scale = float(full.width()) / W
     sky = n["sky_ml"].value()
     flip = n["ml_flip"].value()
@@ -607,7 +607,8 @@ def suggest_edge_button():
 
 def _suggest_edge_msg(n):
     rows = _suggest_edge(n)
-    return _show(n, "Edge detail settings suggested.", rows)
+    done = bool(rows) and rows[0][1].startswith("set from")
+    return _show(n, "Edge detail settings suggested." if done else "Edge detail settings not changed: see the details.", rows)
 
 
 def _sample_box(src, chan, X, Y, r=2):
@@ -768,7 +769,9 @@ def refresh_panel(n=None):
         note = "No floor bands: look for floor bands is off.<br>Tick it and press stabilise again."
     elif not n["stab_lock"].value():
         note = "No floor bands: they need lock background.<br>Tick it and press stabilise again."
-    elif n["stab_on"].value():
+    elif int(n["ml_near"].getValue()) == 2:
+        note = "No floor bands: they don't work with ML near is<br>set to '1 (near is bright)' (Advanced tab)."
+    elif n["stab_on"].value() and "No floor bands found." in line:  # only when the last stabilise really looked
         note = "No floor bands in use. Stabilise found none<br>it could steady in this shot."
     else:
         note = "No floor bands yet. Press stabilise (no CG)<br>on the first tab to look for them."
@@ -1026,12 +1029,13 @@ def _stabilise(n):
         head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
     rows.append(("match", "match to hold frame is ignored while this stabilise is in place: it would swap the "
                           "per-frame keys for the hold frame's and add its own level change each frame."))
-    rows.append(("note", "'ML near/far' is %s, so the %s level is steadied. Fit to CG afterwards replaces these "
+    rows.append(("note", "'ML near is' is set to %s, so the ML's %s end (the far one) is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
-                             "'far = high'" if flip else "Auto or 'far = high'", "near" if flip else "far")))
+                             "'1 (near is bright)'" if flip else "Auto or '0 (near is dark)'", "low" if flip else "high")))
     msg = _show(n, head, rows)
     _set_readout(n, n["readout"].value() + "<br>" + (
         ("%d floor band%s found: see Refine." % (nbands, "" if nbands == 1 else "s")) if nbands else
+        "No floor bands: they need at least 3 frames." if want_bands and len(frames) < 3 else
         ("No floor bands found." if want_bands else
          "Floor bands not looked for: they need lock background,<br>look for floor bands, and ML near not set to<br>'1 (near is bright)'."))
         + ("<br>If the camera moves in or out, turn off lock background<br>on the Refine tab and press again." if lock else ""),

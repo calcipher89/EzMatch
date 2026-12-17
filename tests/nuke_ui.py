@@ -139,6 +139,18 @@ def main():
     node["band1_hi"].setValue(keep[0])
     node["band1_lo"].setValue(keep[1])
 
+    # looking for bands switched on afterwards: the note says to press stabilise (not that stabilise found none)
+    node["band1_hi"].setValue(0.0)
+    node["band1_lo"].setValue(0.0)
+    node["stab_bands"].setValue(False)
+    T.run_code(node, "refresh_panel")
+    check("look for floor bands is off" in node["band_note"].value(), "note: look for floor bands is off")
+    node["stab_bands"].setValue(True)
+    T.run_code(node, "refresh_panel")
+    check("Press stabilise" in node["band_note"].value(), "note: ticked again, press stabilise")
+    node["band1_hi"].setValue(keep[0])
+    node["band1_lo"].setValue(keep[1])
+
     # the result line is kept in a hidden string (a gizmo doesn't save a text knob's value) and comes back
     g = T.run_code(node, "refresh_panel")
     g["_set_readout"](node, "<b>kept</b>", "details")

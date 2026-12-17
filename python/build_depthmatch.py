@@ -97,7 +97,7 @@ REFRESH = ("try:\n"
            "    _g['refresh_panel']()\n"
            "except Exception as _e:\n"
            "    nuke.tprint('EzDepthMatch panel: %s' % _e)\n")
-KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'stab_lock', 'stab_on', 'readout_saved', 'pt_shown', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
+KNOB_CHANGED += ("if _k in ('showPanel', 'view', 'band_on', 'stab_bands', 'stab_lock', 'stab_on', 'readout_saved', 'pt_shown', 'ml_near', 'band1_hi', 'band2_hi', 'band3_hi', 'band4_hi'):\n" + "".join("    " + l + "\n" for l in REFRESH.splitlines()))
 
 
 def knob_lines():
@@ -235,7 +235,7 @@ def knob_lines():
             "Off by default; off is the same image as without the stage."))
     add('edge_on false')
     add('addUserKnob {22 edge_suggest_btn l "suggest settings" t %s T %s -STARTLINE}'
-        % (q("Measures the ML's edges against the plate's on this frame and sets edge reach, detail size and "
+        % (q("Measures the ML's edges against the plate's on up to 5 frames of the range and sets edge reach, detail size and "
              "crispness as a starting point (analyze range does this too). Undoable."),
            q(button("suggest_edge_button"))))
     add('addUserKnob {22 edge_show l "show edge matte" t %s T %s -STARTLINE}'
