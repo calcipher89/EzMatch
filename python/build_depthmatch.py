@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -142,12 +142,17 @@ def knob_lines():
         % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
              "frame, and keys the drift (see keys on the Advanced tab). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
-    add('addUserKnob {26 stab_div l "Without CG"}')
-    add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s +STARTLINE}'
-        % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
-             "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
-             "straight curve, so the depth comes out in the ML's own units. Undoable."),
+    add('addUserKnob {26 stab_div l "Steady the shot"}')
+    add('addUserKnob {22 stab_btn l "stabilise" t %s T %s +STARTLINE}'
+        % (q("Reads the ML's far level on every frame of the range and keys ml gain so it holds steady (a model "
+             "like MoGe changes its whole-frame scale from frame to frame). No CG needed: then ML range is set and "
+             "the curve is straight, so the depth comes out in the ML's own units. With a CG plugged in and 'use the "
+             "CG' ticked it also fits one curve to the CG. Undoable."),
            q(button("stabilise_button"))))
+    add('addUserKnob {6 stab_cg l "use the CG when plugged in" t %s -STARTLINE}'
+        % q("Ticked, with a CG plugged in: after steadying, stabilise fits one curve for the whole shot to the CG, so "
+            "the depth comes out in CG units and the background level is steady. Needs CG on at least 3 frames."))
+    add('stab_cg false')
     add('addUserKnob {26 readout_div l Result}')
     add('addUserKnob {26 readout l "" +STARTLINE T "Nothing done yet."}')
     add('addUserKnob {20 details l "readout details" n 2}')
@@ -272,7 +277,7 @@ def knob_lines():
     add('addUserKnob {7 edge_span l "smallest depth step" t %s +STARTLINE R 0.1 100}'
         % q("How much depth change counts as a real depth edge for edge detail, as the typical depth spread of the "
             "shot in the ML's own units (1 for a 0 to 1 ML). Edge detail starts at 5% of it and is full at 10%. "
-            "Stabilise (no CG) sets it from the shot, so the large ML range doesn't hide the edges."))
+            "Stabilise sets it from the shot, so the large ML range doesn't hide the edges."))
     add('edge_span 1')
     add('addUserKnob {20 endGroup_edgenums l endGroup n -1}')
 
@@ -293,8 +298,8 @@ def knob_lines():
             "one scene unit), above 1 as Z."))
     add('addUserKnob {7 ml_scale l "ML range" t %s +STARTLINE R 1 100}'
         % q("The ML value that counts as 1.0. The tool works on an ML between 0 and 1 (0.99 and up is sky); a metric "
-            "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise (no CG) sets it. "
-            "The depth comes out in the ML's units when the curve is straight."))
+            "ML such as MoGe's (depth in 2 to 10) needs this set above its largest value; stabilise sets it. "
+            "The depth comes out in the ML's units when the curve is straight (in the CG's when fitted to it)."))
     add('ml_scale 1')
     add('addUserKnob {7 sky_ml l "sky starts at ML" t %s -STARTLINE R 0.9 1}'
         % q("ML at or past this (counted from near) is sky: it is left out of the fit, and gets the depth "
@@ -321,8 +326,8 @@ def knob_lines():
     add('addUserKnob {6 match_hold l "match to hold frame" t %s +STARTLINE}'
         % q("Evens out the ML's frame-to-frame level changes: a ColorTransfer matches each frame's ML "
             "to its levels on the hold frame (set by fit to CG, fit from points and analyze range to "
-            "the frame they read). Best on shots whose depth range stays about the same. Ignored after stabilise "
-            "(no CG), which steadies with its own keys."))
+            "the frame they read). Best on shots whose depth range stays about the same. Ignored after stabilise, "
+            "which steadies with its own keys."))
     add('match_hold true')
     add('addUserKnob {3 hold_frame l "hold frame" t %s -STARTLINE}'
         % q("The frame the match holds to. Set by fit to CG, fit from points and analyze range; type to "
@@ -345,7 +350,7 @@ def knob_lines():
     add('units_to_metres 0.1')
     add('addUserKnob {26 adv_written_div l "Written by the buttons"}')
     add('addUserKnob {6 stab_on l "stabilised" t %s +STARTLINE +DISABLED}'
-        % q("Set by stabilise (no CG), cleared by fit, analyze and reset. While it is on, the per-frame gain, offset "
+        % q("Set by stabilise, cleared by fit, analyze and reset. While it is on, the per-frame gain, offset "
             "and tilt keys do the steadying and match to hold frame is ignored (it would replace the keys with the "
             "hold frame's and add its own per-frame level change)."))
     add('stab_on false')

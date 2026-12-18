@@ -22,7 +22,7 @@ MODE = os.environ.get("EZDM_CLICK_MODE")  # set by the launcher below: "terminal
 OUT = os.environ.get("EZDM_CLICK_OUT", "")
 NODE = os.environ.get("EZDM_CLICK_NODE", "")
 SAMPLES = (1, 2, 3, 10, 27, 40)
-STAB, ANALYZE, FIT, POINTS = "stabilise (no CG)", "analyze range (whole shot)", "fit to CG (this frame)", "fit from points"
+STAB, ANALYZE, FIT, POINTS = "stabilise", "analyze range (whole shot)", "fit to CG (this frame)", "fit from points"
 
 
 # ---------------------------------------------------------------- inside Nuke
@@ -103,8 +103,8 @@ def state(n):
 
 def hook(n, src, case):
     """Inputs, channels and settings for a case."""
-    cg = case in ("analyze", "fit", "points", "fit_stab")
-    ml = {"fail_empty": None, "fail_render": "missing"}.get(case, "unit" if cg else "metric")
+    cg = case in ("analyze", "fit", "points", "fit_stab", "stab_cg")
+    ml = {"fail_empty": None, "fail_render": "missing", "stab_cg": "metric"}.get(case, "unit" if cg else "metric")
     n.setInput(0, src[ml] if ml else None)
     n.setInput(1, src["cg" if cg else "none"])
     if cg:
@@ -112,6 +112,8 @@ def hook(n, src, case):
         n["cg_kind"].setValue("Z (distance)")
     if case == "stab4":
         n["step"].setValue(4)
+    if n.knob("stab_cg") is not None:
+        n["stab_cg"].setValue(case == "stab_cg")  # stabilise, then one curve to the CG
 
 
 def press(n, button):
@@ -125,6 +127,7 @@ def press(n, button):
 
 CASES = (("stab", "stabilise_button", STAB), ("analyze", "analyze_button", ANALYZE), ("fit", "fit_button", FIT),
          ("stab4", "stabilise_button", STAB), ("fit_stab", "stabilise_button", STAB),
+         ("stab_cg", "stabilise_button", STAB),
          ("points", "points_button", POINTS))
 FRAME = {"fit": 10, "points": 27}  # the rest start at 1; points is pressed after a fit at 10
 
@@ -246,19 +249,31 @@ def in_window():
         if shots:
             def grab(nm):
                 tabs().grab().save(os.path.join(shots, nm + ".png"))
-            for name in ("W_stab", "W_analyze", "W_fail_render", "W_fail_proxy"):
+            for name in ("W_stab", "W_stab_cg", "W_analyze", "W_fail_render", "W_fail_proxy"):
                 panel(nuke.toNode(name))
                 yield 1500
-                tabs().window().resize(640, 1000)
+                tabs().window().resize(618, 1000)
                 yield 900
                 for i, t in enumerate(("1_first", "2_refine", "3_advanced", "4_points")):
                     tabs().setCurrentIndex(i)
                     yield 700
                     grab(name + "_" + t)
+            n = nuke.toNode("W_stab_cg")
+            panel(n)
+            yield 1500
+            tabs().window().resize(618, 1000)
+            yield 900
+            tabs().setCurrentIndex(0)
+            n["details"].setValue(True)
+            yield 900
+            tabs().setCurrentIndex(0)
+            yield 400
+            grab("W_stab_cg_5_details_open")
+            n["details"].setValue(False)
             n = nuke.toNode("W_stab")
             panel(n)
             yield 1500
-            tabs().window().resize(640, 1000)
+            tabs().window().resize(618, 1000)
             yield 900
             for i, folds, t in ((0, ("details",), "5_details_open"), (1, ("band_nums", "edge_nums"), "6_refine_open"), (2, ("advanced",), "7_advanced_open")):
                 tabs().setCurrentIndex(i)
