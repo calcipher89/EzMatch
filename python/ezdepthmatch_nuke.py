@@ -1007,6 +1007,8 @@ def _stabilise(n):
             _stab_cg_write(n, cgfit, S, frames, lock, capk, bgl)
     finally:
         undo.end()
+    # With the CG fit the depth is in the CG's units: levels shown in the readout go through the curve.
+    cv = (lambda v: evaluate(cgfit["knots"], v / S)) if cgfit is not None else (lambda v: v)
     rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
                 frames[0], frames[-1], max(int(n["step"].value()), 1), n["ml_chan"].value(),
                 "10th" if flip else "90th", time.time() - t0)),
@@ -1019,8 +1021,13 @@ def _stabilise(n):
             ]) + [
             ("trend", (("the %s's slow movement over +-%d frames is kept." % ("subject" if lock else "level", w)) if w
                        else ("the subject's depth is held flat." if lock else "held to the first frame's level."))),
-            ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
-                      "drift %% is the correction applied; edge depth span %g." % (S, top, n["edge_span"].value()))]
+            ("range", "ML range set to %g (the ML's top value was %.2f); %s drift %% is the correction applied; edge depth span %g." % (
+                S, top, "curve fitted to the CG (Points tab); depth is in the CG's units." if cgfit is not None else
+                "curve straight; depth is in the ML's units.", n["edge_span"].value()))]
+    if cgfit is not None:  # band windows were converted to CG units in _stab_cg_write: show those
+        band_rows = [(lab, txt.split(", depth ")[0] + ", depth %.2f-%.2f:" % (
+                          n["band%s_lo" % lab[5:]].value(), n["band%s_hi" % lab[5:]].value()) + txt.split(":", 1)[1])
+                     if lab.startswith("band ") and ", depth " in txt else (lab, txt) for lab, txt in band_rows]
     rows += band_rows
     rows += cg_rows
     if bad:
@@ -1037,18 +1044,18 @@ def _stabilise(n):
         capmsg = ""
         if capk > 0:
             capmsg = "; far cap %.2f (%.1f%% of pixels on average are farther than it and sit at it)" % (
-                capk * median(bgl), 100 * sum(farshare) / max(len(farshare), 1))
+                cv(capk * median(bgl)), 100 * sum(farshare) / max(len(farshare), 1))
         rows.append(("lock", "background held at %.2f (it drifted %.1f%% over the shot) and its tilt is held "
                              "too%s%s. Turn 'lock background' off if the camera really moves in or out." % (
-                                 median(bgl), drift0, near_row, capmsg)))
-        head = "Background locked at %.2f (it drifted %.1f%%)." % (median(bgl), drift0)
+                                 cv(median(bgl)), drift0, near_row, capmsg)))
+        head = "Background locked at %.2f (it drifted %.1f%%)." % (cv(median(bgl)), drift0)
     else:
         head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
     rows.append(("match", "match to hold frame is ignored while this stabilise is in place: it would swap the "
                           "per-frame keys for the hold frame's and add its own level change each frame."))
     if cgfit is not None:
-        head = "Stabilised and fitted to CG: " + head[0].lower() + head[1:] + (
-            " Typical error %.1f%% (worst frame %d, %.1f%%)." % (100 * cgfit["err_med"], cgfit["worst"][1], 100 * cgfit["worst"][0]))
+        head = "Stabilised, fitted to CG: typical error %.1f%% (worst frame %d, %.1f%%)." % (
+            100 * cgfit["err_med"], cgfit["worst"][1], 100 * cgfit["worst"][0])
     rows.append(("note", "'ML near is' is set to %s, so the ML's %s end (the far one) is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
                              "'1 (near is bright)'" if flip else "Auto or '0 (near is dark)'", "low" if flip else "high")))
@@ -1058,7 +1065,9 @@ def _stabilise(n):
         "No floor bands: they need at least 3 frames." if want_bands and len(frames) < 3 else
         ("No floor bands found." if want_bands else
          "Floor bands not looked for: they need lock background,<br>look for floor bands, and ML near not set to<br>'1 (near is bright)'."))
-        + ("<br>If the camera moves in or out, turn off lock background<br>on the Refine tab and press again." if lock else ""),
+        + ("<br>If the camera moves in or out, turn off lock background<br>on the Refine tab and press again." if lock else "")
+        + ("<br>CG not used (use the CG is ticked): see readout details." if cgfit is None and bool(n["stab_cg"].value()) else "")
+        + ("<br>CG warning: see readout details." if cgfit is not None and cgfit.get("loose") else ""),
                  n["readout_details"].value())
     refresh_panel(n)
     return msg
@@ -1085,16 +1094,18 @@ def _stab_cg(n, frames, S, lock, lg, gains, bgl, capk):
                 nuke.frame(f)
             ml, cg, hold, w, h = read_grids(n, f, stride=2)
             ml = [m * Scur / S for m in ml]
-            if inv is None:
-                fl, iv = _kinds(n, ml, cg, w, h)
-                if fl:
-                    return None, [("CG", "the ML looks like near is bright; the CG fit was left out. Set 'ML near is' and press again.")]
-                fl, inv = fl, iv
+            # Kinds come from the first frame with enough CG (geometry may enter late), as in analyze range.
+            fl, iv = (False, inv) if inv is not None else _kinds(n, ml, cg, w, h)
             if hold is not None:
                 cg = [0.0 if hd else v for v, hd in zip(cg, hold)]
-            pairs = make_pairs(ml, cg, w, h, False, inv, n["sky_ml"].value(), max(int(n["edge_margin"].value()) // 2, 1))
+            pairs = make_pairs(ml, cg, w, h, False, iv, n["sky_ml"].value(), max(int(n["edge_margin"].value()) // 2, 1))
             if len(pairs) < 100:
                 continue
+            if inv is None:
+                if fl:
+                    return None, [("CG", "could not tell which way the ML runs (it looks like near is bright, or the CG covers too few depths): "
+                                     "the CG fit was left out. Set 'ML near is' and press again.")]
+                inv = iv
             i = frames.index(f)
             if lock:
                 g, o, tx, ty = lg[i]
@@ -1113,6 +1124,22 @@ def _stab_cg(n, frames, S, lock, lg, gains, bgl, capk):
     knots, ab, kept = fit_range(pf, int(n["points"].value()), rounds=0 if lock else 2)
     if len(knots) < 2:
         return None, [("CG", "the CG covers too little to fit a curve: stabilised without it.")]
+    loose = []  # lock off: frames that share only one CG depth with the rest of the shot
+    if not lock:
+        # Lock off: each frame's gain from the depths every CG frame reaches, so a frame where the CG also reaches far
+        # (the background) keeps the same gain as its neighbours; then the one curve again with those gains.
+        reach = 1.5 * min(max(p[1] for p in ps) for f, ps in pf)
+        if any(p[1] > reach for f, ps in pf for p in ps):
+            def near_gain(f, ps):
+                q = [p for p in ps if p[1] <= reach]
+                z = sorted(p[1] for p in q)
+                if len(q) < 100 or z[int(0.95 * (len(z) - 1))] < 1.2 * z[int(0.05 * (len(z) - 1))]:
+                    loose.append(f)
+                    return ab[f]  # too few depths under the reach, or only one: keep the whole-frame gain
+                return fit_gain(knots, q)
+            ab = dict((f, near_gain(f, ps)) for f, ps in pf)
+            knots = fit_range([(f, [(ab[f][0] * p[0] + ab[f][1],) + tuple(p[1:]) for p in ps]) for f, ps in pf],
+                              int(n["points"].value()), rounds=0)[0]
     errs = []
     for f, ps in pf:
         a, b = ab[f]
@@ -1120,9 +1147,14 @@ def _stab_cg(n, frames, S, lock, lg, gains, bgl, capk):
     worst = max(errs)
     res = {"knots": knots, "ab": ab, "inv": inv, "errs": errs, "worst": worst, "pf": pf, "w": per[0][2], "h": per[0][3],
            "err_med": median([e for e, f in errs]), "kept": kept,
-           "gains": dict(zip(frames, gains or [1.0] * len(frames)))}
+           "gains": dict(zip(frames, gains or [1.0] * len(frames))), "loose": 0 < len(loose) < len(pf)}
     rows = [("CG", "one curve fitted to %d frames (CG as %s); typical error %.1f%%, worst frame %d at %.1f%%." % (
         len(pf), "1/Z" if inv else "Z", 100 * res["err_med"], worst[1], 100 * worst[0]))]
+    if res["loose"]:
+        rows.append(("CG warning", "frames %d-%d share only one CG depth with the other frames: with lock background off, on every frame "
+                                   "the depths the CG does not cover on that frame (e.g. the far background) can be several %% off, "
+                                   "and they jump where the CG moves. "
+                                   "Tick lock background, or render CG that overlaps." % (min(loose), max(loose))))
     if lock:
         tol = n["key_tol"].value() / 100.0
         drift = []
