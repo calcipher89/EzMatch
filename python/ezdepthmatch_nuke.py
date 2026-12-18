@@ -714,7 +714,7 @@ RESET_VALUES = (("view", "Result"), ("ml_near", "Auto"), ("cg_kind", "Auto"), ("
                 ("points", 8), ("edge_margin", 2), ("units_to_metres", 0.1), ("output_as", "Z (distance)"),
                 ("curve", "0  0\n1  1"), ("ml_gain", 1.0), ("ml_offset", 0.0), ("ml_flip", False),
                 ("cg_inverse", True), ("edge_on", False), ("edge_radius", 12), ("edge_detail", 6),
-                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.02), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("band1_amt", 1.0), ("band2_amt", 1.0), ("band3_amt", 1.0), ("band4_amt", 1.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
+                ("edge_strength", 1.0), ("edge_crisp", 2.0), ("edge_ramp", True), ("edge_hl", 0.0), ("ml_scale", 1.0), ("edge_span", 1.0), ("stab_window", 12), ("stab_lock", True), ("stab_cg", False), ("stab_cap", 1.25), ("stab_far", 0.0), ("stab_bands", True), ("band_on", False), ("band_blend", 0.013), ("band_soft", 0.02), ("band_cap", 0.1), ("band_e0", 0.0), ("band_e1", 0.0), ("band_e2", 0.0), ("band_e3", 0.0), ("band_e4", 0.0), ("band1_lo", 0.0), ("band1_hi", 0.0), ("band2_lo", 0.0), ("band2_hi", 0.0), ("band3_lo", 0.0), ("band3_hi", 0.0), ("band4_lo", 0.0), ("band4_hi", 0.0), ("band1_amt", 1.0), ("band2_amt", 1.0), ("band3_amt", 1.0), ("band4_amt", 1.0), ("ml_chan", "depth.Z"), ("cg_chan", "depth.Z"), ("pt_shown", ""))
 
 
 INITIAL_READOUT = "Nothing done yet."
@@ -778,7 +778,7 @@ def refresh_panel(n=None):
     elif n["stab_on"].value() and "No floor bands found." in line:  # only when the last stabilise really looked
         note = "No floor bands in use. Stabilise found none<br>it could steady in this shot."
     else:
-        note = "No floor bands yet. Press stabilise (no CG)<br>on the first tab to look for them."
+        note = "No floor bands yet. Press stabilise<br>on the first tab to look for them."
     if view == "Floor bands":
         note += "<br>" + VIEW_KEYS["Floor bands"]
     if n["band_note"].value() != note:
@@ -827,7 +827,7 @@ def reset_button():
 
 
 def stabilise_button():
-    _run("EzDepthMatch: stabilise (no CG)", _stabilise)
+    _run("EzDepthMatch: stabilise", _stabilise)
 
 
 def _proxy_rows(pm, ml_c, W, H):
@@ -966,6 +966,16 @@ def _stabilise(n):
             raise
         except Exception as e:
             band_rows = [("bands", "not added: %s" % e)]
+    # With a CG plugged in and 'use the CG' ticked: one curve for the shot on the stabilised ML (read before
+    # anything is changed, like the bands).
+    cgfit, cg_rows = None, []
+    if bool(n["stab_cg"].value()):
+        if n.input(1) is None:
+            cg_rows.append(("CG", "'use the CG' is ticked but no CG is plugged in: stabilised without it."))
+        elif flip:
+            cg_rows.append(("CG", "the CG fit needs 'ML near is' not set to '1 (near is bright)'; stabilised without it."))
+        else:
+            cgfit, cg_rows = _stab_cg(n, frames, S, lock, lg if lock else None, gains, bgl, capk)
     undo = nuke.Undo()
     undo.begin("EzDepthMatch stabilise")
     try:
@@ -993,6 +1003,8 @@ def _stabilise(n):
         n["stab_far"].setValue(round(capk * median(bgl), 4) if lock and capk > 0 else 0)
         _key_linear(n["drift_pct"], [(f, 100.0 * (abs(g * b + o - b) / b if lock else abs(g - 1.0)))
                                      for f, g, o, b in zip(frames, gains, offs, bgl)])
+        if cgfit is not None:
+            _stab_cg_write(n, cgfit, S, frames, lock, capk, bgl)
     finally:
         undo.end()
     rows = [("read", "frames %d-%d step %d, ML %s, far level = %s percentile; %.0f s." % (
@@ -1010,6 +1022,7 @@ def _stabilise(n):
             ("range", "ML range set to %g (the ML's top value was %.2f); curve straight; depth is in the ML's units. "
                       "drift %% is the correction applied; edge depth span %g." % (S, top, n["edge_span"].value()))]
     rows += band_rows
+    rows += cg_rows
     if bad:
         rows.append(("skipped", "no usable ML on %d frame%s (%s); their level was taken from the nearest good "
                                 "frame." % (len(bad), "" if len(bad) == 1 else "s", ", ".join(str(b) for b in bad[:6]))))
@@ -1033,6 +1046,9 @@ def _stabilise(n):
         head = "Level steadied: jitter %.4f -> %.4f." % (before, after)
     rows.append(("match", "match to hold frame is ignored while this stabilise is in place: it would swap the "
                           "per-frame keys for the hold frame's and add its own level change each frame."))
+    if cgfit is not None:
+        head = "Stabilised and fitted to CG: " + head[0].lower() + head[1:] + (
+            " Typical error %.1f%% (worst frame %d, %.1f%%)." % (100 * cgfit["err_med"], cgfit["worst"][1], 100 * cgfit["worst"][0]))
     rows.append(("note", "'ML near is' is set to %s, so the ML's %s end (the far one) is steadied. Fit to CG afterwards replaces these "
                          "gains and uses the ML range as its axis." % (
                              "'1 (near is bright)'" if flip else "Auto or '0 (near is dark)'", "low" if flip else "high")))
@@ -1046,6 +1062,105 @@ def _stabilise(n):
                  n["readout_details"].value())
     refresh_panel(n)
     return msg
+
+
+def _stab_cg(n, frames, S, lock, lg, gains, bgl, capk):
+    """Read the CG on every frame and fit one curve to the stabilised ML. Nothing is written.
+    Returns (result dict or None, readout rows). Pairs are in the Remap's own units: the ML over the new
+    'ML range' S, corrected by the keys stabilise is about to write (lock background) or left as is (lock off:
+    each frame's gain and offset then come from the fit)."""
+    here = int(nuke.frame())
+    Scur = n["ml_scale"].value() or 1.0
+    per = []
+    inv = fl = None
+    task = nuke.ProgressTask("EzDepthMatch: stabilise (CG)") if nuke.GUI else None
+    try:
+        for k, f in enumerate(frames):
+            if task is not None:
+                if task.isCancelled():
+                    raise RuntimeError("cancelled; nothing was changed")
+                task.setMessage("CG, frame %d (%d of %d)" % (f, k + 1, len(frames)))
+                task.setProgress(int(100 * k / len(frames)))
+            if f != int(nuke.frame()):
+                nuke.frame(f)
+            ml, cg, hold, w, h = read_grids(n, f, stride=2)
+            ml = [m * Scur / S for m in ml]
+            if inv is None:
+                fl, iv = _kinds(n, ml, cg, w, h)
+                if fl:
+                    return None, [("CG", "the ML looks like near is bright; the CG fit was left out. Set 'ML near is' and press again.")]
+                fl, inv = fl, iv
+            if hold is not None:
+                cg = [0.0 if hd else v for v, hd in zip(cg, hold)]
+            pairs = make_pairs(ml, cg, w, h, False, inv, n["sky_ml"].value(), max(int(n["edge_margin"].value()) // 2, 1))
+            if len(pairs) < 100:
+                continue
+            i = frames.index(f)
+            if lock:
+                g, o, tx, ty = lg[i]
+                pairs = [(g * d + o / S + tx / S * ((x + 0.5) / w - 0.5) + ty / S * ((1 - (r + 0.5) / h) - 0.5),) + (z, x, r)
+                         for d, z, x, r in pairs]
+            per.append((f, pairs, w, h))
+    finally:
+        if task is not None:
+            del task
+        if int(nuke.frame()) != here:
+            nuke.frame(here)
+    if len(per) < 3:
+        return None, [("CG", "the CG covers 100 or more pixels on only %d frame%s (3 needed): stabilised without it." % (
+            len(per), "" if len(per) == 1 else "s"))]
+    pf = [(f, ps) for f, ps, w, h in per]
+    knots, ab, kept = fit_range(pf, int(n["points"].value()), rounds=0 if lock else 2)
+    if len(knots) < 2:
+        return None, [("CG", "the CG covers too little to fit a curve: stabilised without it.")]
+    errs = []
+    for f, ps in pf:
+        a, b = ab[f]
+        errs.append((median([abs(evaluate(knots, a * p[0] + b) - p[1]) / p[1] for p in ps]), f))
+    worst = max(errs)
+    res = {"knots": knots, "ab": ab, "inv": inv, "errs": errs, "worst": worst, "pf": pf, "w": per[0][2], "h": per[0][3],
+           "err_med": median([e for e, f in errs]), "kept": kept}
+    rows = [("CG", "one curve fitted to %d frames (CG as %s); typical error %.1f%%, worst frame %d at %.1f%%." % (
+        len(pf), "1/Z" if inv else "Z", 100 * res["err_med"], worst[1], 100 * worst[0]))]
+    if lock:
+        tol = n["key_tol"].value() / 100.0
+        drift = []
+        for f, ps in pf:
+            a, b = fit_gain(knots, ps)
+            drift.append((median([abs(evaluate(knots, a * p[0] + b) / evaluate(knots, p[0]) - 1) for p in ps
+                                  if evaluate(knots, p[0]) > 0]), f))
+        dm = max(drift)
+        res["drift"] = dm
+        if dm[0] > tol:
+            rows.append(("CG drift", "the CG says the depth still moves up to %.1f%% against the locked background (frame %d): if "
+                                     "the camera moves in or out, turn off 'lock background' and press again." % (100 * dm[0], dm[1])))
+    top = max(p[0] for f, ps in pf for p in ps)
+    if lock and median(bgl) / S > 1.05 * top:
+        rows.append(("far", "the background lies farther than the CG reaches: its depth is the curve's last slope carried on."))
+    return res, rows
+
+
+def _stab_cg_write(n, res, S, frames, lock, capk, bgl):
+    knots = res["knots"]
+    n["cg_inverse"].setValue(bool(res["inv"]))
+    _set_knots(n, knots)
+    n["curve"].setValue(curve_text(knots))
+    ml_pts = []
+    for f, ps in res["pf"]:
+        ml_pts.append((f, round(100.0 * [e for e, g in res["errs"] if g == f][0], 3)))
+    _key_linear(n["error_pct"], ml_pts)
+    if lock and capk > 0:
+        n["stab_far"].setValue(round(evaluate(knots, capk * median(bgl) / S), 4))
+    if not lock:
+        ab = res["ab"]
+        have = sorted(ab)
+        full = dict((f, ab[min(have, key=lambda g: abs(g - f))]) for f in frames)
+        _set_gains(n, full, frames)
+    for k in range(1, 5):
+        lo, hi = n["band%d_lo" % k].value(), n["band%d_hi" % k].value()
+        if hi > lo:
+            n["band%d_lo" % k].setValue(round(evaluate(knots, lo / S), 4))
+            n["band%d_hi" % k].setValue(round(evaluate(knots, hi / S), 4))
 
 
 def _band_stage(n, pm, ml_c, W, H, frames, rowdata, lg, w):

@@ -22,7 +22,7 @@ MODE = os.environ.get("EZDM_CLICK_MODE")  # set by the launcher below: "terminal
 OUT = os.environ.get("EZDM_CLICK_OUT", "")
 NODE = os.environ.get("EZDM_CLICK_NODE", "")
 SAMPLES = (1, 2, 3, 10, 27, 40)
-STAB, ANALYZE, FIT, POINTS = "stabilise (no CG)", "analyze range (whole shot)", "fit to CG (this frame)", "fit from points"
+STAB, ANALYZE, FIT, POINTS = "stabilise", "analyze range (whole shot)", "fit to CG (this frame)", "fit from points"
 
 
 # ---------------------------------------------------------------- inside Nuke

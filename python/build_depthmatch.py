@@ -22,7 +22,7 @@ import ezdepthmatch_lib as lib  # noqa: E402
 from build_group import q  # noqa: E402
 
 # Shown on the node; bump it with each release.
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 
 GROUP_PATH = os.path.join(ROOT, "groups", "EzDepthMatch_group.nk")
 GIZMO_PATH = os.path.join(ROOT, "gizmos", "EzDepthMatch.gizmo")
@@ -142,12 +142,17 @@ def knob_lines():
         % (q("Reads every step-th frame of the range, fits one curve for the shot and the ML's drift per "
              "frame, and keys the drift (see keys on the Advanced tab). Esc cancels with nothing changed. Undoable."),
            q(button("analyze_button"))))
-    add('addUserKnob {26 stab_div l "Without CG"}')
-    add('addUserKnob {22 stab_btn l "stabilise (no CG)" t %s T %s +STARTLINE}'
-        % (q("No CG needed: reads the ML's far level on every frame of the range and keys ml gain so it holds "
-             "steady (a model like MoGe changes its whole-frame scale from frame to frame). Sets ML range and a "
-             "straight curve, so the depth comes out in the ML's own units. Undoable."),
+    add('addUserKnob {26 stab_div l "Steady the shot"}')
+    add('addUserKnob {22 stab_btn l "stabilise" t %s T %s +STARTLINE}'
+        % (q("Reads the ML's far level on every frame of the range and keys ml gain so it holds steady (a model "
+             "like MoGe changes its whole-frame scale from frame to frame). No CG needed: then ML range is set and "
+             "the curve is straight, so the depth comes out in the ML's own units. With a CG plugged in and 'use the "
+             "CG' ticked it also fits one curve to the CG. Undoable."),
            q(button("stabilise_button"))))
+    add('addUserKnob {6 stab_cg l "use the CG when plugged in" t %s -STARTLINE}'
+        % q("Ticked, with a CG plugged in: after steadying, stabilise fits one curve for the whole shot to the CG, so "
+            "the depth comes out in CG units and the background level is steady. Needs CG on at least 3 frames."))
+    add('stab_cg false')
     add('addUserKnob {26 readout_div l Result}')
     add('addUserKnob {26 readout l "" +STARTLINE T "Nothing done yet."}')
     add('addUserKnob {20 details l "readout details" n 2}')
