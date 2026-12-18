@@ -1119,7 +1119,8 @@ def _stab_cg(n, frames, S, lock, lg, gains, bgl, capk):
         errs.append((median([abs(evaluate(knots, a * p[0] + b) - p[1]) / p[1] for p in ps]), f))
     worst = max(errs)
     res = {"knots": knots, "ab": ab, "inv": inv, "errs": errs, "worst": worst, "pf": pf, "w": per[0][2], "h": per[0][3],
-           "err_med": median([e for e, f in errs]), "kept": kept}
+           "err_med": median([e for e, f in errs]), "kept": kept,
+           "gains": dict(zip(frames, gains or [1.0] * len(frames)))}
     rows = [("CG", "one curve fitted to %d frames (CG as %s); typical error %.1f%%, worst frame %d at %.1f%%." % (
         len(pf), "1/Z" if inv else "Z", 100 * res["err_med"], worst[1], 100 * worst[0]))]
     if lock:
@@ -1154,7 +1155,14 @@ def _stab_cg_write(n, res, S, frames, lock, capk, bgl):
     if not lock:
         ab = res["ab"]
         have = sorted(ab)
-        full = dict((f, ab[min(have, key=lambda g: abs(g - f))]) for f in frames)
+        sg = res["gains"]
+        full = {}
+        for f in frames:
+            if f in ab:
+                full[f] = ab[f]
+            else:
+                g = min(have, key=lambda c: abs(c - f))
+                full[f] = (ab[g][0] * sg[f] / sg[g], ab[g][1])
         _set_gains(n, full, frames)
     for k in range(1, 5):
         lo, hi = n["band%d_lo" % k].value(), n["band%d_hi" % k].value()
