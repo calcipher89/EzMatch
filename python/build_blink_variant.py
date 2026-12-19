@@ -66,6 +66,17 @@ def build():
     nuke.nodeCopy(GROUP_PATH)
     with open(GROUP_PATH) as f:
         text = f.read()
+    # nodeCopy drops +DO_NOT_WRITE from the channel menus. They must not be saved: they list the input's channels, so a
+    # saved value such as rgba.red is a bad value when a script reopens and the menu is rebuilt with only depth.Z.
+    for k in ("ml_channel", "cg_channel"):
+        a = " addUserKnob {4 %s l " % k
+        assert text.count(a) == 1, k
+        i = text.index(a)
+        j = text.index(" M {", i)
+        if "+DO_NOT_WRITE" not in text[i:j]:
+            text = text[:j] + " +DO_NOT_WRITE" + text[j:]
+    with open(GROUP_PATH, "w") as f:
+        f.write(text)
     lines = [l for l in text.splitlines() if not l.startswith(("set cut_paste_input", "push $cut_paste_input"))]
     gizmo = "\n".join(lines).replace("\nGroup {", "\nGizmo {", 1)
     if "Gizmo {" not in gizmo:
